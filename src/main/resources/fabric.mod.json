@@ -1,0 +1,35 @@
+{
+	"schemaVersion": 1,
+	"id": "cn-edit-client",
+	"version": "${version}",
+	"name": "CNEditClient",
+	"description": "Client-side companion for inspecting & editing Minecraft Item Data Components and Rich-Text / MiniMessage.",
+	"authors": [
+		"Tose"
+	],
+	"license": "MIT",
+	"environment": "client",
+	"entrypoints": {
+		"client": [
+			"com.cneditclient.CNEditClient"
+		],
+		"modmenu": [
+			"com.cneditclient.ModMenuIntegration"
+		]
+	},
+	"mixins": [
+		{
+			"config": "cn-edit-client.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"fabric-api": "*",
+		"minecraft": ">=26.3 <27.0",
+		"java": ">=25"
+	},
+	"suggests": {
+		"modmenu": "*"
+	}
+}
