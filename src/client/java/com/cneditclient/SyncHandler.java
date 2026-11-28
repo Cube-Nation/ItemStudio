@@ -61,16 +61,16 @@ public final class SyncHandler {
 					return new SlotTarget(invIdx, "inventory." + (invIdx - 9), "Inventar Slot " + (invIdx - 8));
 				}
 				if (invIdx == 36) {
-					return new SlotTarget(8, "armor.feet", "RÃ¼stung: Schuhe");
+					return new SlotTarget(8, "armor.feet", "Rüstung: Schuhe");
 				}
 				if (invIdx == 37) {
-					return new SlotTarget(7, "armor.legs", "RÃ¼stung: Hose");
+					return new SlotTarget(7, "armor.legs", "Rüstung: Hose");
 				}
 				if (invIdx == 38) {
-					return new SlotTarget(6, "armor.chest", "RÃ¼stung: Brustplatte");
+					return new SlotTarget(6, "armor.chest", "Rüstung: Brustplatte");
 				}
 				if (invIdx == 39) {
-					return new SlotTarget(5, "armor.head", "RÃ¼stung: Helm");
+					return new SlotTarget(5, "armor.head", "Rüstung: Helm");
 				}
 				if (invIdx == 40) {
 					return new SlotTarget(45, "weapon.offhand", "Nebenhand");
@@ -249,17 +249,24 @@ public final class SyncHandler {
 			}
 		}
 
+		// Also sync stack count changes in Survival/Command mode via minecraft:set_count
+		if (editedStack.getCount() != originalStack.getCount()) {
+			String countCmd = "item modify entity @s " + target.commandSlotName()
+				+ " {\"function\":\"minecraft:set_count\",\"count\":" + editedStack.getCount() + "}";
+			commands.add(countCmd);
+		}
+
 		if (!tooLong.isEmpty()) {
-			return new ApplyResult(false, "Zu lang fÃ¼r /item modify (>256 Zeichen): " + String.join(", ", tooLong) + ". Nutze '/give kopieren'.");
+			return new ApplyResult(false, "Zu lang für /item modify (>256 Zeichen): " + String.join(", ", tooLong) + ". Nutze '/give kopieren'.");
 		}
 
 		if (commands.isEmpty()) {
-			return new ApplyResult(true, "Keine Ã„nderungen zum Senden.");
+			return new ApplyResult(true, "Keine Änderungen zum Senden.");
 		}
 
 		for (String cmd : commands) {
 			mc.player.connection.sendCommand(cmd);
 		}
-		return new ApplyResult(true, commands.size() + " Komponente(n) per /item modify gesendet!");
+		return new ApplyResult(true, commands.size() + " Änderung(en) per /item modify gesendet!");
 	}
 }

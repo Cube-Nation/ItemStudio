@@ -1,0 +1,300 @@
+package com.cneditclient.editor;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
+
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Locale;
+import java.util.function.Consumer;
+
+/**
+ * Reusable dark-UI searchable/scrollable registry suggestion list with Fuzzy Search,
+ * optional ItemStack icon preview, optional color dot, and Tab/Arrow/Enter keyboard support.
+ */
+public class RegistrySearchList extends AbstractWidget {
+	public record Entry(String id, String displayName, ItemStack icon, int colorDot, String searchBlob) {
+		public static Entry of(String id, String displayName) {
+			return new Entry(id, displayName, ItemStack.EMPTY, 0, (displayName + " " + id).toLowerCase(Locale.ROOT));
+		}
+
+		public static Entry ofItem(String id, String displayName, ItemStack icon) {
+			return new Entry(id, displayName, icon == null ? ItemStack.EMPTY : icon, 0, (displayName + " " + id).toLowerCase(Locale.ROOT));
+		}
+
+		public static Entry ofColor(String id, String displayName, int colorDot) {
+			return new Entry(id, displayName, ItemStack.EMPTY, colorDot, (displayName + " " + id).toLowerCase(Locale.ROOT));
+		}
+	}
+
+	private static final int ROW_H = 19;
+	private static final int BG_COLOR = 0xCC0B1120;
+	private static final int BORDER_COLOR = 0xFF334155;
+	private static final int ROW_HOVER = 0x553B82F6;
+	private static final int ROW_SELECTED = 0x772563EB;
+	private static final int TEXT_PRIMARY = 0xFFF1F5F9;
+	private static final int TEXT_MUTED = 0xFF94A3B8;
+
+	private final Font font;
+	private final List<Entry> allEntries;
+	private final Consumer<Entry> onSelect;
+	private final List<Entry> filtered = new ArrayList<>();
+	private String currentFilter = "";
+	private String selectedId = "";
+	private int highlightIdx = 0;
+	private double scrollY = 0;
+
+	public RegistrySearchList(Font font, int x, int y, int width, int height, List<Entry> entries, Consumer<Entry> onSelect) {
+		super(x, y, width, height, Component.empty());
+		this.font = font;
+		this.allEntries = entries == null ? List.of() : entries;
+		this.onSelect = onSelect;
+		setFilter("");
+	}
+
+	public RegistrySearchList withSelectedId(String id) {
+		this.selectedId = id == null ? "" : id;
+		return this;
+	}
+
+	public void setFilter(String query) {
+		this.currentFilter = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+		filtered.clear();
+		if (currentFilter.isEmpty()) {
+			filtered.addAll(allEntries);
+		} else {
+			record Scored(Entry entry, int score) {}
+			List<Scored> scored = new ArrayList<>();
+			for (Entry e : allEntries) {
+				int s = fuzzyScore(e, currentFilter);
+				if (s >= 0) {
+					scored.add(new Scored(e, s));
+				}
+			}
+			scored.sort(Comparator.comparingInt(Scored::score).thenComparing(sc -> sc.entry().displayName()));
+			for (Scored sc : scored) {
+				filtered.add(sc.entry());
+			}
+		}
+		highlightIdx = filtered.isEmpty() ? -1 : 0;
+		scrollY = 0;
+	}
+
+	public Entry getBestMatch() {
+		if (filtered.isEmpty()) return null;
+		int idx = Math.max(0, Math.min(highlightIdx, filtered.size() - 1));
+		return filtered.get(idx);
+	}
+
+	public void moveHighlight(int delta) {
+		if (filtered.isEmpty()) return;
+		highlightIdx = Math.max(0, Math.min(filtered.size() - 1, highlightIdx + delta));
+		ensureHighlightVisible();
+	}
+
+	public boolean confirmHighlight() {
+		Entry best = getBestMatch();
+		if (best != null && onSelect != null) {
+			selectedId = best.id();
+			onSelect.accept(best);
+			return true;
+		}
+		return false;
+	}
+
+	private void ensureHighlightVisible() {
+		if (highlightIdx < 0) return;
+		int rowTop = highlightIdx * ROW_H;
+		int rowBottom = rowTop + ROW_H;
+		int viewH = Math.max(1, this.getHeight() - 4);
+		if (rowTop < scrollY) {
+			scrollY = rowTop;
+		} else if (rowBottom > scrollY + viewH) {
+			scrollY = rowBottom - viewH;
+		}
+	}
+
+	private static int fuzzyScore(Entry entry, String query) {
+		String id = entry.id().toLowerCase(Locale.ROOT);
+		String path = id.contains(":") ? id.substring(id.indexOf(':') + 1) : id;
+		String name = entry.displayName().toLowerCase(Locale.ROOT);
+
+		if (path.equals(query) || id.equals(query) || name.equals(query)) return 0;
+		if (path.startsWith(query) || name.startsWith(query)) return 10;
+		if (id.startsWith(query)) return 15;
+		if (path.contains(query) || name.contains(query)) return 30 + path.indexOf(query);
+		if (entry.searchBlob().contains(query)) return 60;
+
+		// Subsequence fuzzy match on path + name
+		int qi = 0;
+		String target = path + " " + name;
+		for (int i = 0; i < target.length() && qi < query.length(); i++) {
+			if (target.charAt(i) == query.charAt(qi)) {
+				qi++;
+			}
+		}
+		return qi == query.length() ? 100 + target.length() : -1;
+	}
+
+	@Override
+	protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		int x = this.getX();
+		int y = this.getY();
+		int w = this.getWidth();
+		int h = this.getHeight();
+
+		// Panel background + border
+		graphics.fill(x, y, x + w, y + h, BG_COLOR);
+		graphics.fill(x, y, x + w, y + 1, BORDER_COLOR);
+		graphics.fill(x, y + h - 1, x + w, y + h, BORDER_COLOR);
+		graphics.fill(x, y, x + 1, y + h, BORDER_COLOR);
+		graphics.fill(x + w - 1, y, x + w, y + h, BORDER_COLOR);
+
+		if (filtered.isEmpty()) {
+			graphics.text(font, "No matches (you can still type any custom ID)", x + 6, y + 6, TEXT_MUTED);
+			return;
+		}
+
+		int viewH = Math.max(1, h - 4);
+		int totalH = filtered.size() * ROW_H;
+		int maxScroll = Math.max(0, totalH - viewH);
+		scrollY = Math.max(0, Math.min(scrollY, maxScroll));
+
+		graphics.enableScissor(x + 2, y + 2, x + w - 5, y + h - 2);
+		int firstIdx = Math.max(0, (int) (scrollY / ROW_H));
+		int lastIdx = Math.min(filtered.size() - 1, (int) ((scrollY + viewH) / ROW_H) + 1);
+
+		for (int i = firstIdx; i <= lastIdx; i++) {
+			Entry e = filtered.get(i);
+			int ry = y + 2 + i * ROW_H - (int) scrollY;
+			boolean isHover = mouseX >= x + 2 && mouseX < x + w - 5 && mouseY >= Math.max(y + 2, ry) && mouseY < Math.min(y + h - 2, ry + ROW_H);
+			boolean isSel = e.id().equals(selectedId) || i == highlightIdx;
+
+			if (isSel) {
+				graphics.fill(x + 2, ry, x + w - 5, ry + ROW_H, ROW_SELECTED);
+			} else if (isHover) {
+				graphics.fill(x + 2, ry, x + w - 5, ry + ROW_H, ROW_HOVER);
+			}
+
+			int tx = x + 6;
+			if (!e.icon().isEmpty()) {
+				graphics.item(e.icon(), x + 4, ry + 1);
+				tx = x + 24;
+			} else if (e.colorDot() != 0) {
+				graphics.fill(x + 6, ry + 5, x + 14, ry + 13, 0xFF000000 | e.colorDot());
+				tx = x + 19;
+			}
+
+			String shortId = e.id().startsWith("minecraft:") ? e.id().substring("minecraft:".length()) : e.id();
+			int idW = font.width(shortId);
+			int maxNameW = Math.max(40, (x + w - 10) - tx - idW - 8);
+			String nameStr = font.plainSubstrByWidth(e.displayName(), maxNameW);
+			graphics.text(font, nameStr, tx, ry + 5, TEXT_PRIMARY);
+
+			if (tx + font.width(nameStr) + 8 < x + w - 8 - idW) {
+				graphics.text(font, shortId, x + w - 8 - idW, ry + 5, TEXT_MUTED);
+			}
+		}
+		graphics.disableScissor();
+
+		// Scrollbar
+		if (maxScroll > 0 && h > 16) {
+			int sx = x + w - 4;
+			graphics.fill(sx, y + 2, sx + 2, y + h - 2, 0x33000000);
+			int thumbH = Math.max(12, (int) ((double) viewH * viewH / totalH));
+			int thumbY = y + 2 + (int) ((scrollY / maxScroll) * (viewH - thumbH));
+			graphics.fill(sx, thumbY, sx + 2, thumbY + thumbH, 0xAA60A5FA);
+		}
+	}
+
+	@Override
+	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		if (!this.active || !this.visible) return false;
+		if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
+		double mx = event.x();
+		double my = event.y();
+		if (mx < this.getX() + 2 || mx >= this.getX() + this.getWidth() - 5
+			|| my < this.getY() + 2 || my >= this.getY() + this.getHeight() - 2) {
+			return false;
+		}
+		int idx = (int) ((my - (this.getY() + 2) + scrollY) / ROW_H);
+		if (idx >= 0 && idx < filtered.size()) {
+			highlightIdx = idx;
+			Entry e = filtered.get(idx);
+			selectedId = e.id();
+			if (onSelect != null) {
+				onSelect.accept(e);
+			}
+			return true;
+		}
+		return false;
+	}
+
+	@Override
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollYDelta) {
+		if (!this.active || !this.visible) return false;
+		if (mouseX < this.getX() || mouseX > this.getX() + this.getWidth()
+			|| mouseY < this.getY() || mouseY > this.getY() + this.getHeight()) {
+			return false;
+		}
+		int viewH = Math.max(1, this.getHeight() - 4);
+		int maxScroll = Math.max(0, filtered.size() * ROW_H - viewH);
+		if (maxScroll <= 0) return false;
+		scrollY = Math.max(0, Math.min(maxScroll, scrollY - scrollYDelta * ROW_H * 2));
+		return true;
+	}
+
+	@Override
+	protected void updateWidgetNarration(NarrationElementOutput narration) {
+	}
+
+	/**
+	 * EditBox that forwards Tab (autocomplete), Up/Down (navigate), and Enter (select) to a linked RegistrySearchList.
+	 */
+	public static class SearchEditBox extends EditBox {
+		private RegistrySearchList linkedList;
+
+		public SearchEditBox(Font font, int x, int y, int width, int height, Component message) {
+			super(font, x, y, width, height, message);
+		}
+
+		public void linkList(RegistrySearchList list) {
+			this.linkedList = list;
+		}
+
+		@Override
+		public boolean keyPressed(KeyEvent event) {
+			if (linkedList != null) {
+				int key = event.key();
+				if (key == InputConstants.KEY_TAB) {
+					Entry best = linkedList.getBestMatch();
+					if (best != null) {
+						this.setValue(best.id());
+						linkedList.confirmHighlight();
+						return true;
+					}
+				} else if (key == InputConstants.KEY_DOWN) {
+					linkedList.moveHighlight(1);
+					return true;
+				} else if (key == InputConstants.KEY_UP) {
+					linkedList.moveHighlight(-1);
+					return true;
+				} else if (key == InputConstants.KEY_RETURN || key == InputConstants.KEY_NUMPADENTER) {
+					if (linkedList.confirmHighlight()) {
+						return true;
+					}
+				}
+			}
+			return super.keyPressed(event);
+		}
+	}
+}

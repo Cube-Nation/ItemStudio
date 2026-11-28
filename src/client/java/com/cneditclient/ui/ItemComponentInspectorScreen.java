@@ -6,10 +6,9 @@ import com.cneditclient.ModConfig;
 import com.cneditclient.SyncHandler;
 import com.cneditclient.editor.ComponentEditorModule;
 import com.cneditclient.editor.EditorModules;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.HolderLookup;
@@ -37,15 +36,21 @@ public class ItemComponentInspectorScreen extends Screen {
 	private static final int COL_BG_PANEL = 0xCC1E293B;
 	private static final int COL_BG_ROW_HOVER = 0x66334155;
 	private static final int COL_BG_ROW_SELECTED = 0x883B82F6;
+	private static final int COL_BG_ROW_ACTIVE = 0x2222C55E;
 	private static final int COL_BORDER = 0xFF334155;
 	private static final int COL_TEXT_PRIMARY = 0xFFF8FAFC;
+	private static final int COL_TEXT_DIM = 0xFFCBD5E1;
 	private static final int COL_TEXT_MUTED = 0xFF94A3B8;
+	private static final int COL_ACCENT_BLUE = 0xFF38BDF8;
 	private static final int COL_ACCENT_GREEN = 0xFF4ADE80;
 	private static final int COL_ACCENT_AMBER = 0xFFFBBF24;
 	private static final int COL_ACCENT_RED = 0xFFF87171;
 
 	private static final int LIST_ROW_H = 28;
 	private static final int PICKER_ROW_H = 40;
+
+	/** Shared in-memory modular component clipboard (holds 1 component or a full patch). */
+	private static DataComponentPatch copiedComponentsPatch = null;
 
 	private final Screen parent;
 	private final ItemStack originalStack;
@@ -60,6 +65,8 @@ public class ItemComponentInspectorScreen extends Screen {
 	private String pickerSearchQuery = "";
 
 	private DataComponentType<?> selectedType = null;
+	private Set<DataComponentType<?>> multiSelectedTypes = new LinkedHashSet<>();
+	private int lastClickedRowIdx = -1;
 	private ComponentEditorModule activeModule = null;
 	private ComponentEditorModule.EditorContext activeModuleCtx = null;
 
@@ -106,8 +113,18 @@ public class ItemComponentInspectorScreen extends Screen {
 		this.showDefaults = ModConfig.get().showDefaultComponentsByDefault;
 	}
 
+	private void ensureInitialized() {
+		if (headerH <= 0) headerH = 44;
+		if (footerH <= 0) footerH = 34;
+		if (listSearchQuery == null) listSearchQuery = "";
+		if (pickerSearchQuery == null) pickerSearchQuery = "";
+		if (visibleRows == null) visibleRows = List.of();
+		if (pickerEntries == null) pickerEntries = List.of();
+	}
+
 	@Override
 	protected void init() {
+		ensureInitialized();
 		this.clearWidgets();
 
 		int marginX = Math.max(12, Math.min(28, this.width / 16));
@@ -131,16 +148,46 @@ public class ItemComponentInspectorScreen extends Screen {
 		rightW = panelW - leftW - 12;
 		rightH = contentH;
 
-		// Header: Standalone Text Studio button next to Sync Pill
+		// Header: Compact Sync Pill + Text Studio + Unified Count Stepper [-  ×N  +]
 		SyncHandler.SyncStatus syncStatus = SyncHandler.resolveStatus(this.minecraft, slotTarget);
-		int pillW = this.font.width("● " + syncStatus.badgeText()) + 14;
-		int studioBtnW = 78;
+		String compactBadge = compactSyncBadge(syncStatus.mode());
+		int pillW = this.font.width(compactBadge) + 12;
+		int studioBtnW = 74;
+		int studioX = panelX + panelW - pillW - studioBtnW - 16;
 		this.addRenderableWidget(
-			Button.builder(Component.literal("Text Studio"), b -> this.minecraft.gui.setScreen(new TextStudioScreen(this)))
-				.bounds(panelX + panelW - pillW - studioBtnW - 16, panelY + 13, studioBtnW, 18)
-				.tooltip(Tooltip.create(Component.literal("Open standalone Rich-Text / MiniMessage & /tellraw Studio")))
-				.build()
+			new StyledButton(
+				studioX,
+				panelY + 13,
+				studioBtnW,
+				18,
+				Component.translatable("ici.button.text_studio"),
+				() -> this.minecraft.gui.setScreen(new TextStudioScreen(this)),
+				COL_ACCENT_BLUE
+			).withTooltipComponent(Component.translatable("ici.button.text_studio.tooltip"))
 		);
+
+		int countBoxW = 28;
+		int stepBtnW = 16;
+		int countPlusX = studioX - stepBtnW - 6;
+		int countMinusX = countPlusX - countBoxW - stepBtnW;
+		headerMinusBtn = new StyledButton(countMinusX, panelY + 13, stepBtnW, 18, Component.literal("-"), () -> {
+			if (workingStack.getCount() > 1) {
+				workingStack.setCount(workingStack.getCount() - 1);
+				rebuild();
+			}
+		}).withTooltipText("Decrease stack count (×" + workingStack.getCount() + ")");
+		headerMinusBtn.active = workingStack.getCount() > 1;
+		this.addRenderableWidget(headerMinusBtn);
+
+		headerPlusBtn = new StyledButton(countPlusX, panelY + 13, stepBtnW, 18, Component.literal("+"), () -> {
+			int max = Math.max(1, workingStack.getMaxStackSize());
+			if (workingStack.getCount() < max) {
+				workingStack.setCount(workingStack.getCount() + 1);
+				rebuild();
+			}
+		}).withTooltipText("Increase stack count (max " + workingStack.getMaxStackSize() + ")");
+		headerPlusBtn.active = workingStack.getCount() < Math.max(1, workingStack.getMaxStackSize());
+		this.addRenderableWidget(headerPlusBtn);
 
 		refreshComponentRows();
 		if (selectedType == null && !visibleRows.isEmpty()) {
@@ -164,24 +211,31 @@ public class ItemComponentInspectorScreen extends Screen {
 			? Component.translatable("ici.filter.all", totalCount)
 			: Component.translatable("ici.filter.custom", customCount);
 		this.addRenderableWidget(
-			Button.builder(filterLabel, b -> {
+			new StyledButton(listX, contentY + 22, listW, 18, filterLabel, () -> {
 				showDefaults = !showDefaults;
 				listScroll = 0;
 				rebuild();
-			}).bounds(listX, contentY + 22, listW, 18)
-				.tooltip(Tooltip.create(Component.translatable("ici.settings.show_defaults.tooltip")))
-				.build()
+			}).setHighlighted(showDefaults)
+				.withTooltipComponent(Component.translatable("ici.settings.show_defaults.tooltip"))
 		);
 
 		this.addRenderableWidget(
-			Button.builder(
+			new StyledButton(
+				listX,
+				listY + listH + 4,
+				listW,
+				20,
 				Component.translatable(addPickerOpen ? "ici.button.back_to_editor" : "ici.button.add_component"),
-				b -> {
+				() -> {
 					addPickerOpen = !addPickerOpen;
 					pickerScroll = 0;
 					rebuild();
-				}
-			).bounds(listX, listY + listH + 4, listW, 20).build()
+				},
+				addPickerOpen ? COL_ACCENT_BLUE : COL_ACCENT_GREEN
+			).setHighlighted(addPickerOpen)
+				.withTooltipComponent(Component.translatable(
+					addPickerOpen ? "ici.button.back_to_editor.tooltip" : "ici.button.add_component.tooltip"
+				))
 		);
 
 		// --- Right Pane Controls ---
@@ -232,57 +286,78 @@ public class ItemComponentInspectorScreen extends Screen {
 		Object currentVal = isRemoved ? null : workingStack.get(selectedType);
 		boolean hasSpecialized = !isRemoved && EditorModules.hasSpecialized(selectedType, currentVal);
 
-		int btnY = rightY + 46;
+		int btnY = rightY + 32;
 		int bx = rightX + 8;
 
 		if (!isRemoved) {
 			this.addRenderableWidget(
-				Button.builder(Component.translatable("ici.button.remove"), b -> {
+				new StyledButton(bx, btnY, 62, 17, Component.translatable("ici.button.remove"), () -> {
 					workingStack.remove(selectedType);
 					showToast(Component.translatable("ici.toast.removed", ComponentCodecHelper.getShortComponentId(selectedType)).getString(), false);
 					rebuild();
-				}).bounds(bx, btnY, 72, 18).build()
+				}, COL_ACCENT_RED).withTooltipComponent(Component.translatable("ici.button.remove.tooltip"))
 			);
-			bx += 76;
+			bx += 66;
 		}
 
 		if (isPatched) {
 			this.addRenderableWidget(
-				Button.builder(Component.translatable("ici.button.reset_default"), b -> {
+				new StyledButton(bx, btnY, 76, 17, Component.translatable("ici.button.reset_default"), () -> {
 					resetComponentToDefault(selectedType);
 					showToast(Component.translatable("ici.toast.reset_default").getString(), false);
 					rebuild();
-				}).bounds(bx, btnY, 84, 18).build()
+				}, COL_ACCENT_AMBER).withTooltipComponent(Component.translatable("ici.button.reset_default.tooltip"))
 			);
-			bx += 88;
+			bx += 80;
 		}
 
 		if (!isRemoved && currentVal != null && registries != null) {
 			this.addRenderableWidget(
-				Button.builder(Component.translatable("ici.button.copy_snbt"), b -> {
+				new StyledButton(bx, btnY, 74, 17, Component.translatable("ici.button.copy_snbt"), () -> {
 					String snbt = ComponentCodecHelper.encodeToSnbt(selectedType, currentVal, registries);
 					this.minecraft.keyboardHandler.setClipboard(snbt);
 					showToast(Component.translatable("ici.toast.copied_snbt").getString(), false);
-				}).bounds(bx, btnY, 84, 18).build()
+				}).withTooltipComponent(Component.translatable("ici.button.copy_snbt.tooltip"))
 			);
-			bx += 88;
+			bx += 78;
+
+			// Modular single-component copy to internal clipboard
+			DataComponentType<?> typeToCopy = selectedType;
+			Object valToCopy = currentVal;
+			if (bx + 36 <= rightX + rightW - 58) {
+				this.addRenderableWidget(
+					new StyledButton(bx, btnY, 36, 17, Component.literal("Copy"), () -> {
+						copiedComponentsPatch = buildSingleComponentPatch(typeToCopy, valToCopy);
+						showToast("Copied component: " + ComponentCodecHelper.getShortComponentId(typeToCopy), false);
+						rebuild();
+					}, COL_ACCENT_GREEN).withTooltipText("Copy ONLY this component to paste onto another item")
+				);
+			}
 		}
 
-		if (hasSpecialized && bx + 64 <= rightX + rightW - 8) {
+		if (hasSpecialized) {
+			int snbtW = 50;
 			this.addRenderableWidget(
-				Button.builder(Component.translatable(forceSnbtMode ? "ici.button.ui_mode" : "ici.button.snbt_mode"), b -> {
-					forceSnbtMode = !forceSnbtMode;
-					rebuild();
-				}).bounds(rightX + rightW - 68, btnY, 60, 18)
-					.tooltip(Tooltip.create(Component.translatable("ici.button.snbt_toggle.tooltip")))
-					.build()
+				new StyledButton(
+					rightX + rightW - snbtW - 8,
+					btnY,
+					snbtW,
+					17,
+					Component.translatable(forceSnbtMode ? "ici.button.ui_mode" : "ici.button.snbt_mode"),
+					() -> {
+						forceSnbtMode = !forceSnbtMode;
+						rebuild();
+					},
+					COL_ACCENT_BLUE
+				).setHighlighted(forceSnbtMode)
+					.withTooltipComponent(Component.translatable("ici.button.snbt_toggle.tooltip"))
 			);
 		}
 
 		editorBodyX = rightX + 8;
-		editorBodyY = rightY + 72;
+		editorBodyY = rightY + 60;
 		editorBodyW = rightW - 16;
-		editorBodyH = Math.max(60, rightH - 80);
+		editorBodyH = Math.max(60, rightH - 66);
 
 		if (isRemoved || registries == null) {
 			return;
@@ -299,63 +374,155 @@ public class ItemComponentInspectorScreen extends Screen {
 			newValue -> {
 				setTypedComponent(workingStack, typeRef, newValue);
 				refreshComponentRows();
+				updateDirtyButtons();
 			},
 			msg -> showToast(msg, false)
 		);
 		activeModule.build(activeModuleCtx, editorBodyX, editorBodyY, editorBodyW, editorBodyH);
 	}
 
+	private StyledButton applyBtn;
+	private StyledButton resetBtn;
+	private StyledButton headerMinusBtn;
+	private StyledButton headerPlusBtn;
+	private boolean canApplySync = false;
+
+	private void updateDirtyButtons() {
+		// Clamp stack count if max_stack_size was lowered, and live-sync header -/+ buttons
+		int max = Math.max(1, workingStack.getMaxStackSize());
+		if (workingStack.getCount() > max) {
+			workingStack.setCount(max);
+		}
+		if (headerMinusBtn != null) {
+			headerMinusBtn.active = workingStack.getCount() > 1;
+		}
+		if (headerPlusBtn != null) {
+			headerPlusBtn.active = workingStack.getCount() < max;
+			headerPlusBtn.withTooltipText("Increase stack count (max " + max + ")");
+		}
+
+		boolean dirty = hasUnsavedChanges();
+		if (applyBtn != null) {
+			applyBtn.active = canApplySync && dirty;
+		}
+		if (resetBtn != null) {
+			resetBtn.active = dirty;
+		}
+	}
+
 	private void buildFooter() {
 		int fy = panelY + panelH - footerH + 7;
 		SyncHandler.SyncStatus status = SyncHandler.resolveStatus(this.minecraft, slotTarget);
+		canApplySync = status.canApply();
 		boolean dirty = hasUnsavedChanges();
 
 		int applyW = Math.min(185, Math.max(140, this.font.width(status.applyButtonText()) + 20));
-		Button applyBtn = Button.builder(Component.literal(status.applyButtonText()), b -> {
-			HolderLookup.Provider registries = getRegistries();
-			if (registries == null) {
-				showToast("Registry unavailable.", true);
-				return;
-			}
-			SyncHandler.ApplyResult res = SyncHandler.apply(this.minecraft, slotTarget, originalStack, workingStack, registries);
-			showToast(res.message(), !res.success());
-			if (res.success() && ModConfig.get().closeAfterApply) {
-				this.onClose();
-			}
-		}).bounds(panelX + 8, fy, applyW, 20)
-			.tooltip(Tooltip.create(Component.literal(status.reasonTooltip())))
-			.build();
-		applyBtn.active = status.canApply() && dirty;
+		applyBtn = new StyledButton(
+			panelX + 8,
+			fy,
+			applyW,
+			20,
+			Component.literal(status.applyButtonText()),
+			() -> {
+				HolderLookup.Provider registries = getRegistries();
+				if (registries == null) {
+					showToast("Registry unavailable.", true);
+					return;
+				}
+				SyncHandler.ApplyResult res = SyncHandler.apply(this.minecraft, slotTarget, originalStack, workingStack, registries);
+				showToast(res.message(), !res.success());
+				if (res.success() && ModConfig.get().closeAfterApply) {
+					this.onClose();
+				}
+			},
+			status.canApply() ? COL_ACCENT_GREEN : 0
+		).withTooltipText(status.reasonTooltip());
+		applyBtn.active = canApplySync && dirty;
 		this.addRenderableWidget(applyBtn);
 
 		int bx = panelX + 8 + applyW + 6;
-		Button resetBtn = Button.builder(Component.translatable("ici.button.reset_all"), b -> {
+		resetBtn = new StyledButton(bx, fy, 80, 20, Component.translatable("ici.button.reset_all"), () -> {
 			workingStack = originalStack.copy();
 			showToast(Component.translatable("ici.toast.reverted").getString(), false);
 			rebuild();
-		}).bounds(bx, fy, 80, 20).build();
+		}, COL_ACCENT_AMBER).withTooltipComponent(Component.translatable("ici.button.reset_all.tooltip"));
 		resetBtn.active = dirty;
 		this.addRenderableWidget(resetBtn);
 		bx += 86;
 
 		this.addRenderableWidget(
-			Button.builder(Component.translatable("ici.button.copy_give"), b -> {
+			new StyledButton(bx, fy, 80, 20, Component.translatable("ici.button.copy_give"), () -> {
 				HolderLookup.Provider registries = getRegistries();
 				if (registries != null) {
 					String cmd = ComponentCodecHelper.buildGiveCommand(workingStack, registries);
 					this.minecraft.keyboardHandler.setClipboard(cmd);
 					showToast(Component.translatable("ici.toast.copied_give").getString(), false);
 				}
-			}).bounds(bx, fy, 88, 20)
-				.tooltip(Tooltip.create(Component.translatable("ici.button.copy_give.tooltip")))
-				.build()
+			}).withTooltipComponent(Component.translatable("ici.button.copy_give.tooltip"))
 		);
+		bx += 84;
+
+		// Modular Component Clipboard: Copy (N selected) or Copy All + Paste (M)
+		int multiCount = multiSelectedTypes != null ? multiSelectedTypes.size() : 0;
+		String copyBtnLabel = multiCount > 1 ? "Copy (" + multiCount + ")" : "Copy All";
+		String copyBtnTip = multiCount > 1
+			? "Copy the " + multiCount + " selected components (Ctrl+Click / Shift+Click in left list)"
+			: "Copy all custom components (tip: use Ctrl+Click or Shift+Click in left list to pick specific ones)";
+		if (bx + 58 <= panelX + panelW - 82) {
+			this.addRenderableWidget(
+				new StyledButton(bx, fy, 56, 20, Component.literal(copyBtnLabel), () -> {
+					DataComponentPatch patch = multiCount > 1
+						? buildPatchForTypes(multiSelectedTypes)
+						: workingStack.getComponentsPatch();
+					if (patch.isEmpty()) {
+						showToast("No components to copy.", true);
+					} else {
+						copiedComponentsPatch = patch;
+						showToast("Copied " + patch.size() + " component(s)!", false);
+						rebuild();
+					}
+				}, multiCount > 1 ? COL_ACCENT_GREEN : 0).withTooltipText(copyBtnTip)
+			);
+			bx += 60;
+		}
+
+		if (copiedComponentsPatch != null && !copiedComponentsPatch.isEmpty() && bx + 62 <= panelX + panelW - 82) {
+			int n = copiedComponentsPatch.size();
+			this.addRenderableWidget(
+				new StyledButton(bx, fy, 62, 20, Component.literal("Paste (" + n + ")"), () -> {
+					workingStack.applyComponents(copiedComponentsPatch);
+					showToast("Pasted " + n + " component(s)!", false);
+					rebuild();
+				}, COL_ACCENT_BLUE).withTooltipText("Merge the " + n + " copied component(s) onto this item")
+			);
+		}
 
 		this.addRenderableWidget(
-			Button.builder(Component.translatable("ici.button.close"), b -> this.onClose())
-				.bounds(panelX + panelW - 78, fy, 70, 20)
-				.build()
+			new StyledButton(panelX + panelW - 78, fy, 70, 20, Component.translatable("ici.button.close"), this::onClose)
+				.withTooltipComponent(Component.translatable("ici.button.close.tooltip"))
 		);
+	}
+
+	@SuppressWarnings("unchecked")
+	private static <T> DataComponentPatch buildSingleComponentPatch(DataComponentType<T> type, Object value) {
+		return DataComponentPatch.builder().set(type, (T) value).build();
+	}
+
+	@SuppressWarnings("unchecked")
+	private DataComponentPatch buildPatchForTypes(Set<DataComponentType<?>> types) {
+		DataComponentPatch.Builder builder = DataComponentPatch.builder();
+		DataComponentPatch.SplitResult split = workingStack.getComponentsPatch().split();
+		for (DataComponentType<?> type : types) {
+			if (split.removed().contains(type)) {
+				builder.remove(type);
+			} else {
+				Object val = workingStack.get(type);
+				if (val != null) {
+					builder.set((DataComponentType<Object>) type, val);
+				}
+			}
+		}
+		return builder.build();
 	}
 
 	@SuppressWarnings("unchecked")
@@ -370,6 +537,17 @@ public class ItemComponentInspectorScreen extends Screen {
 		} else {
 			workingStack.remove(type);
 		}
+	}
+
+	private boolean isComponentPresent(DataComponentType<?> type) {
+		if (type == null || workingStack == null) {
+			return false;
+		}
+		DataComponentPatch.SplitResult split = workingStack.getComponentsPatch().split();
+		if (split.removed().contains(type)) {
+			return false;
+		}
+		return split.added().has(type) || workingStack.getComponents().has(type);
 	}
 
 	private boolean hasUnsavedChanges() {
@@ -436,6 +614,15 @@ public class ItemComponentInspectorScreen extends Screen {
 	}
 
 	private void addComponentFromCatalog(ComponentCatalog.Entry entry) {
+		if (isComponentPresent(entry.type())) {
+			selectedType = entry.type();
+			addPickerOpen = false;
+			forceSnbtMode = false;
+			showToast(Component.translatable("ici.toast.already_present", entry.shortId()).getString(), false);
+			rebuild();
+			return;
+		}
+
 		HolderLookup.Provider registries = getRegistries();
 		if (registries == null) {
 			return;
@@ -465,11 +652,12 @@ public class ItemComponentInspectorScreen extends Screen {
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		ensureInitialized();
 		graphics.fill(0, 0, this.width, this.height, 0x88000000);
 		drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER, COL_BORDER);
 
 		graphics.fill(panelX + 1, panelY + headerH, panelX + panelW - 1, panelY + headerH + 1, COL_BORDER);
-		renderHeader(graphics);
+		renderHeader(graphics, mouseX, mouseY);
 
 		drawPanel(graphics, listX - 2, listY - 2, listW + 4, listH + 4, COL_BG_PANEL, COL_BORDER);
 		renderComponentList(graphics, mouseX, mouseY);
@@ -499,16 +687,23 @@ public class ItemComponentInspectorScreen extends Screen {
 		}
 	}
 
-	private void renderHeader(GuiGraphicsExtractor graphics) {
+	private static String compactSyncBadge(SyncHandler.SyncMode mode) {
+		return switch (mode) {
+			case CREATIVE_PACKET -> "● Creative";
+			case COMMAND_ITEM_MODIFY -> "● /item";
+			case READ_ONLY -> "● ReadOnly";
+		};
+	}
+
+	private void renderHeader(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
 		int ix = panelX + 12;
 		int iy = panelY + 12;
-		drawPanel(graphics, ix - 2, iy - 2, 20, 20, 0xFF0B1120, COL_BORDER);
+		boolean iconHovered = mouseX >= ix - 2 && mouseX <= ix + 18 && mouseY >= iy - 2 && mouseY <= iy + 18;
+		drawPanel(graphics, ix - 2, iy - 2, 20, 20, 0xFF0B1120, iconHovered ? COL_ACCENT_BLUE : COL_BORDER);
 		graphics.item(workingStack, ix, iy);
-
-		Identifier itemId = BuiltInRegistries.ITEM.getKey(workingStack.getItem());
-		graphics.text(this.font, workingStack.getHoverName(), ix + 26, panelY + 10, COL_TEXT_PRIMARY);
-		String sub = itemId + " ×" + workingStack.getCount() + "  •  " + slotTarget.displayLabel();
-		graphics.text(this.font, sub, ix + 26, panelY + 24, COL_TEXT_MUTED);
+		if (iconHovered) {
+			graphics.setTooltipForNextFrame(this.font, workingStack, mouseX, mouseY);
+		}
 
 		SyncHandler.SyncStatus status = SyncHandler.resolveStatus(this.minecraft, slotTarget);
 		int pillColor = switch (status.mode()) {
@@ -521,12 +716,35 @@ public class ItemComponentInspectorScreen extends Screen {
 			case COMMAND_ITEM_MODIFY -> 0x33F59E0B;
 			case READ_ONLY -> 0x3364748B;
 		};
-		String pillText = "● " + status.badgeText();
-		int pw = this.font.width(pillText) + 14;
+		String pillText = compactSyncBadge(status.mode());
+		int pw = this.font.width(pillText) + 12;
 		int px = panelX + panelW - pw - 10;
 		int py = panelY + 13;
 		drawPanel(graphics, px, py, pw, 18, pillBg, pillColor);
-		graphics.text(this.font, pillText, px + 7, py + 5, pillColor);
+		graphics.text(this.font, pillText, px + 6, py + 5, pillColor);
+
+		// Unified Count Stepper center box [-  ×N  +]
+		int studioX = panelX + panelW - pw - 74 - 16;
+		int countBoxW = 28;
+		int stepBtnW = 16;
+		int countPlusX = studioX - stepBtnW - 6;
+		int countBoxX = countPlusX - countBoxW;
+		int countMinusX = countBoxX - stepBtnW;
+		drawPanel(graphics, countBoxX, py, countBoxW, 18, 0xFF0B1120, COL_BORDER);
+		graphics.centeredText(this.font, "×" + workingStack.getCount(), countBoxX + countBoxW / 2, py + 5, COL_TEXT_PRIMARY);
+
+		// Truncate title & subtitle cleanly before the count stepper so long IDs never overlap
+		int maxTextW = Math.max(60, countMinusX - (ix + 26) - 10);
+		Identifier itemId = BuiltInRegistries.ITEM.getKey(workingStack.getItem());
+		String titleStr = trimText(workingStack.getHoverName().getString(), maxTextW);
+		graphics.text(this.font, titleStr, ix + 26, panelY + 10, COL_TEXT_PRIMARY);
+		String sub = trimText(itemId + "  •  " + slotTarget.displayLabel(), maxTextW);
+		graphics.text(this.font, sub, ix + 26, panelY + 24, COL_TEXT_MUTED);
+
+		if (mouseX >= px && mouseX <= px + pw && mouseY >= py && mouseY <= py + 18) {
+			List<FormattedCharSequence> tip = this.font.split(Component.literal(status.reasonTooltip()), 240);
+			graphics.setTooltipForNextFrame(this.font, tip, mouseX, mouseY);
+		}
 	}
 
 	private void renderComponentList(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
@@ -541,12 +759,18 @@ public class ItemComponentInspectorScreen extends Screen {
 			for (ComponentRow row : visibleRows) {
 				if (y + LIST_ROW_H >= listY && y <= listY + listH) {
 					boolean selected = row.type() == selectedType && !addPickerOpen;
+					boolean multiSel = multiSelectedTypes != null && multiSelectedTypes.contains(row.type());
 					boolean hovered = mouseX >= listX && mouseX <= listX + listW
 						&& mouseY >= Math.max(y, listY) && mouseY <= Math.min(y + LIST_ROW_H, listY + listH);
 					if (selected) {
 						graphics.fill(listX, y, listX + listW, y + LIST_ROW_H - 1, COL_BG_ROW_SELECTED);
+					} else if (multiSel) {
+						graphics.fill(listX, y, listX + listW, y + LIST_ROW_H - 1, 0x553B82F6);
 					} else if (hovered) {
 						graphics.fill(listX, y, listX + listW, y + LIST_ROW_H - 1, COL_BG_ROW_HOVER);
+					}
+					if (multiSel) {
+						graphics.text(this.font, "✓", listX + listW - 14, y + 9, COL_ACCENT_BLUE);
 					}
 
 					int dotColor = switch (row.kind()) {
@@ -572,17 +796,16 @@ public class ItemComponentInspectorScreen extends Screen {
 			return;
 		}
 		ComponentCatalog.Entry info = ComponentCatalog.getInfo(selectedType);
-		graphics.text(this.font, info.id(), rightX + 8, rightY + 8, COL_TEXT_PRIMARY);
+		// Distinct darker header bar + 1px divider clearly separating component actions from the edit body
+		graphics.fill(rightX + 1, rightY + 1, rightX + rightW - 1, rightY + 54, 0x880B1120);
+		graphics.fill(rightX + 1, rightY + 54, rightX + rightW - 1, rightY + 55, COL_BORDER);
 
-		// Wrap description up to 2 clean lines
-		List<FormattedCharSequence> descLines = this.font.split(Component.literal(info.description()), Math.max(40, rightW - 16));
-		for (int i = 0; i < Math.min(2, descLines.size()); i++) {
-			graphics.text(this.font, descLines.get(i), rightX + 8, rightY + 21 + i * 10, COL_TEXT_MUTED);
-		}
+		graphics.text(this.font, info.id(), rightX + 8, rightY + 6, COL_TEXT_PRIMARY);
+		graphics.text(this.font, trimText(info.description(), rightW - 16), rightX + 8, rightY + 18, COL_TEXT_MUTED);
 
 		if (workingStack.getComponentsPatch().split().removed().contains(selectedType)) {
-			graphics.text(this.font, Component.translatable("ici.editor.removed_title"), rightX + 8, rightY + 78, COL_ACCENT_RED);
-			graphics.text(this.font, Component.translatable("ici.editor.removed_hint"), rightX + 8, rightY + 92, COL_TEXT_MUTED);
+			graphics.text(this.font, Component.translatable("ici.editor.removed_title"), rightX + 8, rightY + 66, COL_ACCENT_RED);
+			graphics.text(this.font, Component.translatable("ici.editor.removed_hint"), rightX + 8, rightY + 80, COL_TEXT_MUTED);
 		}
 	}
 
@@ -593,26 +816,45 @@ public class ItemComponentInspectorScreen extends Screen {
 		int maxScroll = Math.max(0, pickerEntries.size() * PICKER_ROW_H - pickerListH);
 		pickerScroll = Math.max(0, Math.min(pickerScroll, maxScroll));
 
+		String activeBadgeText = Component.translatable("ici.picker.badge.active").getString();
+		int activeBadgeW = this.font.width(activeBadgeText) + 10;
+
 		int y = pickerListY - (int) pickerScroll;
 		for (ComponentCatalog.Entry entry : pickerEntries) {
 			if (y + PICKER_ROW_H >= pickerListY && y <= pickerListY + pickerListH) {
+				boolean present = isComponentPresent(entry.type());
 				boolean hovered = mouseX >= pickerListX && mouseX <= pickerListX + pickerListW
 					&& mouseY >= Math.max(y, pickerListY) && mouseY <= Math.min(y + PICKER_ROW_H, pickerListY + pickerListH);
+
 				if (hovered) {
 					graphics.fill(pickerListX, y, pickerListX + pickerListW, y + PICKER_ROW_H - 2, COL_BG_ROW_HOVER);
-					// Clear visual [+] click affordance
-					drawPanel(graphics, pickerListX + pickerListW - 22, y + 10, 18, 18, 0x4422C55E, COL_ACCENT_GREEN);
-					graphics.centeredText(this.font, "+", pickerListX + pickerListW - 13, y + 15, COL_ACCENT_GREEN);
+				} else if (present) {
+					graphics.fill(pickerListX, y, pickerListX + pickerListW, y + PICKER_ROW_H - 2, COL_BG_ROW_ACTIVE);
+				}
+
+				int rightReserve;
+				if (present) {
+					int bxBadge = pickerListX + pickerListW - activeBadgeW - 6;
+					drawPanel(graphics, bxBadge, y + 11, activeBadgeW, 16, 0x3322C55E, COL_ACCENT_GREEN);
+					graphics.text(this.font, activeBadgeText, bxBadge + 5, y + 15, COL_ACCENT_GREEN);
+					rightReserve = activeBadgeW + 12;
+				} else {
+					if (hovered) {
+						drawPanel(graphics, pickerListX + pickerListW - 24, y + 10, 18, 18, 0x4422C55E, COL_ACCENT_GREEN);
+						graphics.centeredText(this.font, "+", pickerListX + pickerListW - 15, y + 15, COL_ACCENT_GREEN);
+					}
+					rightReserve = 28;
 				}
 
 				String badge = "[" + entry.category() + "] ";
 				int badgeColor = entry.featured() ? COL_ACCENT_GREEN : COL_TEXT_MUTED;
 				graphics.text(this.font, badge, pickerListX + 4, y + 4, badgeColor);
 				int bx = pickerListX + 4 + this.font.width(badge);
-				graphics.text(this.font, trimText(entry.shortId(), pickerListW - (bx - pickerListX) - 28), bx, y + 4, COL_TEXT_PRIMARY);
+				int titleColor = present ? COL_TEXT_DIM : COL_TEXT_PRIMARY;
+				graphics.text(this.font, trimText(entry.shortId(), pickerListW - (bx - pickerListX) - rightReserve), bx, y + 4, titleColor);
 
 				// Clean 2-line wrapped description (no ugly cut-off!)
-				List<FormattedCharSequence> lines = this.font.split(Component.literal(entry.description()), Math.max(40, pickerListW - 30));
+				List<FormattedCharSequence> lines = this.font.split(Component.literal(entry.description()), Math.max(40, pickerListW - rightReserve - 6));
 				for (int i = 0; i < Math.min(2, lines.size()); i++) {
 					graphics.text(this.font, lines.get(i), pickerListX + 4, y + 16 + i * 10, COL_TEXT_MUTED);
 				}
@@ -620,21 +862,42 @@ public class ItemComponentInspectorScreen extends Screen {
 			y += PICKER_ROW_H;
 		}
 		graphics.disableScissor();
-		drawScrollbar(graphics, listX + listW - 3, listY, listH, listScroll, maxScroll);
+		drawScrollbar(graphics, pickerListX + pickerListW - 3, pickerListY, pickerListH, pickerScroll, maxScroll);
 	}
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		ensureInitialized();
 		double mouseX = event.x();
 		double mouseY = event.y();
 
-		if (event.button() == 0) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			// Click inside left component list
 			if (mouseX >= listX && mouseX <= listX + listW && mouseY >= listY && mouseY <= listY + listH) {
-				int idx = (int) ((mouseY - listY + listScroll) / (double) LIST_ROW_H);
+				int maxScroll = Math.max(0, visibleRows.size() * LIST_ROW_H - listH);
+				double clampedScroll = Math.max(0, Math.min(listScroll, maxScroll));
+				int idx = (int) ((mouseY - listY + clampedScroll) / (double) LIST_ROW_H);
 				if (idx >= 0 && idx < visibleRows.size()) {
 					this.setFocused(null);
-					selectedType = visibleRows.get(idx).type();
+					DataComponentType<?> clickedType = visibleRows.get(idx).type();
+					if (event.hasControlDownWithQuirk()) {
+						if (multiSelectedTypes.isEmpty() && selectedType != null) {
+							multiSelectedTypes.add(selectedType);
+						}
+						if (!multiSelectedTypes.remove(clickedType)) {
+							multiSelectedTypes.add(clickedType);
+						}
+					} else if (event.hasShiftDown() && lastClickedRowIdx >= 0 && lastClickedRowIdx < visibleRows.size()) {
+						int from = Math.min(lastClickedRowIdx, idx);
+						int to = Math.max(lastClickedRowIdx, idx);
+						for (int k = from; k <= to; k++) {
+							multiSelectedTypes.add(visibleRows.get(k).type());
+						}
+					} else {
+						multiSelectedTypes.clear();
+					}
+					selectedType = clickedType;
+					lastClickedRowIdx = idx;
 					addPickerOpen = false;
 					forceSnbtMode = false;
 					rebuild();
@@ -645,7 +908,9 @@ public class ItemComponentInspectorScreen extends Screen {
 			// Click inside Add Component Picker
 			if (addPickerOpen && mouseX >= pickerListX && mouseX <= pickerListX + pickerListW
 				&& mouseY >= pickerListY && mouseY <= pickerListY + pickerListH) {
-				int idx = (int) ((mouseY - pickerListY + pickerScroll) / (double) PICKER_ROW_H);
+				int maxScroll = Math.max(0, pickerEntries.size() * PICKER_ROW_H - pickerListH);
+				double clampedScroll = Math.max(0, Math.min(pickerScroll, maxScroll));
+				int idx = (int) ((mouseY - pickerListY + clampedScroll) / (double) PICKER_ROW_H);
 				if (idx >= 0 && idx < pickerEntries.size()) {
 					this.setFocused(null);
 					addComponentFromCatalog(pickerEntries.get(idx));
@@ -659,6 +924,7 @@ public class ItemComponentInspectorScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		ensureInitialized();
 		if (mouseX >= listX && mouseX <= listX + listW && mouseY >= listY && mouseY <= listY + listH) {
 			listScroll -= scrollY * 48.0;
 			return true;
