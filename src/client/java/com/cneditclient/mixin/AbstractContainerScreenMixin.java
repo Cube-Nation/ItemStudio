@@ -30,8 +30,12 @@ public abstract class AbstractContainerScreenMixin extends Screen {
 		if (!ModConfig.get().enabled || CNEditClient.inspectKey == null) {
 			return;
 		}
-		if (this.hoveredSlot != null && this.hoveredSlot.hasItem()
-			&& CNEditClient.inspectKey.matches(event)) {
+		if (CNEditClient.textStudioKey != null && CNEditClient.textStudioKey.matches(event)) {
+			CNEditClient.openForSlot(this.minecraft, this, null);
+			cir.setReturnValue(true);
+			return;
+		}
+		if (CNEditClient.inspectKey.matches(event)) {
 			CNEditClient.openForSlot(this.minecraft, this, this.hoveredSlot);
 			cir.setReturnValue(true);
 		}

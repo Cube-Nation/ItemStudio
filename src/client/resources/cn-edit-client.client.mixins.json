@@ -3,7 +3,8 @@
 	"package": "com.cneditclient.mixin",
 	"compatibilityLevel": "JAVA_25",
 	"client": [
-		"AbstractContainerScreenMixin"
+		"AbstractContainerScreenMixin",
+		"TextureAtlasAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 1

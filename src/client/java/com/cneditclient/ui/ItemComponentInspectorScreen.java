@@ -563,6 +563,7 @@ public class ItemComponentInspectorScreen extends Screen {
 			}
 		}
 		graphics.disableScissor();
+		drawScrollbar(graphics, listX + listW - 3, listY, listH, listScroll, maxScroll);
 	}
 
 	private void renderEditorHeader(GuiGraphicsExtractor graphics) {
@@ -619,6 +620,7 @@ public class ItemComponentInspectorScreen extends Screen {
 			y += PICKER_ROW_H;
 		}
 		graphics.disableScissor();
+		drawScrollbar(graphics, listX + listW - 3, listY, listH, listScroll, maxScroll);
 	}
 
 	@Override
@@ -658,12 +660,12 @@ public class ItemComponentInspectorScreen extends Screen {
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
 		if (mouseX >= listX && mouseX <= listX + listW && mouseY >= listY && mouseY <= listY + listH) {
-			listScroll -= scrollY * 18.0;
+			listScroll -= scrollY * 48.0;
 			return true;
 		}
 		if (addPickerOpen && mouseX >= pickerListX && mouseX <= pickerListX + pickerListW
 			&& mouseY >= pickerListY && mouseY <= pickerListY + pickerListH) {
-			pickerScroll -= scrollY * 22.0;
+			pickerScroll -= scrollY * 60.0;
 			return true;
 		}
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
@@ -685,6 +687,16 @@ public class ItemComponentInspectorScreen extends Screen {
 		graphics.fill(x, y + h - 1, x + w, y + h, borderColor);
 		graphics.fill(x, y, x + 1, y + h, borderColor);
 		graphics.fill(x + w - 1, y, x + w, y + h, borderColor);
+	}
+
+	private static void drawScrollbar(GuiGraphicsExtractor graphics, int x, int y, int h, double scroll, int maxScroll) {
+		if (maxScroll <= 0 || h <= 10) {
+			return;
+		}
+		graphics.fill(x, y, x + 3, y + h, 0x33000000);
+		int thumbH = Math.max(16, (int) ((double) h * h / (h + maxScroll)));
+		int thumbY = y + (int) ((scroll / maxScroll) * (h - thumbH));
+		graphics.fill(x, thumbY, x + 3, thumbY + thumbH, 0xAA60A5FA);
 	}
 
 	@Override

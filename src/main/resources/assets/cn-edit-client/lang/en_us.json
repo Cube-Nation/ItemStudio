@@ -1,6 +1,7 @@
 {
   "key.category.cn-edit-client.general": "CNEditClient",
   "key.cn-edit-client.inspect": "Inspect Item Components",
+  "key.cn-edit-client.text_studio": "Open Text & /tellraw Studio",
 
   "ici.title": "CNEditClient",
   "ici.settings.title": "Item Component Inspector â€” Settings",

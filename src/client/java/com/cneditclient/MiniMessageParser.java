@@ -303,6 +303,13 @@ public final class MiniMessageParser {
 					case "run_command" -> new ClickEvent.RunCommand(arg);
 					case "suggest_command" -> new ClickEvent.SuggestCommand(arg);
 					case "copy_to_clipboard" -> new ClickEvent.CopyToClipboard(arg);
+					case "change_page" -> {
+						try {
+							yield new ClickEvent.ChangePage(Integer.parseInt(arg.trim()));
+						} catch (Exception e) {
+							yield null;
+						}
+					}
 					case "open_url" -> {
 						try {
 							yield new ClickEvent.OpenUrl(URI.create(arg));

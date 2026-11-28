@@ -1,22 +1,27 @@
 package com.cneditclient.ui;
 
+import com.cneditclient.mixin.TextureAtlasAccessor;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.objects.AtlasSprite;
 import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.function.Consumer;
 
 /**
- * Visual, searchable & filterable Atlas Sprite picker grid for inserting <sprite:...> tags.
+ * Visual, searchable & filterable Atlas Sprite picker grid reading real loaded sprites
+ * directly from Minecraft's AtlasManager (all atlases, zero missing textures).
  */
 public class SpritePickerScreen extends Screen {
 	private static final int COL_BG_OUTER = 0xE60F172A;
@@ -29,36 +34,40 @@ public class SpritePickerScreen extends Screen {
 	private static final int TILE_SIZE = 24;
 	private static final int TILE_GAP = 4;
 
-	private enum Category {
-		ITEMS("Items"),
-		BLOCKS("Blocks"),
-		GUI("GUI");
+	private static final List<String> PREFERRED_ORDER = List.of(
+		"minecraft:items",
+		"minecraft:blocks",
+		"minecraft:gui",
+		"minecraft:particles",
+		"minecraft:map_decorations",
+		"minecraft:paintings",
+		"minecraft:banner_patterns",
+		"minecraft:shield_patterns",
+		"minecraft:chest",
+		"minecraft:shulker_boxes",
+		"minecraft:decorated_pot",
+		"minecraft:celestials"
+	);
 
-		final String label;
-		Category(String label) {
-			this.label = label;
-		}
+	private record AtlasCategory(Identifier atlasId, String label, List<SpriteEntry> sprites) {
 	}
 
 	private record SpriteEntry(String tag, Component preview, String searchKey) {
 	}
 
-	private static final List<String> CURATED_GUI_SPRITES = List.of(
-		"hud/heart/full", "hud/heart/half", "hud/heart/container", "hud/heart/withered_full",
-		"hud/armor_full", "hud/armor_half", "hud/food_full", "hud/food_half", "hud/air",
-		"icon/checkmark", "icon/cross", "icon/info", "icon/search", "icon/link",
-		"icon/ping_5", "icon/ping_3", "icon/ping_1", "icon/unseen_notification",
-		"container/beacon/confirm", "container/beacon/cancel", "container/anvil/error",
-		"toast/advancement", "toast/recipe", "toast/system", "toast/tutorial",
-		"widget/checkbox_selected", "widget/checkbox"
-	);
+	private static int savedCategoryIdx = 0;
+	private static String savedSearchQuery = "";
+	private static double savedScrollY = 0;
 
 	private final Screen parent;
 	private final Consumer<String> onSelectTag;
 
-	private Category activeCategory = Category.ITEMS;
-	private String searchQuery = "";
-	private double scrollY = 0;
+	private final List<AtlasCategory> categories = new ArrayList<>();
+	private int activeCategoryIdx = savedCategoryIdx;
+	private String searchQuery = savedSearchQuery;
+	private double scrollY = savedScrollY;
+	private String toastMessage = null;
+	private long toastUntilMs = 0;
 
 	private List<SpriteEntry> filtered = List.of();
 	private SpriteEntry hoveredEntry = null;
@@ -71,14 +80,101 @@ public class SpritePickerScreen extends Screen {
 		super(Component.literal("Sprite Picker"));
 		this.parent = parent;
 		this.onSelectTag = onSelectTag;
+		loadRealAtlases();
+	}
+
+	private void loadRealAtlases() {
+		categories.clear();
+		Minecraft mc = Minecraft.getInstance();
+		if (mc.getAtlasManager() == null) {
+			return;
+		}
+
+		Map<String, AtlasCategory> byId = new LinkedHashMap<>();
+		mc.getAtlasManager().forEach((atlasId, atlas) -> {
+			List<SpriteEntry> entries = collectSprites(atlasId, atlas);
+			if (!entries.isEmpty()) {
+				byId.put(atlasId.toString(), new AtlasCategory(atlasId, formatAtlasLabel(atlasId), entries));
+			}
+		});
+
+		// Sort preferred atlases first, then any additional/modded atlases alphabetically
+		for (String pref : PREFERRED_ORDER) {
+			AtlasCategory cat = byId.remove(pref);
+			if (cat != null) {
+				categories.add(cat);
+			}
+		}
+		List<AtlasCategory> remaining = new ArrayList<>(byId.values());
+		remaining.sort(Comparator.comparing(AtlasCategory::label));
+		categories.addAll(remaining);
+
+		// Add an "All" category at the end so users can also search across all atlases at once
+		List<SpriteEntry> allSprites = new ArrayList<>();
+		for (AtlasCategory c : categories) {
+			allSprites.addAll(c.sprites());
+		}
+		if (!allSprites.isEmpty()) {
+			categories.add(new AtlasCategory(null, "All", allSprites));
+		}
+	}
+
+	private static List<SpriteEntry> collectSprites(Identifier atlasId, TextureAtlas atlas) {
+		Map<Identifier, ?> map = ((TextureAtlasAccessor) atlas).cnedit$getTexturesByName();
+		if (map == null || map.isEmpty()) {
+			return List.of();
+		}
+		List<SpriteEntry> list = new ArrayList<>(map.size());
+		for (Identifier spriteId : map.keySet()) {
+			if (spriteId == null || "missingno".equals(spriteId.getPath())) {
+				continue;
+			}
+			String tag = buildSpriteTag(atlasId, spriteId);
+			Component preview = Component.object(new AtlasSprite(atlasId, spriteId));
+			list.add(new SpriteEntry(tag, preview, spriteId.getPath() + " " + atlasId.getPath()));
+		}
+		list.sort(Comparator.comparing(SpriteEntry::searchKey));
+		return list;
+	}
+
+	private static String buildSpriteTag(Identifier atlasId, Identifier spriteId) {
+		String spriteStr = "minecraft".equals(spriteId.getNamespace()) ? spriteId.getPath() : spriteId.toString();
+		if (atlasId.equals(Identifier.withDefaultNamespace("items")) && spriteId.getPath().startsWith("item/")) {
+			return "<sprite:" + spriteStr + ">";
+		}
+		if (atlasId.equals(AtlasSprite.DEFAULT_ATLAS) && !spriteId.getPath().startsWith("item/")) {
+			return "<sprite:" + spriteStr + ">";
+		}
+		return "<sprite:" + atlasId + ":" + spriteStr + ">";
+	}
+
+	private static String formatAtlasLabel(Identifier atlasId) {
+		return switch (atlasId.getPath()) {
+			case "items" -> "Items";
+			case "blocks" -> "Blocks";
+			case "gui" -> "GUI";
+			case "particles" -> "Particles";
+			case "map_decorations" -> "Map Icons";
+			case "paintings" -> "Paintings";
+			case "banner_patterns" -> "Banners";
+			case "shield_patterns" -> "Shields";
+			case "chest" -> "Chests";
+			case "shulker_boxes" -> "Shulkers";
+			case "decorated_pot" -> "Pots";
+			case "celestials" -> "Sky";
+			default -> {
+				String p = atlasId.getPath().replace('_', ' ');
+				yield p.isEmpty() ? atlasId.toString() : Character.toUpperCase(p.charAt(0)) + p.substring(1);
+			}
+		};
 	}
 
 	@Override
 	protected void init() {
 		this.clearWidgets();
 
-		int marginX = Math.max(20, Math.min(48, this.width / 10));
-		int marginY = Math.max(16, Math.min(32, this.height / 12));
+		int marginX = Math.max(18, Math.min(44, this.width / 10));
+		int marginY = Math.max(14, Math.min(28, this.height / 14));
 		panelX = marginX;
 		panelY = marginY;
 		panelW = this.width - marginX * 2;
@@ -87,86 +183,72 @@ public class SpritePickerScreen extends Screen {
 		int innerX = panelX + 12;
 		int innerW = panelW - 24;
 
-		// Category filter tabs
-		int tx = innerX;
-		int ty = panelY + 34;
-		for (Category cat : Category.values()) {
-			int bw = 64;
-			StyledButton btn = new StyledButton(tx, ty, bw, 18, Component.literal(cat.label), () -> {
-				activeCategory = cat;
-				scrollY = 0;
-				rebuildEntries();
-				this.init();
-			}).setHighlighted(cat == activeCategory);
-			this.addRenderableWidget(btn);
-			tx += bw + 4;
-		}
-
-		// Search box next to tabs
-		int searchX = tx + 6;
-		int searchW = Math.max(100, panelX + panelW - 12 - searchX);
-		EditBox searchBox = new EditBox(this.font, searchX, ty, searchW, 18, Component.literal("Search"));
-		searchBox.setHint(Component.literal("Search sprites (e.g. diamond, sword, heart)..."));
+		// Search box in header right
+		int searchW = Math.min(240, Math.max(130, innerW / 2));
+		EditBox searchBox = new EditBox(this.font, panelX + panelW - 12 - searchW, panelY + 8, searchW, 18, Component.literal("Search"));
+		searchBox.setHint(Component.literal("Search sprites (diamond, heart, creeper)..."));
 		searchBox.setValue(searchQuery);
 		searchBox.setResponder(q -> {
 			searchQuery = q;
 			scrollY = 0;
-			rebuildEntries();
+			rebuildFiltered();
 		});
 		this.addRenderableWidget(searchBox);
 
+		// Multi-row wrapping Atlas category tabs
+		int tx = innerX;
+		int ty = panelY + 32;
+		for (int i = 0; i < categories.size(); i++) {
+			final int idx = i;
+			AtlasCategory cat = categories.get(i);
+			int bw = Math.max(36, this.font.width(cat.label()) + 12);
+			if (tx + bw > innerX + innerW) {
+				tx = innerX;
+				ty += 20;
+			}
+			this.addRenderableWidget(
+				new StyledButton(tx, ty, bw, 17, Component.literal(cat.label()), () -> {
+					activeCategoryIdx = idx;
+					scrollY = 0;
+					rebuildFiltered();
+					this.init();
+				}).setHighlighted(i == activeCategoryIdx)
+			);
+			tx += bw + 4;
+		}
+
 		gridX = innerX;
-		gridY = ty + 26;
+		gridY = ty + 24;
 		gridW = innerW;
-		gridH = Math.max(60, panelH - 102);
+		gridH = Math.max(60, (panelY + panelH - 36) - gridY);
 		cols = Math.max(1, (gridW + TILE_GAP) / (TILE_SIZE + TILE_GAP));
 
-		rebuildEntries();
+		rebuildFiltered();
 
-		// Close button
 		this.addRenderableWidget(
 			new StyledButton(panelX + panelW - 82, panelY + panelH - 28, 70, 20, Component.translatable("ici.button.close"), this::onClose)
 		);
 	}
 
-	private void rebuildEntries() {
+	private void rebuildFiltered() {
+		if (categories.isEmpty()) {
+			filtered = List.of();
+			return;
+		}
+		activeCategoryIdx = Math.max(0, Math.min(activeCategoryIdx, categories.size() - 1));
+		List<SpriteEntry> source = categories.get(activeCategoryIdx).sprites();
 		String q = searchQuery == null ? "" : searchQuery.trim().toLowerCase(Locale.ROOT);
-		List<SpriteEntry> list = new ArrayList<>();
-
-		if (activeCategory == Category.ITEMS) {
-			Identifier itemsAtlas = Identifier.withDefaultNamespace("items");
-			for (Identifier id : BuiltInRegistries.ITEM.keySet()) {
-				String path = "item/" + id.getPath();
-				if (q.isEmpty() || id.getPath().toLowerCase(Locale.ROOT).contains(q)) {
-					Identifier spriteId = Identifier.fromNamespaceAndPath(id.getNamespace(), path);
-					String tag = "<sprite:" + path + ">";
-					list.add(new SpriteEntry(tag, Component.object(new AtlasSprite(itemsAtlas, spriteId)), id.getPath()));
-				}
-			}
-			list.sort(Comparator.comparing(SpriteEntry::searchKey));
-		} else if (activeCategory == Category.BLOCKS) {
-			Identifier blocksAtlas = AtlasSprite.DEFAULT_ATLAS;
-			for (Identifier id : BuiltInRegistries.BLOCK.keySet()) {
-				String path = "block/" + id.getPath();
-				if (q.isEmpty() || id.getPath().toLowerCase(Locale.ROOT).contains(q)) {
-					Identifier spriteId = Identifier.fromNamespaceAndPath(id.getNamespace(), path);
-					String tag = "<sprite:" + path + ">";
-					list.add(new SpriteEntry(tag, Component.object(new AtlasSprite(blocksAtlas, spriteId)), id.getPath()));
-				}
-			}
-			list.sort(Comparator.comparing(SpriteEntry::searchKey));
-		} else {
-			Identifier guiAtlas = Identifier.withDefaultNamespace("gui");
-			for (String path : CURATED_GUI_SPRITES) {
-				if (q.isEmpty() || path.toLowerCase(Locale.ROOT).contains(q)) {
-					Identifier spriteId = Identifier.withDefaultNamespace(path);
-					String tag = "<sprite:minecraft:gui:" + path + ">";
-					list.add(new SpriteEntry(tag, Component.object(new AtlasSprite(guiAtlas, spriteId)), path));
-				}
+		if (q.isEmpty()) {
+			filtered = source;
+			return;
+		}
+		List<SpriteEntry> out = new ArrayList<>();
+		for (SpriteEntry e : source) {
+			if (e.searchKey().toLowerCase(Locale.ROOT).contains(q) || e.tag().toLowerCase(Locale.ROOT).contains(q)) {
+				out.add(e);
 			}
 		}
-
-		filtered = list;
+		filtered = out;
 	}
 
 	@Override
@@ -174,7 +256,8 @@ public class SpritePickerScreen extends Screen {
 		graphics.fill(0, 0, this.width, this.height, 0x88000000);
 		drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER, COL_BORDER);
 
-		graphics.text(this.font, "Atlas Sprite Picker (" + filtered.size() + " sprites)", panelX + 12, panelY + 12, COL_TEXT_PRIMARY);
+		String catName = categories.isEmpty() ? "" : categories.get(activeCategoryIdx).label() + " · ";
+		graphics.text(this.font, "Atlas Sprite Picker — " + catName + filtered.size() + " sprites", panelX + 12, panelY + 13, COL_TEXT_PRIMARY);
 		drawPanel(graphics, gridX - 2, gridY - 2, gridW + 4, gridH + 4, COL_BG_PANEL, COL_BORDER);
 
 		hoveredEntry = null;
@@ -208,28 +291,67 @@ public class SpritePickerScreen extends Screen {
 		}
 		graphics.disableScissor();
 
-		// Footer hover preview bar
-		String footerInfo = hoveredEntry != null ? hoveredEntry.tag() + "  (Click to insert)" : "Hover a sprite to inspect, click to insert.";
+		if (maxScroll > 0 && gridH > 10) {
+			int sx = gridX + gridW - 3;
+			graphics.fill(sx, gridY, sx + 3, gridY + gridH, 0x33000000);
+			int thumbH = Math.max(16, (int) ((double) gridH * gridH / (gridH + maxScroll)));
+			int thumbY = gridY + (int) ((scrollY / maxScroll) * (gridH - thumbH));
+			graphics.fill(sx, thumbY, sx + 3, thumbY + thumbH, 0xAA60A5FA);
+		}
+
+		String footerInfo = hoveredEntry != null
+			? hoveredEntry.tag() + "  (Click: insert · Shift+Click: keep open)"
+			: "Click: insert & close · Shift+Click: insert & keep open";
 		graphics.text(this.font, footerInfo, panelX + 12, panelY + panelH - 22, hoveredEntry != null ? 0xFF4ADE80 : COL_TEXT_MUTED);
 
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+
+		if (toastMessage != null && System.currentTimeMillis() < toastUntilMs) {
+			int tw = Math.min(panelW - 40, this.font.width(toastMessage) + 20);
+			int tx = panelX + (panelW - tw) / 2;
+			int ty = panelY + panelH - 52;
+			drawPanel(graphics, tx, ty, tw, 18, 0xEE14532D, 0xFF4ADE80);
+			graphics.centeredText(this.font, toastMessage, tx + tw / 2, ty + 5, COL_TEXT_PRIMARY);
+		}
 	}
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (event.button() == 0 && hoveredEntry != null) {
-			String tag = hoveredEntry.tag();
-			this.onClose();
-			onSelectTag.accept(tag);
-			return true;
+		if (event.button() == 0) {
+			double mx = event.x();
+			double my = event.y();
+			if (mx >= gridX && mx <= gridX + gridW && my >= gridY && my <= gridY + gridH) {
+				int cellStep = TILE_SIZE + TILE_GAP;
+				int col = (int) ((mx - gridX) / cellStep);
+				int row = (int) ((my - gridY + scrollY) / cellStep);
+				int idx = row * cols + col;
+				if (col >= 0 && col < cols && idx >= 0 && idx < filtered.size()) {
+					String tag = filtered.get(idx).tag();
+					saveState();
+					onSelectTag.accept(tag);
+					if (event.hasShiftDown()) {
+						toastMessage = "Inserted: " + tag;
+						toastUntilMs = System.currentTimeMillis() + 2500L;
+					} else {
+						this.onClose();
+					}
+					return true;
+				}
+			}
 		}
 		return super.mouseClicked(event, doubleClick);
+	}
+
+	private void saveState() {
+		savedCategoryIdx = activeCategoryIdx;
+		savedSearchQuery = searchQuery;
+		savedScrollY = scrollY;
 	}
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollYDelta) {
 		if (mouseX >= gridX && mouseX <= gridX + gridW && mouseY >= gridY && mouseY <= gridY + gridH) {
-			scrollY -= scrollYDelta * 28.0;
+			scrollY -= scrollYDelta * 64.0;
 			return true;
 		}
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollYDelta);
@@ -245,6 +367,7 @@ public class SpritePickerScreen extends Screen {
 
 	@Override
 	public void onClose() {
+		saveState();
 		this.minecraft.gui.setScreen(this.parent);
 	}
 

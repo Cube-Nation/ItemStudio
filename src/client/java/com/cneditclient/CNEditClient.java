@@ -1,6 +1,7 @@
 package com.cneditclient;
 
 import com.cneditclient.ui.ItemComponentInspectorScreen;
+import com.cneditclient.ui.TextStudioScreen;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -22,6 +23,7 @@ public class CNEditClient implements ClientModInitializer {
 	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
 
 	public static KeyMapping inspectKey;
+	public static KeyMapping textStudioKey;
 
 	@Override
 	public void onInitializeClient() {
@@ -33,17 +35,33 @@ public class CNEditClient implements ClientModInitializer {
 			InputConstants.KEY_I,
 			category
 		));
+		textStudioKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+			"key.cn-edit-client.text_studio",
+			InputConstants.UNKNOWN.getValue(),
+			category
+		));
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			if (!ModConfig.get().enabled || client.player == null) {
 				return;
 			}
-			while (inspectKey.consumeClick()) {
-				if (client.gui.screen() == null) {
-					ItemStack mainHand = client.player.getMainHandItem();
-					if (!mainHand.isEmpty()) {
-						SyncHandler.SlotTarget target = SyncHandler.SlotTarget.forMainhand(client.player);
-						client.gui.setScreen(new ItemComponentInspectorScreen(null, mainHand, target));
+			if (inspectKey != null) {
+				while (inspectKey.consumeClick()) {
+					if (client.gui.screen() == null) {
+						ItemStack mainHand = client.player.getMainHandItem();
+						if (!mainHand.isEmpty()) {
+							SyncHandler.SlotTarget target = SyncHandler.SlotTarget.forMainhand(client.player);
+							client.gui.setScreen(new ItemComponentInspectorScreen(null, mainHand, target));
+						} else {
+							client.gui.setScreen(new TextStudioScreen(null));
+						}
+					}
+				}
+			}
+			if (textStudioKey != null) {
+				while (textStudioKey.consumeClick()) {
+					if (client.gui.screen() == null) {
+						client.gui.setScreen(new TextStudioScreen(null));
 					}
 				}
 			}
@@ -51,10 +69,14 @@ public class CNEditClient implements ClientModInitializer {
 	}
 
 	public static void openForSlot(Minecraft mc, Screen parent, Slot slot) {
-		if (!ModConfig.get().enabled || mc.player == null || slot == null || !slot.hasItem()) {
+		if (!ModConfig.get().enabled || mc.player == null) {
 			return;
 		}
-		SyncHandler.SlotTarget target = SyncHandler.SlotTarget.forContainerSlot(slot, mc.player);
-		mc.gui.setScreen(new ItemComponentInspectorScreen(parent, slot.getItem(), target));
+		if (slot != null && slot.hasItem()) {
+			SyncHandler.SlotTarget target = SyncHandler.SlotTarget.forContainerSlot(slot, mc.player);
+			mc.gui.setScreen(new ItemComponentInspectorScreen(parent, slot.getItem(), target));
+		} else {
+			mc.gui.setScreen(new TextStudioScreen(parent));
+		}
 	}
 }
