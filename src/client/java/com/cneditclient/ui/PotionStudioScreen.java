@@ -316,15 +316,22 @@ public class PotionStudioScreen extends Screen {
 		graphics.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
 
 		drawPanel(graphics, leftX, leftY, leftW, leftH, COL_BG_PANE, COL_BORDER);
-		drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANE, COL_BORDER);
+		boolean isEdit = editingIdx >= 0;
+		int modeCol = isEdit ? COL_ACCENT_BLUE : COL_ACCENT_GREEN;
+		drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANE, modeCol);
+		graphics.fill(rightX + 1, rightY + 1, rightX + rightW - 1, rightY + 3, modeCol);
 
 		graphics.text(this.font, "Custom Color:", leftX + 6, leftY + 6, COL_TEXT_MUTED);
 		if (customColor.isPresent()) {
 			graphics.fill(leftX + 82, leftY + 6, leftX + 94, leftY + 14, 0xFF000000 | customColor.get());
 		}
 
-		String title = editingIdx >= 0 ? "Editing Effect #" + (editingIdx + 1) : "New Custom Effect";
-		graphics.text(this.font, title, rightX + 8, rightY + 6, COL_ACCENT_BLUE);
+		String badge = isEdit ? "✎ EDIT #" + (editingIdx + 1) : "+ NEW";
+		int bw = this.font.width(badge) + 8;
+		graphics.fill(rightX + 8, rightY + 5, rightX + 8 + bw, rightY + 16, isEdit ? 0x443B82F6 : 0x4422C55E);
+		graphics.text(this.font, badge, rightX + 12, rightY + 7, modeCol);
+		String effShort = draftEffectId.startsWith("minecraft:") ? draftEffectId.substring(10) : draftEffectId;
+		graphics.text(this.font, effShort, rightX + 12 + bw, rightY + 7, COL_TEXT_PRIMARY);
 
 		renderEffectsList(graphics, mouseX, mouseY);
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);

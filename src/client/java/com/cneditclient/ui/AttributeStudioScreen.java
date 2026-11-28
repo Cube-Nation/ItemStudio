@@ -191,7 +191,6 @@ public class AttributeStudioScreen extends Screen {
 		int searchListH = Math.max(46, Math.min(130, rightH - 44 - bottomControlsH));
 		RegistrySearchList attrList = new RegistrySearchList(this.font, rx, cy + 21, rw, searchListH, attrEntries, entry -> {
 			draftAttrId = entry.id();
-			showStatus("Selected: " + entry.displayName());
 		}).withSelectedId(draftAttrId);
 		attrList.setFilter(draftSearch);
 		attrSearch.linkList(attrList);
@@ -367,14 +366,21 @@ public class AttributeStudioScreen extends Screen {
 		graphics.text(this.font, "Attribute Modifiers Studio  (" + entries.size() + ")", panelX + 10, panelY + 11, COL_TEXT_PRIMARY);
 		graphics.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
 
-		// Panes
+		// Panes (with top accent bar + clear [ + NEW ] vs [ ✎ EDIT #N ] mode badge)
 		drawPanel(graphics, leftX, leftY, leftW, leftH, COL_BG_PANE, COL_BORDER);
-		drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANE, COL_BORDER);
+		boolean isEdit = editingIdx >= 0;
+		int modeCol = isEdit ? COL_ACCENT_BLUE : COL_ACCENT_GREEN;
+		drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANE, modeCol);
+		graphics.fill(rightX + 1, rightY + 1, rightX + rightW - 1, rightY + 3, modeCol);
 
-		String editorTitle = editingIdx >= 0
-			? "Editing Modifier #" + (editingIdx + 1) + "  (" + (draftAttrId.startsWith("minecraft:") ? draftAttrId.substring(10) : draftAttrId) + ")"
-			: "New Modifier  (" + (draftAttrId.startsWith("minecraft:") ? draftAttrId.substring(10) : draftAttrId) + ")";
-		graphics.text(this.font, editorTitle, rightX + 8, rightY + 6, COL_ACCENT_BLUE);
+		String badge = isEdit ? "✎ EDIT #" + (editingIdx + 1) : "+ NEW";
+		int bw = this.font.width(badge) + 8;
+		graphics.fill(rightX + 8, rightY + 5, rightX + 8 + bw, rightY + 16, isEdit ? 0x443B82F6 : 0x4422C55E);
+		graphics.text(this.font, badge, rightX + 12, rightY + 7, modeCol);
+
+		String attrShort = draftAttrId.startsWith("minecraft:") ? draftAttrId.substring(10) : draftAttrId;
+		String hint = isEdit ? attrShort : (attrShort + "  •  Multi-Slot");
+		graphics.text(this.font, this.font.plainSubstrByWidth(hint, Math.max(40, rightW - bw - 22)), rightX + 12 + bw, rightY + 7, COL_TEXT_PRIMARY);
 
 		// Left Pane: Active Modifiers List
 		renderModifierList(graphics, mouseX, mouseY);
@@ -382,9 +388,9 @@ public class AttributeStudioScreen extends Screen {
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
 
 		if (statusMsg != null && System.currentTimeMillis() < statusUntilMs) {
-			int tw = Math.min(panelW - 40, this.font.width(statusMsg) + 18);
+			int tw = Math.min(220, this.font.width(statusMsg) + 14);
 			int tx = panelX + (panelW - tw) / 2;
-			int ty = panelY + panelH - 24;
+			int ty = panelY + 6;
 			drawPanel(graphics, tx, ty, tw, 18, 0xEE14532D, COL_ACCENT_GREEN);
 			graphics.centeredText(this.font, statusMsg, tx + tw / 2, ty + 5, COL_TEXT_PRIMARY);
 		}
