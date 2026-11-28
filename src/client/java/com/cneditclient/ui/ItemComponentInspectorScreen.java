@@ -841,6 +841,9 @@ public class ItemComponentInspectorScreen extends Screen {
 		drawScrollbar(graphics, pickerListX + pickerListW - 3, pickerListY, pickerListH, pickerScroll, maxScroll);
 	}
 
+	private boolean draggingListScrollbar = false;
+	private boolean draggingPickerScrollbar = false;
+
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		ensureInitialized();
@@ -851,6 +854,13 @@ public class ItemComponentInspectorScreen extends Screen {
 			// Click inside left component list
 			if (mouseX >= listX && mouseX <= listX + listW && mouseY >= listY && mouseY <= listY + listH) {
 				int maxScroll = Math.max(0, visibleRows.size() * LIST_ROW_H - listH);
+				// Scrollbar track hit (rightmost 8px)
+				if (maxScroll > 0 && mouseX >= listX + listW - 8) {
+					draggingListScrollbar = true;
+					double frac = Math.max(0.0, Math.min(1.0, (mouseY - listY) / (double) Math.max(1, listH)));
+					listScroll = frac * maxScroll;
+					return true;
+				}
 				double clampedScroll = Math.max(0, Math.min(listScroll, maxScroll));
 				int idx = (int) ((mouseY - listY + clampedScroll) / (double) LIST_ROW_H);
 				if (idx >= 0 && idx < visibleRows.size()) {
@@ -885,6 +895,12 @@ public class ItemComponentInspectorScreen extends Screen {
 			if (addPickerOpen && mouseX >= pickerListX && mouseX <= pickerListX + pickerListW
 				&& mouseY >= pickerListY && mouseY <= pickerListY + pickerListH) {
 				int maxScroll = Math.max(0, pickerEntries.size() * PICKER_ROW_H - pickerListH);
+				if (maxScroll > 0 && mouseX >= pickerListX + pickerListW - 8) {
+					draggingPickerScrollbar = true;
+					double frac = Math.max(0.0, Math.min(1.0, (mouseY - pickerListY) / (double) Math.max(1, pickerListH)));
+					pickerScroll = frac * maxScroll;
+					return true;
+				}
 				double clampedScroll = Math.max(0, Math.min(pickerScroll, maxScroll));
 				int idx = (int) ((mouseY - pickerListY + clampedScroll) / (double) PICKER_ROW_H);
 				if (idx >= 0 && idx < pickerEntries.size()) {
@@ -896,6 +912,30 @@ public class ItemComponentInspectorScreen extends Screen {
 		}
 
 		return super.mouseClicked(event, doubleClick);
+	}
+
+	@Override
+	public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+		if (draggingListScrollbar) {
+			int maxScroll = Math.max(0, visibleRows.size() * LIST_ROW_H - listH);
+			double frac = Math.max(0.0, Math.min(1.0, (event.y() - listY) / (double) Math.max(1, listH)));
+			listScroll = frac * maxScroll;
+			return true;
+		}
+		if (draggingPickerScrollbar) {
+			int maxScroll = Math.max(0, pickerEntries.size() * PICKER_ROW_H - pickerListH);
+			double frac = Math.max(0.0, Math.min(1.0, (event.y() - pickerListY) / (double) Math.max(1, pickerListH)));
+			pickerScroll = frac * maxScroll;
+			return true;
+		}
+		return super.mouseDragged(event, dragX, dragY);
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent event) {
+		draggingListScrollbar = false;
+		draggingPickerScrollbar = false;
+		return super.mouseReleased(event);
 	}
 
 	@Override
