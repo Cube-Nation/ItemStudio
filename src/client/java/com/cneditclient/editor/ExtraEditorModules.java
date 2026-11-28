@@ -47,6 +47,7 @@ public final class ExtraEditorModules {
 
 	public static List<ComponentEditorModule> all() {
 		return List.of(
+			new CustomDataModule(),
 			new ArmorTrimModule(),
 			new ProfileModule(),
 			new WeaponModule(),
@@ -54,6 +55,53 @@ public final class ExtraEditorModules {
 			new DeathProtectionModule(),
 			new AdventureBlocksModule()
 		);
+	}
+
+	// --- Generic NBT / CustomData (custom_data, entity_data, block_entity_data, bucket_entity_data, etc.) ---
+	private static final class CustomDataModule implements ComponentEditorModule {
+		@Override
+		public boolean supports(DataComponentType<?> type, Object currentValue) {
+			return type == DataComponents.CUSTOM_DATA
+				|| type == DataComponents.BUCKET_ENTITY_DATA
+				|| currentValue instanceof net.minecraft.world.item.component.CustomData;
+		}
+
+		@Override
+		public void build(EditorContext ctx, int x, int y, int width, int height) {
+			net.minecraft.world.item.component.CustomData cd = ctx.currentValue() instanceof net.minecraft.world.item.component.CustomData c
+				? c : net.minecraft.world.item.component.CustomData.EMPTY;
+			net.minecraft.nbt.CompoundTag tagCopy = cd.copyTag();
+
+			ctx.addWidget().accept(
+				new StyledButton(x, y + 14, width, 20, Component.literal("✦ Open NBT Tree Studio…"), () -> {
+					net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+					mc.gui.setScreen(new com.cneditclient.ui.NbtStudioScreen(
+						mc.gui.screen(),
+						ComponentCodecHelper.getShortComponentId(ctx.type()),
+						tagCopy,
+						updated -> ctx.onValueChanged().accept(net.minecraft.world.item.component.CustomData.of(updated))
+					));
+				}, 0xFF38BDF8).withTooltipText("Open visual NBT Tree Studio (nested Compounds, Lists, Strings, Numbers)")
+			);
+
+			// Quick SNBT preview box below
+			int boxH = Math.max(50, height - 46);
+			FastMultiLineEditBox snbtBox = FastMultiLineEditBox.create(
+				ctx.font(), x, y + 42, width, boxH,
+				Component.literal("{}"), Component.literal("SNBT")
+			);
+			snbtBox.setValue(tagCopy.toString());
+			snbtBox.setValueListener(text -> {
+				var parsed = ComponentCodecHelper.decodeFromSnbt(ctx.type(), text.trim(), ctx.registries());
+				parsed.result().ifPresent(ctx.onValueChanged());
+			});
+			ctx.addWidget().accept(snbtBox);
+		}
+
+		@Override
+		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
+			graphics.text(ctx.font(), "NBT / Custom Data:", x, y, 0xFF94A3B8);
+		}
 	}
 
 	// --- Armor Trim (DataComponents.TRIM) ---
