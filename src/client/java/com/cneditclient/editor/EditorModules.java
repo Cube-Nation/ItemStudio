@@ -463,6 +463,7 @@ public final class EditorModules {
 	}
 
 	// --- Lore (multi-line MiniMessage text with FastMultiLineEditBox) ---
+	// --- Lore (Preview + Lore Studio) ---
 	private static final class LoreModule implements ComponentEditorModule {
 		private List<Component> previewLines = List.of();
 
@@ -475,17 +476,8 @@ public final class EditorModules {
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
 			ItemLore lore = ctx.currentValue() instanceof ItemLore l ? l : ItemLore.EMPTY;
 			previewLines = lore.lines();
-
-			StringBuilder joined = new StringBuilder();
-			for (int i = 0; i < lore.lines().size(); i++) {
-				if (i > 0) {
-					joined.append('\n');
-				}
-				joined.append(lore.lines().get(i).getString());
-			}
-
 			ctx.addWidget().accept(
-				new StyledButton(x, y, width, 18, Component.literal("✦ Open Lore Studio…"), () -> {
+				new StyledButton(x, y, width, 20, Component.literal("✦ Open Lore Studio…"), () -> {
 					net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
 					mc.gui.setScreen(new com.cneditclient.ui.LoreStudioScreen(
 						mc.gui.screen(),
@@ -495,91 +487,29 @@ public final class EditorModules {
 							ctx.onValueChanged().accept(updated);
 						}
 					));
-				}, 0xFF38BDF8).withTooltipText("Open Lore Studio to reorder lines and edit each line in Text Studio")
+				}, 0xFF38BDF8).withTooltipText("Open Lore Studio to add, reorder, and edit lines in Text Studio")
 			);
-
-			int boxHeight = Math.max(54, Math.min(130, height - 48));
-			FastMultiLineEditBox box = FastMultiLineEditBox.create(
-				ctx.font(),
-				x,
-				y + 24,
-				width,
-				boxHeight,
-				Component.literal("<!i><pride:trans>Line 1</pride>"),
-				Component.literal("Lore")
-			);
-			box.setValue(joined.toString());
-			box.setValueListener(text -> {
-				List<Component> lines = new ArrayList<>();
-				if (!text.isEmpty()) {
-					for (String line : text.split("\n", -1)) {
-						lines.add(MiniMessageParser.parse(line));
-					}
-				}
-				previewLines = lines;
-				ctx.onValueChanged().accept(new ItemLore(lines));
-			});
-			ctx.addWidget().accept(box);
 		}
 
 		@Override
 		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
-			graphics.text(ctx.font(), Component.translatable("ici.module.lore.label", previewLines.size()), x, y, 0xFF94A3B8);
+			int py = y + 26;
+			graphics.text(ctx.font(), "Lore Preview (" + previewLines.size() + " lines):", x, py, 0xFF94A3B8);
+			py += 14;
+			if (previewLines.isEmpty()) {
+				graphics.text(ctx.font(), "No lore lines yet.", x + 4, py, 0xFF64748B);
+				return;
+			}
+			for (int i = 0; i < previewLines.size() && py + 12 < y + height; i++) {
+				graphics.text(ctx.font(), previewLines.get(i), x + 4, py, 0xFFE2E8F0);
+				py += 12;
+			}
 		}
 	}
 
-	// --- Attribute Modifiers (with duplicate prevention) ---
+	// --- Attribute Modifiers (Preview + Attribute Studio) ---
 	private static final class AttributeModifiersModule implements ComponentEditorModule {
-		private static final List<Holder<Attribute>> POPULAR_ATTRIBUTES = List.of(
-			Attributes.ATTACK_DAMAGE,
-			Attributes.ATTACK_SPEED,
-			Attributes.MAX_HEALTH,
-			Attributes.MOVEMENT_SPEED,
-			Attributes.ARMOR,
-			Attributes.ARMOR_TOUGHNESS,
-			Attributes.KNOCKBACK_RESISTANCE,
-			Attributes.SCALE,
-			Attributes.BLOCK_INTERACTION_RANGE,
-			Attributes.ENTITY_INTERACTION_RANGE,
-			Attributes.GRAVITY,
-			Attributes.JUMP_STRENGTH
-		);
-
-		private static List<Holder<Attribute>> allAttributes() {
-			List<Holder<Attribute>> list = new ArrayList<>(POPULAR_ATTRIBUTES);
-			for (Identifier id : BuiltInRegistries.ATTRIBUTE.keySet()) {
-				BuiltInRegistries.ATTRIBUTE.get(id).ifPresent(h -> {
-					if (!list.contains(h)) {
-						list.add(h);
-					}
-				});
-			}
-			return list;
-		}
-
-		private static final AttributeModifier.Operation[] OPERATIONS = AttributeModifier.Operation.values();
-
-		private static EquipmentSlotGroup[] slotGroups() {
-			return EquipmentSlotGroup.values();
-		}
-
-		private List<ItemAttributeModifiers.Entry> entries = new ArrayList<>();
-		private int attrIndex = 0;
-		private int opIndex = 0;
-		private int slotIndex = 1; // default: mainhand
-		private int scrollOffset = 0;
-		private int visibleRows = 4;
-		private int listStartY = 0;
-		private String amountError = null;
-		private boolean duplicateSelected = false;
-
-		private StyledButton attrBtn;
-		private StyledButton opBtn;
-		private StyledButton slotBtn;
-		private StyledButton addBtn;
-		private StyledButton scrollUpBtn;
-		private StyledButton scrollDownBtn;
-		private List<StyledButton> removeButtons = new ArrayList<>();
+		private List<ItemAttributeModifiers.Entry> entries = List.of();
 
 		@Override
 		public boolean supports(DataComponentType<?> type, Object currentValue) {
@@ -589,304 +519,56 @@ public final class EditorModules {
 		@Override
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
 			ItemAttributeModifiers current = ctx.currentValue() instanceof ItemAttributeModifiers m ? m : ItemAttributeModifiers.EMPTY;
-			entries = new ArrayList<>(current.modifiers());
-			scrollOffset = 0;
-			amountError = null;
-			removeButtons = new ArrayList<>();
-
-			// Top button: Open full Attribute Studio (edit existing modifiers, fuzzy search, modular slot grid)
+			entries = current.modifiers();
 			ctx.addWidget().accept(
-				new StyledButton(x, y, width, 18, Component.literal("✦ Open Attribute Studio…"), () -> {
+				new StyledButton(x, y, width, 20, Component.literal("✦ Open Attribute Studio…"), () -> {
 					net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
 					mc.gui.setScreen(new com.cneditclient.ui.AttributeStudioScreen(
 						mc.gui.screen(),
-						new ItemAttributeModifiers(List.copyOf(entries)),
+						current,
 						updated -> {
-							entries = new ArrayList<>(updated.modifiers());
-							emit(ctx);
+							entries = updated.modifiers();
+							ctx.onValueChanged().accept(updated);
 						}
 					));
-				}, 0xFF38BDF8).withTooltipText("Open full-screen Attribute Studio to edit existing modifiers, fuzzy-search all attributes, and toggle slots")
+				}, 0xFF38BDF8).withTooltipText("Open Attribute Studio to edit modifiers, fuzzy-search attributes & toggle slots")
 			);
-
-			// Row 1: Attribute selector (‹ Attr ›) + Amount box
-			List<Holder<Attribute>> attrs = allAttributes();
-			if (attrIndex >= attrs.size()) attrIndex = 0;
-			int row1Y = y + 24;
-			int amountW = 58;
-			int navW = 16;
-			int attrW = Math.max(70, width - amountW - navW * 2 - 10);
-
-			ctx.addWidget().accept(
-				new StyledButton(x, row1Y, navW, 18, Component.literal("‹"), () -> {
-					List<Holder<Attribute>> a = allAttributes();
-					attrIndex = (attrIndex - 1 + a.size()) % a.size();
-					syncUi();
-				}).withTooltipText("Previous attribute")
-			);
-
-			attrBtn = new StyledButton(x + navW + 2, row1Y, attrW, 18, Component.empty(), () -> {
-				List<Holder<Attribute>> a = allAttributes();
-				attrIndex = (attrIndex + 1) % a.size();
-				syncUi();
-			}, 0xFF38BDF8).withTooltipText("Click or use ‹ / › to pick from all " + attrs.size() + " attributes");
-			ctx.addWidget().accept(attrBtn);
-
-			ctx.addWidget().accept(
-				new StyledButton(x + navW + 2 + attrW + 2, row1Y, navW, 18, Component.literal("›"), () -> {
-					List<Holder<Attribute>> a = allAttributes();
-					attrIndex = (attrIndex + 1) % a.size();
-					syncUi();
-				}).withTooltipText("Next attribute")
-			);
-
-			EditBox amountBox = new EditBox(ctx.font(), x + navW * 2 + attrW + 8, row1Y, amountW, 18, Component.literal("Amount"));
-			amountBox.setValue("2.0");
-			amountBox.setResponder(t -> {
-				try {
-					Double.parseDouble(t.trim());
-					amountError = null;
-				} catch (NumberFormatException e) {
-					amountError = "Invalid number";
-				}
-			});
-			ctx.addWidget().accept(amountBox);
-
-			// Row 2: Operation + Slot Group + Add button
-			int row2Y = row1Y + 22;
-			int addW = 66;
-			int slotW = Math.min(82, Math.max(58, (width - addW - 8) / 2));
-			int opW = Math.max(70, width - slotW - addW - 8);
-
-			opBtn = new StyledButton(x, row2Y, opW, 18, Component.empty(), () -> {
-				opIndex = (opIndex + 1) % OPERATIONS.length;
-				syncUi();
-			}, 0xFFA78BFA).withTooltipText("Cycle modifier operation (add_value, add_multiplied_base, add_multiplied_total)");
-			ctx.addWidget().accept(opBtn);
-
-			slotBtn = new StyledButton(x + opW + 4, row2Y, slotW, 18, Component.empty(), () -> {
-				EquipmentSlotGroup[] sg = slotGroups();
-				slotIndex = (slotIndex + 1) % sg.length;
-				syncUi();
-			}, 0xFF60A5FA).withTooltipText("Cycle equipment slot group (all " + slotGroups().length + " slots)");
-			ctx.addWidget().accept(slotBtn);
-
-			addBtn = new StyledButton(x + opW + slotW + 8, row2Y, addW, 18, Component.literal("+ Add"), () -> {
-				if (isDuplicateSelected()) {
-					ctx.setStatusMessage().accept("Attribute already exists on this slot!");
-					return;
-				}
-				double amount;
-				try {
-					amount = Double.parseDouble(amountBox.getValue().trim());
-					amountError = null;
-				} catch (NumberFormatException e) {
-					amountError = "Invalid number";
-					return;
-				}
-				List<Holder<Attribute>> a = allAttributes();
-				EquipmentSlotGroup[] sg = slotGroups();
-				Holder<Attribute> attr = a.get(attrIndex % a.size());
-				AttributeModifier.Operation op = OPERATIONS[opIndex];
-				EquipmentSlotGroup slot = sg[slotIndex % sg.length];
-				String base = holderShortName(attr) + "_" + slot.getSerializedName();
-				Identifier id = uniqueModifierId(base);
-				AttributeModifier modifier = new AttributeModifier(id, amount, op);
-				entries.add(new ItemAttributeModifiers.Entry(attr, modifier, slot));
-				emit(ctx);
-				syncUi();
-			}, 0xFF4ADE80);
-			ctx.addWidget().accept(addBtn);
-
-			// List section
-			listStartY = row2Y + 34;
-			int availH = Math.max(20, (y + height) - listStartY);
-			visibleRows = Math.max(1, Math.min(7, availH / 20));
-
-			scrollUpBtn = new StyledButton(x + width - 38, listStartY - 14, 17, 12, Component.literal("▲"), () -> {
-				if (scrollOffset > 0) {
-					scrollOffset--;
-					syncUi();
-				}
-			}).withTooltipText("Scroll modifiers up");
-			scrollDownBtn = new StyledButton(x + width - 19, listStartY - 14, 17, 12, Component.literal("▼"), () -> {
-				if (scrollOffset + visibleRows < entries.size()) {
-					scrollOffset++;
-					syncUi();
-				}
-			}).withTooltipText("Scroll modifiers down");
-			ctx.addWidget().accept(scrollUpBtn);
-			ctx.addWidget().accept(scrollDownBtn);
-
-			for (int i = 0; i < visibleRows; i++) {
-				int rowIdx = i;
-				int ry = listStartY + i * 20;
-				StyledButton rem = new StyledButton(x + width - 20, ry + 1, 18, 16, Component.literal("×"), () -> {
-					int actualIdx = scrollOffset + rowIdx;
-					if (actualIdx >= 0 && actualIdx < entries.size()) {
-						entries.remove(actualIdx);
-						if (scrollOffset > 0 && scrollOffset + visibleRows > entries.size()) {
-							scrollOffset = Math.max(0, entries.size() - visibleRows);
-						}
-						emit(ctx);
-						syncUi();
-					}
-				}, 0xFFF87171).withTooltipText("Remove this attribute modifier");
-				removeButtons.add(rem);
-				ctx.addWidget().accept(rem);
-			}
-
-			syncUi();
-		}
-
-		private boolean isDuplicateSelected() {
-			List<Holder<Attribute>> a = allAttributes();
-			EquipmentSlotGroup[] sg = slotGroups();
-			Holder<Attribute> selectedAttr = a.get(attrIndex % a.size());
-			EquipmentSlotGroup selectedSlot = sg[slotIndex % sg.length];
-			for (ItemAttributeModifiers.Entry entry : entries) {
-				if (entry.attribute().equals(selectedAttr) && entry.slot() == selectedSlot) {
-					return true;
-				}
-			}
-			return false;
-		}
-
-		private Identifier uniqueModifierId(String base) {
-			String clean = base.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_.-]", "_");
-			int suffix = 1;
-			while (true) {
-				Identifier candidate = Identifier.fromNamespaceAndPath("cnedit", suffix == 1 ? clean : clean + "_" + suffix);
-				boolean taken = false;
-				for (ItemAttributeModifiers.Entry entry : entries) {
-					if (entry.modifier().id().equals(candidate)) {
-						taken = true;
-						break;
-					}
-				}
-				if (!taken) {
-					return candidate;
-				}
-				suffix++;
-			}
-		}
-
-		private void emit(EditorContext ctx) {
-			ctx.onValueChanged().accept(new ItemAttributeModifiers(List.copyOf(entries)));
-		}
-
-		private void syncUi() {
-			List<Holder<Attribute>> a = allAttributes();
-			EquipmentSlotGroup[] sg = slotGroups();
-			duplicateSelected = isDuplicateSelected();
-			String attrName = holderShortName(a.get(attrIndex % a.size()));
-			attrBtn.setMessage(Component.literal((duplicateSelected ? "✓ " : "") + attrName));
-			attrBtn.setHighlighted(duplicateSelected);
-
-			AttributeModifier.Operation op = OPERATIONS[opIndex];
-			String opLabel = switch (op) {
-				case ADD_VALUE -> "+ Wert";
-				case ADD_MULTIPLIED_BASE -> "+ % Basis";
-				case ADD_MULTIPLIED_TOTAL -> "× % Gesamt";
-			};
-			String opTip = switch (op) {
-				case ADD_VALUE -> "add_value: Addiert den Wert direkt (+2.0 = +2)";
-				case ADD_MULTIPLIED_BASE -> "add_multiplied_base: Addiert Wert × Basis (0.5 = +50% Basis)";
-				case ADD_MULTIPLIED_TOTAL -> "add_multiplied_total: Multipliziert Gesamtwert mit (1 + Wert)";
-			};
-			opBtn.setMessage(Component.literal(opLabel));
-			opBtn.withTooltipText(opTip);
-			String slotName = sg[slotIndex % sg.length].getSerializedName();
-			slotBtn.setMessage(Component.literal(slotName));
-
-			if (duplicateSelected) {
-				addBtn.setMessage(Component.literal("✓ Added"));
-				addBtn.active = false;
-				addBtn.withTooltipText("Already present for " + attrName + " on slot '" + slotName + "'");
-			} else {
-				addBtn.setMessage(Component.literal("+ Add"));
-				addBtn.active = true;
-				addBtn.withTooltipText("Add attribute modifier to list");
-			}
-
-			boolean needsScroll = entries.size() > visibleRows;
-			scrollUpBtn.visible = needsScroll;
-			scrollUpBtn.active = scrollOffset > 0;
-			scrollDownBtn.visible = needsScroll;
-			scrollDownBtn.active = scrollOffset + visibleRows < entries.size();
-
-			for (int i = 0; i < removeButtons.size(); i++) {
-				int idx = scrollOffset + i;
-				StyledButton rem = removeButtons.get(i);
-				rem.visible = idx < entries.size();
-				rem.active = rem.visible;
-			}
 		}
 
 		@Override
 		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
-			if (amountError != null) {
-				graphics.text(ctx.font(), "✗ " + amountError, x, listStartY - 12, 0xFFF87171);
-			} else if (duplicateSelected) {
-				graphics.text(ctx.font(), "✓ Already active on this slot", x, listStartY - 12, 0xFFFBBF24);
-			} else {
-				graphics.text(ctx.font(), "Active Modifiers (" + entries.size() + "):", x, listStartY - 12, 0xFF94A3B8);
-			}
-
+			int py = y + 26;
+			graphics.text(ctx.font(), "Active Modifiers (" + entries.size() + "):", x, py, 0xFF94A3B8);
+			py += 14;
 			if (entries.isEmpty()) {
-				graphics.fill(x, listStartY, x + width, listStartY + 22, 0x441E293B);
-				graphics.text(ctx.font(), "No modifiers yet. Pick an attribute above and click '+ Add'.", x + 6, listStartY + 7, 0xFF64748B);
+				graphics.text(ctx.font(), "No attribute modifiers yet.", x + 4, py, 0xFF64748B);
 				return;
 			}
-
-			for (int i = 0; i < visibleRows; i++) {
-				int idx = scrollOffset + i;
-				if (idx >= entries.size()) {
-					break;
-				}
-				ItemAttributeModifiers.Entry entry = entries.get(idx);
-				int ry = listStartY + i * 20;
-				graphics.fill(x, ry, x + width - 24, ry + 18, (i % 2 == 0) ? 0x551E293B : 0x331E293B);
-
-				String name = holderShortName(entry.attribute());
-				double amt = entry.modifier().amount();
-				String amtStr = switch (entry.modifier().operation()) {
-					case ADD_VALUE -> (amt >= 0 ? "+" : "") + formatNumber(amt);
-					case ADD_MULTIPLIED_BASE -> (amt >= 0 ? "+" : "") + formatNumber(amt * 100.0) + "% base";
-					case ADD_MULTIPLIED_TOTAL -> (amt >= 0 ? "+" : "") + formatNumber(amt * 100.0) + "% tot";
-				};
-				String slot = entry.slot().getSerializedName();
-				String line = name + "  " + amtStr + "  [" + slot + "]";
-				graphics.text(ctx.font(), trimToWidth(ctx, line, width - 34), x + 5, ry + 5, 0xFFE2E8F0);
+			for (ItemAttributeModifiers.Entry e : entries) {
+				if (py + 14 > y + height) break;
+				String name = holderShortName(e.attribute());
+				String amt = formatAmount(e.modifier().amount(), e.modifier().operation());
+				String line = name + "  " + amt + "  [" + e.slot().getSerializedName() + "]";
+				graphics.fill(x, py - 1, x + width, py + 12, 0x331E293B);
+				graphics.text(ctx.font(), ctx.font().plainSubstrByWidth(line, width - 8), x + 4, py + 2, 0xFFE2E8F0);
+				py += 15;
 			}
+		}
+
+		private static String formatAmount(double amt, AttributeModifier.Operation op) {
+			String sign = amt >= 0 ? "+" : "";
+			String num = (amt == (long) amt) ? String.valueOf((long) amt) : String.format(Locale.ROOT, "%.2f", amt);
+			return switch (op) {
+				case ADD_VALUE -> sign + num;
+				case ADD_MULTIPLIED_BASE -> sign + Math.round(amt * 100) + "% base";
+				case ADD_MULTIPLIED_TOTAL -> sign + Math.round(amt * 100) + "% tot";
+			};
 		}
 	}
 
-	// --- Enchantments & Stored Enchantments ---
+	// --- Enchantments & Stored Enchantments (Preview + Enchantment Studio) ---
 	private static final class EnchantmentsModule implements ComponentEditorModule {
-		private static final List<String> POPULAR_IDS = List.of(
-			"sharpness", "unbreaking", "mending", "protection", "efficiency", "fortune", "looting"
-		);
-
-		private record ActiveEnchant(Holder<Enchantment> holder, String shortName, int level) {
-		}
-
-		private List<Holder<Enchantment>> allEnchants = new ArrayList<>();
-		private List<ActiveEnchant> activeList = new ArrayList<>();
-		private int pickerIndex = 0;
-		private int scrollOffset = 0;
-		private int visibleRows = 4;
-		private int listStartY = 0;
-
-		private StyledButton pickerBtn;
-		private StyledButton addBtn;
-		private StyledButton scrollUpBtn;
-		private StyledButton scrollDownBtn;
-		private List<Holder<Enchantment>> quickHolders = new ArrayList<>();
-		private List<StyledButton> quickButtons = new ArrayList<>();
-		private List<StyledButton> minusButtons = new ArrayList<>();
-		private List<StyledButton> plusButtons = new ArrayList<>();
-		private List<StyledButton> removeButtons = new ArrayList<>();
+		private List<String> previewRows = List.of();
 
 		@Override
 		public boolean supports(DataComponentType<?> type, Object currentValue) {
@@ -898,8 +580,13 @@ public final class EditorModules {
 		@Override
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
 			ItemEnchantments current = ctx.currentValue() instanceof ItemEnchantments e ? e : ItemEnchantments.EMPTY;
+			List<String> rows = new ArrayList<>();
+			for (var e : current.entrySet()) {
+				rows.add(e.getKey().value().description().getString() + "  Lv " + e.getIntValue());
+			}
+			previewRows = rows;
 			ctx.addWidget().accept(
-				new StyledButton(x, y + height - 20, width, 18, Component.literal("✦ Open Enchantment Studio…"), () -> {
+				new StyledButton(x, y, width, 20, Component.literal("✦ Open Enchantment Studio…"), () -> {
 					net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
 					mc.gui.setScreen(new com.cneditclient.ui.EnchantmentStudioScreen(
 						mc.gui.screen(),
@@ -907,251 +594,24 @@ public final class EditorModules {
 						current,
 						updated -> ctx.onValueChanged().accept(updated)
 					));
-				}, 0xFFA855F7).withTooltipText("Open full-screen Enchantment Studio with fuzzy search & level presets")
+				}, 0xFFA855F7).withTooltipText("Open Enchantment Studio with fuzzy search & level presets")
 			);
-			height = Math.max(80, height - 24);
-			activeList = new ArrayList<>();
-			for (Object2IntMap.Entry<Holder<Enchantment>> entry : current.entrySet()) {
-				if (entry.getIntValue() > 0) {
-					activeList.add(new ActiveEnchant(entry.getKey(), holderShortName(entry.getKey()), entry.getIntValue()));
-				}
-			}
-			activeList.sort(Comparator.comparing(ActiveEnchant::shortName));
-
-			allEnchants = new ArrayList<>();
-			ctx.registries().lookup(Registries.ENCHANTMENT).ifPresent(lookup ->
-				lookup.listElements()
-					.sorted(Comparator.comparing(ref -> ref.key().identifier().getPath()))
-					.forEach(allEnchants::add)
-			);
-
-			pickerIndex = 0;
-			scrollOffset = 0;
-			quickHolders = new ArrayList<>();
-			quickButtons = new ArrayList<>();
-			minusButtons = new ArrayList<>();
-			plusButtons = new ArrayList<>();
-			removeButtons = new ArrayList<>();
-
-			// Row 1: Cycle registered enchantments + Add
-			int row1Y = y + 12;
-			int navW = 16;
-			int addW = 64;
-			int pickW = Math.max(80, width - navW - addW - 8);
-
-			ctx.addWidget().accept(
-				new StyledButton(x, row1Y, navW, 18, Component.literal("‹"), () -> {
-					if (!allEnchants.isEmpty()) {
-						pickerIndex = (pickerIndex - 1 + allEnchants.size()) % allEnchants.size();
-						syncUi();
-					}
-				}).withTooltipText("Previous enchantment")
-			);
-
-			pickerBtn = new StyledButton(x + navW + 2, row1Y, pickW, 18, Component.empty(), () -> {
-				if (!allEnchants.isEmpty()) {
-					pickerIndex = (pickerIndex + 1) % allEnchants.size();
-					syncUi();
-				}
-			}, 0xFFA78BFA).withTooltipText("Click to cycle all registered enchantments");
-			ctx.addWidget().accept(pickerBtn);
-
-			addBtn = new StyledButton(x + navW + pickW + 6, row1Y, addW, 18, Component.literal("+ Add"), () -> {
-				if (!allEnchants.isEmpty()) {
-					addEnchant(ctx, allEnchants.get(pickerIndex));
-				}
-			}, 0xFF4ADE80);
-			ctx.addWidget().accept(addBtn);
-
-			// Row 2: Popular quick-add pills
-			int row2Y = row1Y + 22;
-			int bx = x;
-			for (String popId : POPULAR_IDS) {
-				Holder<Enchantment> found = findByShortName(popId);
-				if (found == null) {
-					continue;
-				}
-				int bw = Math.max(40, ctx.font().width(popId) + 14);
-				if (bx + bw > x + width) {
-					break;
-				}
-				StyledButton pill = new StyledButton(bx, row2Y, bw, 16, Component.literal(popId), () -> addEnchant(ctx, found), 0xFF818CF8);
-				quickHolders.add(found);
-				quickButtons.add(pill);
-				ctx.addWidget().accept(pill);
-				bx += bw + 3;
-			}
-
-			// Active enchantments list
-			listStartY = row2Y + 32;
-			int availH = Math.max(20, (y + height) - listStartY);
-			visibleRows = Math.max(1, Math.min(7, availH / 20));
-
-			scrollUpBtn = new StyledButton(x + width - 38, listStartY - 14, 17, 12, Component.literal("▲"), () -> {
-				if (scrollOffset > 0) {
-					scrollOffset--;
-					syncUi();
-				}
-			}).withTooltipText("Scroll enchantments up");
-			scrollDownBtn = new StyledButton(x + width - 19, listStartY - 14, 17, 12, Component.literal("▼"), () -> {
-				if (scrollOffset + visibleRows < activeList.size()) {
-					scrollOffset++;
-					syncUi();
-				}
-			}).withTooltipText("Scroll enchantments down");
-			ctx.addWidget().accept(scrollUpBtn);
-			ctx.addWidget().accept(scrollDownBtn);
-
-			for (int i = 0; i < visibleRows; i++) {
-				int rowIdx = i;
-				int ry = listStartY + i * 20;
-				int remX = x + width - 20;
-				int plusX = remX - 20;
-				int minusX = plusX - 20;
-
-				StyledButton minus = new StyledButton(minusX, ry + 1, 18, 16, Component.literal("-"), () -> adjustLevel(ctx, scrollOffset + rowIdx, -1), 0xFFF59E0B)
-					.withTooltipText("Decrease enchantment level");
-				StyledButton plus = new StyledButton(plusX, ry + 1, 18, 16, Component.literal("+"), () -> adjustLevel(ctx, scrollOffset + rowIdx, 1), 0xFF4ADE80)
-					.withTooltipText("Increase enchantment level");
-				StyledButton rem = new StyledButton(remX, ry + 1, 18, 16, Component.literal("×"), () -> removeAt(ctx, scrollOffset + rowIdx), 0xFFF87171)
-					.withTooltipText("Remove enchantment");
-
-				minusButtons.add(minus);
-				plusButtons.add(plus);
-				removeButtons.add(rem);
-				ctx.addWidget().accept(minus);
-				ctx.addWidget().accept(plus);
-				ctx.addWidget().accept(rem);
-			}
-
-			syncUi();
-		}
-
-		private Holder<Enchantment> findByShortName(String shortName) {
-			for (Holder<Enchantment> h : allEnchants) {
-				if (holderShortName(h).equals(shortName)) {
-					return h;
-				}
-			}
-			return null;
-		}
-
-		private boolean hasEnchant(Holder<Enchantment> holder) {
-			for (ActiveEnchant ae : activeList) {
-				if (ae.holder().equals(holder)) {
-					return true;
-				}
-			}
-			return false;
-		}
-
-		private void addEnchant(EditorContext ctx, Holder<Enchantment> holder) {
-			if (hasEnchant(holder)) {
-				return;
-			}
-			activeList.add(new ActiveEnchant(holder, holderShortName(holder), 1));
-			activeList.sort(Comparator.comparing(ActiveEnchant::shortName));
-			emit(ctx);
-			syncUi();
-		}
-
-		private void adjustLevel(EditorContext ctx, int idx, int delta) {
-			if (idx < 0 || idx >= activeList.size()) {
-				return;
-			}
-			ActiveEnchant ae = activeList.get(idx);
-			int nextLvl = Math.max(1, Math.min(255, ae.level() + delta));
-			activeList.set(idx, new ActiveEnchant(ae.holder(), ae.shortName(), nextLvl));
-			emit(ctx);
-			syncUi();
-		}
-
-		private void removeAt(EditorContext ctx, int idx) {
-			if (idx < 0 || idx >= activeList.size()) {
-				return;
-			}
-			activeList.remove(idx);
-			if (scrollOffset > 0 && scrollOffset + visibleRows > activeList.size()) {
-				scrollOffset = Math.max(0, activeList.size() - visibleRows);
-			}
-			emit(ctx);
-			syncUi();
-		}
-
-		private void emit(EditorContext ctx) {
-			ItemEnchantments.Mutable mutable = new ItemEnchantments.Mutable(ItemEnchantments.EMPTY);
-			for (ActiveEnchant ae : activeList) {
-				mutable.set(ae.holder(), ae.level());
-			}
-			ctx.onValueChanged().accept(mutable.toImmutable());
-		}
-
-		private void syncUi() {
-			if (allEnchants.isEmpty()) {
-				pickerBtn.setMessage(Component.literal("(no registry)"));
-				pickerBtn.active = false;
-				addBtn.active = false;
-			} else {
-				Holder<Enchantment> sel = allEnchants.get(pickerIndex);
-				boolean exists = hasEnchant(sel);
-				String name = holderShortName(sel);
-				pickerBtn.setMessage(Component.literal((exists ? "✓ " : "") + name));
-				pickerBtn.setHighlighted(exists);
-				addBtn.setMessage(Component.literal(exists ? "✓ Added" : "+ Add"));
-				addBtn.active = !exists;
-				addBtn.withTooltipText(exists ? name + " is already on this item" : "Add " + name + " (Level 1)");
-			}
-
-			for (int i = 0; i < quickButtons.size(); i++) {
-				Holder<Enchantment> h = quickHolders.get(i);
-				boolean exists = hasEnchant(h);
-				String name = holderShortName(h);
-				StyledButton pill = quickButtons.get(i);
-				pill.setMessage(Component.literal((exists ? "✓ " : "+") + name));
-				pill.setHighlighted(exists);
-				pill.active = !exists;
-				pill.withTooltipText(exists ? name + " already added" : "Quick-add " + name + " I");
-			}
-
-			boolean needsScroll = activeList.size() > visibleRows;
-			scrollUpBtn.visible = needsScroll;
-			scrollUpBtn.active = scrollOffset > 0;
-			scrollDownBtn.visible = needsScroll;
-			scrollDownBtn.active = scrollOffset + visibleRows < activeList.size();
-
-			for (int i = 0; i < visibleRows; i++) {
-				int idx = scrollOffset + i;
-				boolean vis = idx < activeList.size();
-				minusButtons.get(i).visible = vis;
-				minusButtons.get(i).active = vis && activeList.get(idx).level() > 1;
-				plusButtons.get(i).visible = vis;
-				plusButtons.get(i).active = vis && activeList.get(idx).level() < 255;
-				removeButtons.get(i).visible = vis;
-				removeButtons.get(i).active = vis;
-			}
 		}
 
 		@Override
 		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
-			graphics.text(ctx.font(), "Add Enchantment (Quick-Add or Cycle Registry):", x, y, 0xFF94A3B8);
-			graphics.text(ctx.font(), "Active Enchantments (" + activeList.size() + "):", x, listStartY - 12, 0xFF94A3B8);
-
-			if (activeList.isEmpty()) {
-				graphics.fill(x, listStartY, x + width, listStartY + 22, 0x441E293B);
-				graphics.text(ctx.font(), "No enchantments. Click a pill or '+ Add' above.", x + 6, listStartY + 7, 0xFF64748B);
+			int py = y + 26;
+			graphics.text(ctx.font(), "Active Enchantments (" + previewRows.size() + "):", x, py, 0xFF94A3B8);
+			py += 14;
+			if (previewRows.isEmpty()) {
+				graphics.text(ctx.font(), "No enchantments yet.", x + 4, py, 0xFF64748B);
 				return;
 			}
-
-			for (int i = 0; i < visibleRows; i++) {
-				int idx = scrollOffset + i;
-				if (idx >= activeList.size()) {
-					break;
-				}
-				ActiveEnchant ae = activeList.get(idx);
-				int ry = listStartY + i * 20;
-				graphics.fill(x, ry, x + width - 64, ry + 18, (i % 2 == 0) ? 0x551E293B : 0x331E293B);
-				String label = ae.shortName() + "  Lvl " + ae.level();
-				graphics.text(ctx.font(), trimToWidth(ctx, label, width - 74), x + 6, ry + 5, 0xFFC4B5FD);
+			for (String row : previewRows) {
+				if (py + 14 > y + height) break;
+				graphics.fill(x, py - 1, x + width, py + 12, 0x331E293B);
+				graphics.text(ctx.font(), ctx.font().plainSubstrByWidth(row, width - 8), x + 4, py + 2, 0xFFE2E8F0);
+				py += 15;
 			}
 		}
 	}
@@ -1943,31 +1403,9 @@ public final class EditorModules {
 	}
 
 	// --- Potion Contents (base potion, optional custom RGB color, custom MobEffectInstance list) ---
+	// --- Potion Contents (Preview + Potion Studio) ---
 	private static final class PotionContentsModule implements ComponentEditorModule {
-		private List<Holder<Potion>> allPotions = new ArrayList<>();
-		private List<Holder<MobEffect>> allEffects = new ArrayList<>();
-
-		private Holder<Potion> selectedPotion = null;
-		private Integer customColor = null;
-		private Optional<String> customName = Optional.empty();
-		private List<MobEffectInstance> customEffects = new ArrayList<>();
-
-		private int potionIndex = -1; // -1 = none
-		private int effectIndex = 0;
-		private boolean addParticles = true;
-		private int scrollOffset = 0;
-		private int visibleRows = 3;
-		private int listStartY = 0;
-		private String errorText = null;
-
-		private StyledButton potionBtn;
-		private StyledButton clearPotionBtn;
-		private StyledButton clearColorBtn;
-		private StyledButton effectBtn;
-		private StyledButton particlesBtn;
-		private StyledButton scrollUpBtn;
-		private StyledButton scrollDownBtn;
-		private List<StyledButton> removeButtons = new ArrayList<>();
+		private PotionContents currentVal = PotionContents.EMPTY;
 
 		@Override
 		public boolean supports(DataComponentType<?> type, Object currentValue) {
@@ -1976,316 +1414,46 @@ public final class EditorModules {
 
 		@Override
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			PotionContents current = ctx.currentValue() instanceof PotionContents pc ? pc : PotionContents.EMPTY;
+			currentVal = ctx.currentValue() instanceof PotionContents pc ? pc : PotionContents.EMPTY;
 			ctx.addWidget().accept(
-				new StyledButton(x, y + height - 20, width, 18, Component.literal("✦ Open Potion Studio…"), () -> {
+				new StyledButton(x, y, width, 20, Component.literal("✦ Open Potion Studio…"), () -> {
 					net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
 					mc.gui.setScreen(new com.cneditclient.ui.PotionStudioScreen(
 						mc.gui.screen(),
-						current,
-						updated -> ctx.onValueChanged().accept(updated)
-					));
-				}, 0xFF38BDF8).withTooltipText("Open full-screen Potion & Effects Studio with fuzzy search & effect editing")
-			);
-			height = Math.max(80, height - 24);
-			selectedPotion = current.potion().orElse(null);
-			customColor = current.customColor().orElse(null);
-			customName = current.customName();
-			customEffects = new ArrayList<>(current.customEffects());
-			errorText = null;
-			scrollOffset = 0;
-			addParticles = true;
-			removeButtons = new ArrayList<>();
-
-			allPotions = new ArrayList<>();
-			ctx.registries().lookup(Registries.POTION).ifPresentOrElse(
-				lookup -> lookup.listElements()
-					.sorted(Comparator.comparing(ref -> ref.key().identifier().getPath()))
-					.forEach(allPotions::add),
-				() -> BuiltInRegistries.POTION.listElements()
-					.sorted(Comparator.comparing(ref -> ref.key().identifier().getPath()))
-					.forEach(allPotions::add)
-			);
-
-			allEffects = new ArrayList<>();
-			ctx.registries().lookup(Registries.MOB_EFFECT).ifPresentOrElse(
-				lookup -> lookup.listElements()
-					.sorted(Comparator.comparing(ref -> ref.key().identifier().getPath()))
-					.forEach(allEffects::add),
-				() -> BuiltInRegistries.MOB_EFFECT.listElements()
-					.sorted(Comparator.comparing(ref -> ref.key().identifier().getPath()))
-					.forEach(allEffects::add)
-			);
-
-			potionIndex = -1;
-			if (selectedPotion != null) {
-				for (int i = 0; i < allPotions.size(); i++) {
-					if (allPotions.get(i).equals(selectedPotion)) {
-						potionIndex = i;
-						break;
-					}
-				}
-			}
-			effectIndex = 0;
-
-			// Row 1: Base Potion cycle + Clear + Optional Custom Color (#RRGGBB) + Clear
-			int row1Y = y + 11;
-			int clearW = 18;
-			int colorBoxW = 62;
-			int swatchGap = 20;
-			int potionW = Math.max(76, width - clearW - colorBoxW - clearW - swatchGap - 14);
-
-			potionBtn = new StyledButton(x, row1Y, potionW, 18, Component.empty(), () -> {
-				if (!allPotions.isEmpty()) {
-					potionIndex = (potionIndex + 1) % allPotions.size();
-					selectedPotion = allPotions.get(potionIndex);
-					emit(ctx);
-					syncUi();
-				}
-			}, 0xFF38BDF8).withTooltipText("Click to cycle base potion");
-			ctx.addWidget().accept(potionBtn);
-
-			clearPotionBtn = new StyledButton(x + potionW + 2, row1Y, clearW, 18, Component.literal("×"), () -> {
-				potionIndex = -1;
-				selectedPotion = null;
-				emit(ctx);
-				syncUi();
-			}, 0xFFF87171).withTooltipText("Clear base potion");
-			ctx.addWidget().accept(clearPotionBtn);
-
-			int colorX = x + potionW + clearW + 8 + swatchGap;
-			EditBox colorBox = new EditBox(ctx.font(), colorX, row1Y, colorBoxW, 18, Component.literal("Color"));
-			colorBox.setMaxLength(7);
-			colorBox.setHint(Component.literal("#RRGGBB"));
-			colorBox.setValue(customColor != null ? String.format(Locale.ROOT, "#%06X", customColor & 0xFFFFFF) : "");
-			colorBox.setResponder(t -> {
-				String s = t.trim();
-				if (s.isEmpty()) {
-					customColor = null;
-					errorText = null;
-					emit(ctx);
-					syncUi();
-					return;
-				}
-				Integer rgb = parseHexRgb(s);
-				if (rgb == null) {
-					errorText = "Color: use #RRGGBB";
-					return;
-				}
-				customColor = rgb;
-				errorText = null;
-				emit(ctx);
-				syncUi();
-			});
-			ctx.addWidget().accept(colorBox);
-
-			clearColorBtn = new StyledButton(colorX + colorBoxW + 2, row1Y, clearW, 18, Component.literal("×"), () -> {
-				customColor = null;
-				colorBox.setValue("");
-				emit(ctx);
-				syncUi();
-			}, 0xFFF87171).withTooltipText("Clear custom potion color");
-			ctx.addWidget().accept(clearColorBtn);
-
-			// Row 2: Add Custom Effect form (Effect picker, Duration sec, Amp/Lvl, Particles, + Add)
-			int row2Y = row1Y + 28;
-			int navW = 16;
-			int durW = 42;
-			int ampW = 30;
-			int partW = 46;
-			int addW = 42;
-			int effW = Math.max(58, width - navW - durW - ampW - partW - addW - 14);
-
-			ctx.addWidget().accept(
-				new StyledButton(x, row2Y, navW, 18, Component.literal("‹"), () -> {
-					if (!allEffects.isEmpty()) {
-						effectIndex = (effectIndex - 1 + allEffects.size()) % allEffects.size();
-						syncUi();
-					}
-				}).withTooltipText("Previous mob effect")
-			);
-
-			effectBtn = new StyledButton(x + navW + 2, row2Y, effW, 18, Component.empty(), () -> {
-				if (!allEffects.isEmpty()) {
-					effectIndex = (effectIndex + 1) % allEffects.size();
-					syncUi();
-				}
-			}, 0xFFA78BFA).withTooltipText("Click to cycle mob effects");
-			ctx.addWidget().accept(effectBtn);
-
-			int durX = x + navW + effW + 5;
-			EditBox durBox = new EditBox(ctx.font(), durX, row2Y, durW, 18, Component.literal("Sec"));
-			durBox.setValue("30");
-			ctx.addWidget().accept(durBox);
-
-			int ampX = durX + durW + 3;
-			EditBox ampBox = new EditBox(ctx.font(), ampX, row2Y, ampW, 18, Component.literal("Lvl"));
-			ampBox.setValue("1");
-			ctx.addWidget().accept(ampBox);
-
-			int partX = ampX + ampW + 3;
-			particlesBtn = new StyledButton(partX, row2Y, partW, 18, Component.empty(), () -> {
-				addParticles = !addParticles;
-				syncUi();
-			}, 0xFF38BDF8).withTooltipText("Toggle effect particles visibility");
-			ctx.addWidget().accept(particlesBtn);
-
-			int addX = partX + partW + 3;
-			ctx.addWidget().accept(
-				new StyledButton(addX, row2Y, addW, 18, Component.literal("+ Add"), () -> {
-					if (allEffects.isEmpty()) {
-						return;
-					}
-					int ticks;
-					try {
-						int sec = Integer.parseInt(durBox.getValue().trim());
-						ticks = sec < 0 ? MobEffectInstance.INFINITE_DURATION : sec * 20;
-					} catch (NumberFormatException e) {
-						errorText = "Invalid duration (sec, -1=inf)";
-						return;
-					}
-					int amp;
-					try {
-						int lvl = Integer.parseInt(ampBox.getValue().trim());
-						amp = Math.max(0, Math.min(255, lvl - 1));
-					} catch (NumberFormatException e) {
-						errorText = "Invalid level (1..256)";
-						return;
-					}
-					errorText = null;
-					Holder<MobEffect> eff = allEffects.get(effectIndex);
-					customEffects.add(new MobEffectInstance(eff, ticks, amp, false, addParticles, true));
-					emit(ctx);
-					syncUi();
-				}, 0xFF4ADE80).withTooltipText("Add custom mob effect (duration in seconds, -1 = infinite)")
-			);
-
-			// Custom Effects List
-			listStartY = row2Y + 32;
-			int availH = Math.max(20, (y + height) - listStartY);
-			visibleRows = Math.max(1, Math.min(6, availH / 20));
-
-			scrollUpBtn = new StyledButton(x + width - 38, listStartY - 14, 17, 12, Component.literal("▲"), () -> {
-				if (scrollOffset > 0) {
-					scrollOffset--;
-					syncUi();
-				}
-			}).withTooltipText("Scroll effects up");
-			scrollDownBtn = new StyledButton(x + width - 19, listStartY - 14, 17, 12, Component.literal("▼"), () -> {
-				if (scrollOffset + visibleRows < customEffects.size()) {
-					scrollOffset++;
-					syncUi();
-				}
-			}).withTooltipText("Scroll effects down");
-			ctx.addWidget().accept(scrollUpBtn);
-			ctx.addWidget().accept(scrollDownBtn);
-
-			for (int i = 0; i < visibleRows; i++) {
-				int rowIdx = i;
-				int ry = listStartY + i * 20;
-				StyledButton rem = new StyledButton(x + width - 20, ry + 1, 18, 16, Component.literal("×"), () -> {
-					int actualIdx = scrollOffset + rowIdx;
-					if (actualIdx >= 0 && actualIdx < customEffects.size()) {
-						customEffects.remove(actualIdx);
-						if (scrollOffset > 0 && scrollOffset + visibleRows > customEffects.size()) {
-							scrollOffset = Math.max(0, customEffects.size() - visibleRows);
+						currentVal,
+						updated -> {
+							currentVal = updated;
+							ctx.onValueChanged().accept(updated);
 						}
-						emit(ctx);
-						syncUi();
-					}
-				}, 0xFFF87171).withTooltipText("Remove custom effect");
-				removeButtons.add(rem);
-				ctx.addWidget().accept(rem);
-			}
-
-			syncUi();
-		}
-
-		private void emit(EditorContext ctx) {
-			ctx.onValueChanged().accept(new PotionContents(
-				Optional.ofNullable(selectedPotion),
-				Optional.ofNullable(customColor),
-				List.copyOf(customEffects),
-				customName
-			));
-		}
-
-		private void syncUi() {
-			String pName = selectedPotion != null ? holderShortName(selectedPotion) : "(none)";
-			potionBtn.setMessage(Component.literal("Base: " + pName));
-			potionBtn.setHighlighted(selectedPotion != null);
-			clearPotionBtn.active = selectedPotion != null;
-			clearColorBtn.active = customColor != null;
-
-			if (allEffects.isEmpty()) {
-				effectBtn.setMessage(Component.literal("(none)"));
-				effectBtn.active = false;
-			} else {
-				effectBtn.setMessage(Component.literal(holderShortName(allEffects.get(effectIndex))));
-			}
-
-			particlesBtn.setMessage(Component.literal(addParticles ? "Ptcl:ON" : "Ptcl:OFF"));
-			particlesBtn.setHighlighted(addParticles);
-
-			boolean needsScroll = customEffects.size() > visibleRows;
-			scrollUpBtn.visible = needsScroll;
-			scrollUpBtn.active = scrollOffset > 0;
-			scrollDownBtn.visible = needsScroll;
-			scrollDownBtn.active = scrollOffset + visibleRows < customEffects.size();
-
-			for (int i = 0; i < removeButtons.size(); i++) {
-				int idx = scrollOffset + i;
-				StyledButton rem = removeButtons.get(i);
-				rem.visible = idx < customEffects.size();
-				rem.active = rem.visible;
-			}
+					));
+				}, 0xFF38BDF8).withTooltipText("Open Potion & Effects Studio with fuzzy search & effect editing")
+			);
 		}
 
 		@Override
 		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
-			graphics.text(ctx.font(), "Base Potion & Custom Color (#RRGGBB):", x, y, 0xFF94A3B8);
-
-			// Live potion color swatch next to color input
-			int clearW = 18;
-			int colorBoxW = 62;
-			int swatchGap = 20;
-			int potionW = Math.max(76, width - clearW - colorBoxW - clearW - swatchGap - 14);
-			int swatchX = x + potionW + clearW + 8;
-			int swatchY = y + 11;
-			int previewRgb = customColor != null
-				? (customColor & 0xFFFFFF)
-				: (new PotionContents(Optional.ofNullable(selectedPotion), Optional.empty(), List.copyOf(customEffects), customName).getColor() & 0xFFFFFF);
-			graphics.fill(swatchX, swatchY, swatchX + 16, swatchY + 18, 0xFF475569);
-			graphics.fill(swatchX + 1, swatchY + 1, swatchX + 15, swatchY + 17, 0xFF000000 | previewRgb);
-
-			graphics.text(ctx.font(), "Add Effect (Effect / Sec / Lvl / Particles):", x, y + 30, 0xFF94A3B8);
-
-			if (errorText != null) {
-				graphics.text(ctx.font(), "✗ " + errorText, x, listStartY - 12, 0xFFF87171);
-			} else {
-				graphics.text(ctx.font(), "Custom Effects (" + customEffects.size() + "):", x, listStartY - 12, 0xFF94A3B8);
+			int py = y + 26;
+			String colorStr = currentVal.customColor().map(c -> String.format("#%06X", c & 0xFFFFFF)).orElse("Default");
+			graphics.text(ctx.font(), "Custom Color: " + colorStr, x, py, 0xFF94A3B8);
+			if (currentVal.customColor().isPresent()) {
+				graphics.fill(x + width - 16, py, x + width - 4, py + 9, 0xFF000000 | currentVal.customColor().get());
 			}
-
-			if (customEffects.isEmpty()) {
-				graphics.fill(x, listStartY, x + width, listStartY + 22, 0x441E293B);
-				graphics.text(ctx.font(), "No custom effects. Pick one above and click '+ Add'.", x + 6, listStartY + 7, 0xFF64748B);
+			py += 14;
+			List<MobEffectInstance> effs = currentVal.customEffects();
+			graphics.text(ctx.font(), "Custom Effects (" + effs.size() + "):", x, py, 0xFF94A3B8);
+			py += 14;
+			if (effs.isEmpty()) {
+				graphics.text(ctx.font(), "No custom effects yet.", x + 4, py, 0xFF64748B);
 				return;
 			}
-
-			for (int i = 0; i < visibleRows; i++) {
-				int idx = scrollOffset + i;
-				if (idx >= customEffects.size()) {
-					break;
-				}
-				MobEffectInstance inst = customEffects.get(idx);
-				int ry = listStartY + i * 20;
-				graphics.fill(x, ry, x + width - 24, ry + 18, (i % 2 == 0) ? 0x551E293B : 0x331E293B);
-				String name = holderShortName(inst.getEffect());
-				String dur = inst.isInfiniteDuration() ? "∞" : (inst.getDuration() / 20) + "s";
-				int lvl = inst.getAmplifier() + 1;
-				String ptcl = inst.isVisible() ? "" : " [no-ptcl]";
-				String line = name + "  Lvl " + lvl + "  (" + dur + ")" + ptcl;
-				graphics.text(ctx.font(), trimToWidth(ctx, line, width - 34), x + 5, ry + 5, 0xFFE2E8F0);
+			for (MobEffectInstance e : effs) {
+				if (py + 14 > y + height) break;
+				String dur = e.isInfiniteDuration() ? "∞" : (e.getDuration() / 20) + "s";
+				String line = e.getEffect().value().getDisplayName().getString() + " " + (e.getAmplifier() + 1) + "  (" + dur + ")";
+				graphics.fill(x, py - 1, x + width, py + 12, 0x331E293B);
+				graphics.fill(x + 2, py + 1, x + 5, py + 10, 0xFF000000 | e.getEffect().value().getColor());
+				graphics.text(ctx.font(), ctx.font().plainSubstrByWidth(line, width - 14), x + 9, py + 2, 0xFFE2E8F0);
+				py += 15;
 			}
 		}
 	}

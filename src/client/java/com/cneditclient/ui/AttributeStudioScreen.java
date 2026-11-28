@@ -51,6 +51,7 @@ public class AttributeStudioScreen extends Screen {
 	private String draftAmount = "2.0";
 	private AttributeModifier.Operation draftOp = AttributeModifier.Operation.ADD_VALUE;
 	private EquipmentSlotGroup draftSlot = EquipmentSlotGroup.MAINHAND;
+	private java.util.Set<EquipmentSlotGroup> draftSlots = new java.util.LinkedHashSet<>(List.of(EquipmentSlotGroup.MAINHAND));
 	private String draftSearch = "";
 	private double listScroll = 0;
 
@@ -236,7 +237,11 @@ public class AttributeStudioScreen extends Screen {
 
 		cy += 24;
 
-		// 3. Modular Slot Toggle Grid (all EquipmentSlotGroup values)
+		// 3. Modular Slot Toggle Grid (single-select when editing, multi-select when creating new!)
+		if (draftSlots == null || draftSlots.isEmpty()) {
+			draftSlots = new java.util.LinkedHashSet<>(List.of(draftSlot != null ? draftSlot : EquipmentSlotGroup.MAINHAND));
+		}
+		boolean multiSlotMode = editingIdx < 0;
 		EquipmentSlotGroup[] slots = EquipmentSlotGroup.values();
 		int cols = Math.max(4, Math.min(6, rw / 52));
 		int slotBtnW = Math.max(38, (rw - (cols - 1) * 3) / cols);
@@ -246,13 +251,27 @@ public class AttributeStudioScreen extends Screen {
 			int row = i / cols;
 			int sx = rx + col * (slotBtnW + 3);
 			int sy = cy + row * 19;
+			boolean isSel = multiSlotMode ? draftSlots.contains(sg) : (draftSlot == sg);
 			this.addRenderableWidget(
 				new StyledButton(sx, sy, slotBtnW, 17, Component.literal(sg.getSerializedName()), () -> {
-					draftSlot = sg;
+					if (multiSlotMode) {
+						if (draftSlots.contains(sg)) {
+							if (draftSlots.size() > 1) draftSlots.remove(sg);
+						} else {
+							draftSlots.add(sg);
+						}
+						draftSlot = draftSlots.iterator().next();
+					} else {
+						draftSlot = sg;
+						draftSlots.clear();
+						draftSlots.add(sg);
+					}
 					this.init();
-				}, draftSlot == sg ? COL_ACCENT_BLUE : 0)
-					.setHighlighted(draftSlot == sg)
-					.withTooltipText("Slot: " + sg.getSerializedName())
+				}, isSel ? COL_ACCENT_BLUE : 0)
+					.setHighlighted(isSel)
+					.withTooltipText(multiSlotMode
+						? "Toggle slot '" + sg.getSerializedName() + "' (multi-select creates 1 entry per slot)"
+						: "Slot: " + sg.getSerializedName())
 			);
 		}
 
@@ -276,9 +295,10 @@ public class AttributeStudioScreen extends Screen {
 				}, COL_ACCENT_RED).withTooltipText("Remove this modifier")
 			);
 		} else {
+			String addLbl = draftSlots.size() > 1 ? "+ Add (" + draftSlots.size() + " slots)" : "+ Add Modifier";
 			this.addRenderableWidget(
-				new StyledButton(rx, cy, Math.min(140, rw), 20, Component.literal("+ Add Modifier"), () -> commitDraft(false), COL_ACCENT_GREEN)
-					.withTooltipText("Add new attribute modifier to list")
+				new StyledButton(rx, cy, Math.min(150, rw), 20, Component.literal(addLbl), () -> commitDraft(false), COL_ACCENT_GREEN)
+					.withTooltipText("Add attribute modifier for all selected slots")
 			);
 		}
 	}
@@ -308,12 +328,16 @@ public class AttributeStudioScreen extends Screen {
 			entries.set(editingIdx, new ItemAttributeModifiers.Entry(holder, mod, draftSlot));
 			showStatus("Updated modifier!");
 		} else {
-			String base = attrId.getPath() + "_" + draftSlot.getSerializedName();
-			Identifier modId = uniqueId(base);
-			AttributeModifier mod = new AttributeModifier(modId, amount, draftOp);
-			entries.add(new ItemAttributeModifiers.Entry(holder, mod, draftSlot));
+			int added = 0;
+			for (EquipmentSlotGroup sg : draftSlots) {
+				String base = attrId.getPath() + "_" + sg.getSerializedName();
+				Identifier modId = uniqueId(base);
+				AttributeModifier mod = new AttributeModifier(modId, amount, draftOp);
+				entries.add(new ItemAttributeModifiers.Entry(holder, mod, sg));
+				added++;
+			}
 			editingIdx = entries.size() - 1;
-			showStatus("Added modifier!");
+			showStatus(added > 1 ? "Added " + added + " modifiers!" : "Added modifier!");
 		}
 		this.init();
 	}
