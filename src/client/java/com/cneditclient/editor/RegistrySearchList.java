@@ -52,6 +52,7 @@ public class RegistrySearchList extends AbstractWidget {
 	private String selectedId = "";
 	private int highlightIdx = 0;
 	private double scrollY = 0;
+	private boolean draggingScrollbar = false;
 
 	public RegistrySearchList(Font font, int x, int y, int width, int height, List<Entry> entries, Consumer<Entry> onSelect) {
 		super(x, y, width, height, Component.empty());
@@ -240,9 +241,17 @@ public class RegistrySearchList extends AbstractWidget {
 		if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
 		double mx = event.x();
 		double my = event.y();
-		if (mx < this.getX() + 2 || mx >= this.getX() + this.getWidth() - 5
+		if (mx < this.getX() + 2 || mx > this.getX() + this.getWidth()
 			|| my < this.getY() + 2 || my >= this.getY() + this.getHeight() - 2) {
 			return false;
+		}
+		int viewH = Math.max(1, this.getHeight() - 4);
+		int maxScroll = Math.max(0, filtered.size() * ROW_H - viewH);
+		if (maxScroll > 0 && mx >= this.getX() + this.getWidth() - 8) {
+			draggingScrollbar = true;
+			double frac = Math.max(0.0, Math.min(1.0, (my - (this.getY() + 2)) / (double) viewH));
+			scrollY = frac * maxScroll;
+			return true;
 		}
 		int idx = (int) ((my - (this.getY() + 2) + scrollY) / ROW_H);
 		if (idx >= 0 && idx < filtered.size()) {
@@ -255,6 +264,24 @@ public class RegistrySearchList extends AbstractWidget {
 			return true;
 		}
 		return false;
+	}
+
+	@Override
+	public boolean mouseDragged(MouseButtonEvent event, double dragX, double dragY) {
+		if (draggingScrollbar) {
+			int viewH = Math.max(1, this.getHeight() - 4);
+			int maxScroll = Math.max(0, filtered.size() * ROW_H - viewH);
+			double frac = Math.max(0.0, Math.min(1.0, (event.y() - (this.getY() + 2)) / (double) viewH));
+			scrollY = frac * maxScroll;
+			return true;
+		}
+		return super.mouseDragged(event, dragX, dragY);
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent event) {
+		draggingScrollbar = false;
+		return super.mouseReleased(event);
 	}
 
 	@Override
