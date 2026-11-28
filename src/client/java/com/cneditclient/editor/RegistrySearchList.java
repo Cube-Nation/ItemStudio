@@ -63,6 +63,13 @@ public class RegistrySearchList extends AbstractWidget {
 
 	public RegistrySearchList withSelectedId(String id) {
 		this.selectedId = id == null ? "" : id;
+		for (int i = 0; i < filtered.size(); i++) {
+			if (filtered.get(i).id().equals(this.selectedId)) {
+				highlightIdx = i;
+				ensureHighlightVisible();
+				break;
+			}
+		}
 		return this;
 	}
 
@@ -177,11 +184,12 @@ public class RegistrySearchList extends AbstractWidget {
 			Entry e = filtered.get(i);
 			int ry = y + 2 + i * ROW_H - (int) scrollY;
 			boolean isHover = mouseX >= x + 2 && mouseX < x + w - 5 && mouseY >= Math.max(y + 2, ry) && mouseY < Math.min(y + h - 2, ry + ROW_H);
-			boolean isSel = e.id().equals(selectedId) || i == highlightIdx;
+			boolean isSel = e.id().equals(selectedId);
+			boolean isKeyFocus = !currentFilter.isEmpty() && i == highlightIdx;
 
 			if (isSel) {
 				graphics.fill(x + 2, ry, x + w - 5, ry + ROW_H, ROW_SELECTED);
-			} else if (isHover) {
+			} else if (isHover || isKeyFocus) {
 				graphics.fill(x + 2, ry, x + w - 5, ry + ROW_H, ROW_HOVER);
 			}
 
@@ -195,12 +203,13 @@ public class RegistrySearchList extends AbstractWidget {
 			}
 
 			String shortId = e.id().startsWith("minecraft:") ? e.id().substring("minecraft:".length()) : e.id();
-			int idW = font.width(shortId);
-			int maxNameW = Math.max(40, (x + w - 10) - tx - idW - 8);
+			boolean showId = !shortId.equalsIgnoreCase(e.displayName());
+			int idW = showId ? font.width(shortId) : 0;
+			int maxNameW = Math.max(40, (x + w - 10) - tx - (showId ? idW + 8 : 0));
 			String nameStr = font.plainSubstrByWidth(e.displayName(), maxNameW);
 			graphics.text(font, nameStr, tx, ry + 5, TEXT_PRIMARY);
 
-			if (tx + font.width(nameStr) + 8 < x + w - 8 - idW) {
+			if (showId && tx + font.width(nameStr) + 8 < x + w - 8 - idW) {
 				graphics.text(font, shortId, x + w - 8 - idW, ry + 5, TEXT_MUTED);
 			}
 		}

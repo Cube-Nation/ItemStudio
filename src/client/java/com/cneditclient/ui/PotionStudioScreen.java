@@ -77,9 +77,8 @@ public class PotionStudioScreen extends Screen {
 			this.customColor = Optional.empty();
 			this.customName = Optional.empty();
 		}
-		if (!effects.isEmpty()) {
-			loadEffectIntoDraft(0);
-		}
+		// Start in New Effect mode; click any left entry to edit it.
+		this.editingIdx = -1;
 	}
 
 	private void loadEffectIntoDraft(int idx) {

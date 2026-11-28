@@ -148,12 +148,9 @@ public class ItemComponentInspectorScreen extends Screen {
 		rightW = panelW - leftW - 12;
 		rightH = contentH;
 
-		// Header: Compact Sync Pill + Text Studio + Unified Count Stepper [-  ×N  +]
-		SyncHandler.SyncStatus syncStatus = SyncHandler.resolveStatus(this.minecraft, slotTarget);
-		String compactBadge = compactSyncBadge(syncStatus.mode());
-		int pillW = this.font.width(compactBadge) + 12;
+		// Header: Text Studio + Unified Count Stepper [-  ×N  +] (no redundant Sync Pill — Apply button shows sync mode)
 		int studioBtnW = 74;
-		int studioX = panelX + panelW - pillW - studioBtnW - 16;
+		int studioX = panelX + panelW - studioBtnW - 10;
 		this.addRenderableWidget(
 			new StyledButton(
 				studioX,
@@ -705,26 +702,10 @@ public class ItemComponentInspectorScreen extends Screen {
 			graphics.setTooltipForNextFrame(this.font, workingStack, mouseX, mouseY);
 		}
 
-		SyncHandler.SyncStatus status = SyncHandler.resolveStatus(this.minecraft, slotTarget);
-		int pillColor = switch (status.mode()) {
-			case CREATIVE_PACKET -> COL_ACCENT_GREEN;
-			case COMMAND_ITEM_MODIFY -> COL_ACCENT_AMBER;
-			case READ_ONLY -> COL_TEXT_MUTED;
-		};
-		int pillBg = switch (status.mode()) {
-			case CREATIVE_PACKET -> 0x3322C55E;
-			case COMMAND_ITEM_MODIFY -> 0x33F59E0B;
-			case READ_ONLY -> 0x3364748B;
-		};
-		String pillText = compactSyncBadge(status.mode());
-		int pw = this.font.width(pillText) + 12;
-		int px = panelX + panelW - pw - 10;
 		int py = panelY + 13;
-		drawPanel(graphics, px, py, pw, 18, pillBg, pillColor);
-		graphics.text(this.font, pillText, px + 6, py + 5, pillColor);
 
 		// Unified Count Stepper center box [-  ×N  +]
-		int studioX = panelX + panelW - pw - 74 - 16;
+		int studioX = panelX + panelW - 74 - 10;
 		int countBoxW = 28;
 		int stepBtnW = 16;
 		int countPlusX = studioX - stepBtnW - 6;
@@ -740,11 +721,6 @@ public class ItemComponentInspectorScreen extends Screen {
 		graphics.text(this.font, titleStr, ix + 26, panelY + 10, COL_TEXT_PRIMARY);
 		String sub = trimText(itemId + "  •  " + slotTarget.displayLabel(), maxTextW);
 		graphics.text(this.font, sub, ix + 26, panelY + 24, COL_TEXT_MUTED);
-
-		if (mouseX >= px && mouseX <= px + pw && mouseY >= py && mouseY <= py + 18) {
-			List<FormattedCharSequence> tip = this.font.split(Component.literal(status.reasonTooltip()), 240);
-			graphics.setTooltipForNextFrame(this.font, tip, mouseX, mouseY);
-		}
 	}
 
 	private void renderComponentList(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {

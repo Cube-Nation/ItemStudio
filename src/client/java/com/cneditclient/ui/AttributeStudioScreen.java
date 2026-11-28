@@ -68,9 +68,8 @@ public class AttributeStudioScreen extends Screen {
 		this.parent = parent;
 		this.onSave = onSave;
 		this.entries = new ArrayList<>(initial != null ? initial.modifiers() : List.of());
-		if (!this.entries.isEmpty()) {
-			loadEntryIntoDraft(0);
-		}
+		// Start in New Modifier mode (multi-slot ready); click any left entry to edit it.
+		this.editingIdx = -1;
 	}
 
 	private static List<Holder<Attribute>> allAttributes() {
