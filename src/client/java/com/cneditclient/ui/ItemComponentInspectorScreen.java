@@ -981,8 +981,15 @@ public class ItemComponentInspectorScreen extends Screen {
 		graphics.fill(x, thumbY, x + 3, thumbY + thumbH, 0xAA60A5FA);
 	}
 
+	private long confirmCloseUntilMs = 0L;
+
 	@Override
 	public void onClose() {
+		if (hasUnsavedChanges() && System.currentTimeMillis() > confirmCloseUntilMs) {
+			confirmCloseUntilMs = System.currentTimeMillis() + 4000L;
+			showToast("Ungespeicherte Änderungen! Nochmal Esc/Schließen zum Verwerfen.", true);
+			return;
+		}
 		this.minecraft.gui.setScreen(this.parent);
 	}
 
