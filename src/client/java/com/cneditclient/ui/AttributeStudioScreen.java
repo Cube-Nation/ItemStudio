@@ -54,6 +54,8 @@ public class AttributeStudioScreen extends Screen {
 	private java.util.Set<EquipmentSlotGroup> draftSlots = new java.util.LinkedHashSet<>(List.of(EquipmentSlotGroup.MAINHAND));
 	private String draftSearch = "";
 	private double listScroll = 0;
+	private double attrListScroll = 0;
+	private RegistrySearchList attrListWidget = null;
 
 	// Layout
 	private int panelX, panelY, panelW, panelH;
@@ -114,6 +116,9 @@ public class AttributeStudioScreen extends Screen {
 
 	@Override
 	protected void init() {
+		if (attrListWidget != null) {
+			attrListScroll = attrListWidget.getScrollY();
+		}
 		this.clearWidgets();
 
 		int marginX = Math.max(12, Math.min(36, this.width / 14));
@@ -193,6 +198,8 @@ public class AttributeStudioScreen extends Screen {
 			draftAttrId = entry.id();
 		}).withSelectedId(draftAttrId);
 		attrList.setFilter(draftSearch);
+		attrList.withScrollY(attrListScroll);
+		attrListWidget = attrList;
 		attrSearch.linkList(attrList);
 		attrSearch.setResponder(q -> {
 			draftSearch = q;

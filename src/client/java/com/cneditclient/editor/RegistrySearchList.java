@@ -61,6 +61,15 @@ public class RegistrySearchList extends AbstractWidget {
 		setFilter("");
 	}
 
+	public double getScrollY() {
+		return this.scrollY;
+	}
+
+	public RegistrySearchList withScrollY(double scrollY) {
+		this.scrollY = Math.max(0, scrollY);
+		return this;
+	}
+
 	public RegistrySearchList withSelectedId(String id) {
 		this.selectedId = id == null ? "" : id;
 		for (int i = 0; i < filtered.size(); i++) {
