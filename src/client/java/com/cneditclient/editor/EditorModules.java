@@ -346,52 +346,25 @@ public final class EditorModules {
 			});
 			ctx.addWidget().accept(box);
 
-			int ty = y + 38;
-			int bx = x;
-			bx = addStyledTagBtn(ctx, box, bx, ty, x + width, Component.literal("B").withStyle(ChatFormatting.BOLD), "<b>", "</b>", "Bold");
-			bx = addStyledTagBtn(ctx, box, bx, ty, x + width, Component.literal("I").withStyle(ChatFormatting.ITALIC), "<i>", "</i>", "Italic");
-			bx = addStyledTagBtn(ctx, box, bx, ty, x + width, Component.literal("¬I"), "<!i>", "", "Disable Italic");
-			bx = addStyledTagBtn(ctx, box, bx, ty, x + width, Component.literal("U").withStyle(ChatFormatting.UNDERLINE), "<u>", "</u>", "Underlined");
-			bx = addStyledTagBtn(ctx, box, bx, ty, x + width, Component.literal("S").withStyle(ChatFormatting.STRIKETHROUGH), "<st>", "</st>", "Strikethrough");
-			bx += 4;
-			bx = addStyledTagBtn(ctx, box, bx, ty, x + width, Component.literal("#Hex").withColor(0x5BCEFA), "<#5BCEFA>", "", "Hex Color");
-			addStyledTagBtn(ctx, box, bx, ty, x + width, MiniMessageParser.parse("<pride:trans>Trans</pride>"), "<pride:trans>", "</pride>", "Pride: Trans");
-
-			int ty2 = ty + 20;
-			bx = x;
-			bx = addStyledTagBtn(ctx, box, bx, ty2, x + width, MiniMessageParser.parse("<rainbow>Rainbow</rainbow>"), "<rainbow>", "</rainbow>", "Rainbow");
-			bx = addStyledTagBtn(ctx, box, bx, ty2, x + width, MiniMessageParser.parse("<gradient:#FF5555:#5555FF>Grad</gradient>"), "<gradient:#FF5555:#5555FF>", "</gradient>", "Gradient");
-			bx = addStyledTagBtn(ctx, box, bx, ty2, x + width, Component.literal("Shadow"), "<shadow:#FF000000>", "", "Shadow Color");
-			bx = addStyledTagBtn(ctx, box, bx, ty2, x + width, Component.literal("Font"), "<font:minecraft:uniform>", "", "Custom Font");
-			if (bx + 54 <= x + width) {
+			int btnY = y + 78;
+			int studioW = Math.min(148, width);
+			ctx.addWidget().accept(
+				new StyledButton(x, btnY, studioW, 20, Component.literal("✦ Open in Text Studio…"), () -> {
+					Minecraft mc = Minecraft.getInstance();
+					mc.gui.setScreen(new TextStudioScreen(mc.gui.screen(), box.getValue(), updated -> {
+						preview = updated;
+						ctx.onValueChanged().accept(updated);
+					}));
+				}, 0xFF38BDF8).withTooltipText("Edit colors, gradients, shadows, sprites, hover & click in Text Studio")
+			);
+			if (x + studioW + 6 + 108 <= x + width) {
 				ctx.addWidget().accept(
-					new StyledButton(bx, ty2, 54, 17, Component.literal("Sprites…"), () -> {
-						Minecraft mc = Minecraft.getInstance();
-						mc.gui.setScreen(new SpritePickerScreen(mc.gui.screen(), tag -> box.setValue(box.getValue() + " " + tag)));
-					}, 0xFF38BDF8).withTooltipText("Open visual Sprite Picker")
-				);
-			}
-
-			int tellrawY = y + 122;
-			if (tellrawY + 18 <= y + height) {
-				ctx.addWidget().accept(
-					new StyledButton(x, tellrawY, 108, 18, Component.translatable("ici.button.copy_tellraw"), () -> {
+					new StyledButton(x + studioW + 6, btnY, 108, 20, Component.translatable("ici.button.copy_tellraw"), () -> {
 						String json = ComponentCodecHelper.encodeToCompactJson(DataComponents.CUSTOM_NAME, preview, ctx.registries());
 						Minecraft.getInstance().keyboardHandler.setClipboard("/tellraw @a " + json);
 						ctx.setStatusMessage().accept(Component.translatable("ici.toast.copied_tellraw").getString());
 					}, 0xFF4ADE80).withTooltipText("Copy /tellraw @a JSON command to clipboard")
 				);
-				if (x + 114 + 112 <= x + width) {
-					ctx.addWidget().accept(
-						new StyledButton(x + 114, tellrawY, 112, 18, Component.literal("Open in Text Studio…"), () -> {
-							Minecraft mc = Minecraft.getInstance();
-							mc.gui.setScreen(new TextStudioScreen(mc.gui.screen(), box.getValue(), updated -> {
-								preview = updated;
-								ctx.onValueChanged().accept(updated);
-							}));
-						}, 0xFF38BDF8).withTooltipText("Edit this name in the full WYSIWYG Word Text Studio")
-					);
-				}
 			}
 		}
 
@@ -454,11 +427,11 @@ public final class EditorModules {
 
 		@Override
 		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
-			graphics.text(ctx.font(), Component.translatable("ici.module.text.label"), x, y, 0xFF94A3B8);
-			int py = y + 82;
+			graphics.text(ctx.font(), "Quick Name (use Text Studio for colors, gradients & sprites):", x, y, 0xFF94A3B8);
+			int py = y + 40;
 			graphics.text(ctx.font(), Component.translatable("ici.module.text.preview"), x, py, 0xFF94A3B8);
-			graphics.fill(x, py + 12, x + width, py + 34, 0x88100818);
-			graphics.text(ctx.font(), preview, x + 8, py + 19, 0xFFFFFFFF);
+			graphics.fill(x, py + 12, x + width, py + 32, 0x88100818);
+			graphics.text(ctx.font(), preview, x + 8, py + 18, 0xFFFFFFFF);
 		}
 	}
 
@@ -967,24 +940,38 @@ public final class EditorModules {
 				}, 0xFF4ADE80).withTooltipText("Increase consume time by 0.2s")
 			);
 
-			StyledButton[] animHolder = new StyledButton[1];
-			animHolder[0] = new StyledButton(x, y + 46, Math.min(200, width), 20, animLabel(anims[animIndex]), () -> {
-				animIndex = (animIndex + 1) % anims.length;
-				animHolder[0].setMessage(animLabel(anims[animIndex]));
-				emit(ctx);
-			}, 0xFF38BDF8).withTooltipText("Cycle item use animation");
-			ctx.addWidget().accept(animHolder[0]);
-
 			StyledButton[] partHolder = new StyledButton[1];
-			partHolder[0] = new StyledButton(x, y + 72, Math.min(200, width), 20, particlesLabel(particles), () -> {
-				particles = !particles;
-				partHolder[0].setMessage(particlesLabel(particles));
-				partHolder[0].setHighlighted(particles);
-				emit(ctx);
-			}, 0xFF4ADE80)
-				.setHighlighted(particles)
-				.withTooltipText("Toggle eating/drinking particle effects");
-			ctx.addWidget().accept(partHolder[0]);
+			int partX = x + 152;
+			int partW = Math.max(76, Math.min(110, x + width - partX));
+			if (partX + 70 <= x + width) {
+				partHolder[0] = new StyledButton(partX, y + 12, partW, 18, particlesLabel(particles), () -> {
+					particles = !particles;
+					partHolder[0].setMessage(particlesLabel(particles));
+					partHolder[0].setHighlighted(particles);
+					emit(ctx);
+				}, 0xFF4ADE80)
+					.setHighlighted(particles)
+					.withTooltipText("Toggle eating/drinking particle effects");
+				ctx.addWidget().accept(partHolder[0]);
+			}
+
+			// Scrollable Animation Picker (replaces cycling through 11 animations!)
+			List<RegistrySearchList.Entry> animEntries = new ArrayList<>();
+			for (ItemUseAnimation a : anims) {
+				animEntries.add(RegistrySearchList.Entry.of(a.getSerializedName(), a.getSerializedName()));
+			}
+			int listY = y + 46;
+			int listH = Math.max(54, height - 50);
+			RegistrySearchList animList = new RegistrySearchList(ctx.font(), x, listY, width, listH, animEntries, entry -> {
+				for (int i = 0; i < anims.length; i++) {
+					if (anims[i].getSerializedName().equals(entry.id())) {
+						animIndex = i;
+						emit(ctx);
+						break;
+					}
+				}
+			}).withSelectedId(anims[animIndex].getSerializedName());
+			ctx.addWidget().accept(animList);
 		}
 
 		private void emit(EditorContext ctx) {
@@ -1005,8 +992,8 @@ public final class EditorModules {
 
 		@Override
 		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
-			graphics.text(ctx.font(), "Consume Seconds:", x, y, 0xFF94A3B8);
-			graphics.text(ctx.font(), "Use Animation & Particles:", x, y + 34, 0xFF94A3B8);
+			graphics.text(ctx.font(), "Consume Seconds & Particles:", x, y, 0xFF94A3B8);
+			graphics.text(ctx.font(), "Use Animation (click to select):", x, y + 34, 0xFF94A3B8);
 			if (errorText != null) {
 				graphics.text(ctx.font(), "✗ " + errorText, x, y + 98, 0xFFF87171);
 			}
