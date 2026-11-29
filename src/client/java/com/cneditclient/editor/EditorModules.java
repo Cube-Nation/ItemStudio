@@ -955,13 +955,27 @@ public final class EditorModules {
 				ctx.addWidget().accept(partHolder[0]);
 			}
 
+			ctx.addWidget().accept(
+				new StyledButton(x, y + height - 20, width, 18, Component.literal("✦ Open Consumable Studio (Effects)…"), () -> {
+					Minecraft mc = Minecraft.getInstance();
+					mc.gui.setScreen(new com.cneditclient.ui.ConsumableStudioScreen(
+						mc.gui.screen(),
+						current,
+						updated -> {
+							current = updated;
+							ctx.onValueChanged().accept(updated);
+						}
+					));
+				}, 0xFF38BDF8).withTooltipText("Edit on-consume status effects, milk clear, random teleport & animation")
+			);
+
 			// Scrollable Animation Picker (replaces cycling through 11 animations!)
 			List<RegistrySearchList.Entry> animEntries = new ArrayList<>();
 			for (ItemUseAnimation a : anims) {
 				animEntries.add(RegistrySearchList.Entry.of(a.getSerializedName(), a.getSerializedName()));
 			}
 			int listY = y + 46;
-			int listH = Math.max(54, height - 50);
+			int listH = Math.max(40, height - 74);
 			RegistrySearchList animList = new RegistrySearchList(ctx.font(), x, listY, width, listH, animEntries, entry -> {
 				for (int i = 0; i < anims.length; i++) {
 					if (anims[i].getSerializedName().equals(entry.id())) {
