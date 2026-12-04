@@ -502,16 +502,20 @@ public final class RichTextDocument {
 	}
 
 	public void insertChar(char c) {
+		clampCursor();
 		pushUndo();
 		deleteSelectionInternal();
+		clampCursor();
 		tokens.add(cursor, DocToken.ofChar(c, getActiveStyle()));
 		cursor++;
 	}
 
 	public void insertPlainText(String text) {
 		if (text == null || text.isEmpty()) return;
+		clampCursor();
 		pushUndo();
 		deleteSelectionInternal();
+		clampCursor();
 		TokenStyle style = getActiveStyle();
 		for (int i = 0; i < text.length(); i++) {
 			char c = text.charAt(i);

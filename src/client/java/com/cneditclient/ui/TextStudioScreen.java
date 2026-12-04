@@ -1957,8 +1957,9 @@ public class TextStudioScreen extends Screen {
 		if (activePopover != PopoverKind.NONE) {
 			return super.charTyped(event);
 		}
-		if (event.isAllowedChatCharacter()) {
-			String s = event.codepointAsString();
+		int cp = event.codepoint();
+		if (cp >= 32 && cp != 127) {
+			String s = Character.toString(cp);
 			for (int i = 0; i < s.length(); i++) {
 				doc.insertChar(s.charAt(i));
 			}
