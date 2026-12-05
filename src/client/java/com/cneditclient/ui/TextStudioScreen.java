@@ -1952,6 +1952,12 @@ public class TextStudioScreen extends Screen {
 	}
 
 	@Override
+	public boolean isInputCaptured() {
+		ensureInitialized();
+		return activePopover == PopoverKind.NONE || super.isInputCaptured();
+	}
+
+	@Override
 	public boolean charTyped(CharacterEvent event) {
 		ensureInitialized();
 		if (activePopover != PopoverKind.NONE) {
