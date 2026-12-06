@@ -78,12 +78,17 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 |---|---|---|
 | `custom_data`, `bucket_entity_data` | 📘 NBT Studio: nur 6 Typen, keine Umbenennung, Arrays nicht editierbar | 📘 alle 12 Typen, Umbenennen, Live-Validierung, Arrays, SNBT pro Eintrag, Suche zeigt Eltern |
 | `entity_data`, `block_entity_data` | 🔶 | 🔶 offen (NBT Studio müsste die `id` berücksichtigen) |
-| `profile` | 🟡 nur Name | 🟡 |
+| `profile` | 🟡 nur Name | ✅ Besitzer als Name oder UUID (automatisch erkannt) bzw. Online-Spieler, Skin per Base64-Wert oder Skin-URL, Resource-Pack-Textur + Modell |
 | `written_book_content`, `writable_book_content` | 🔶 | 📘 Book Studio (Seitenliste, Seiten im Text Studio, Codec-Limits) |
 | `fireworks`, `firework_explosion`, `banner_patterns`, `base_color` | 🔶 (`base_color` 🟡) | 📘 Fireworks Studio / Banner Studio, `base_color` ✅ |
 | `container` | 🔶 | 📘 Studio mit Slot-Raster (bis 256 Slots, scrollbar), Tauschen, Kopieren, Leeren |
 | `bundle_contents` | 🔶 | 📘 Studio als Liste mit Füllstand x/64 und Warnung bei nicht erlaubten Items |
-| `container_loot`, `bees`, `block_state`, `lock`, `pot_decorations`, `lodestone_tracker`, `map_*`, `recipes`, `debug_stick_state`, `sign_text_*`, `provides_banner_patterns` | 🔶 | 🔶 offen |
+| `container_loot` | 🔶 | ✅ Loot-Tabellen-Dropdown (Truhen zuerst), Seed, Zufalls-Seed |
+| `recipes` | 🔶 | ✅ Liste mit ×, Hinzufügen per Item-ID oder eigener Rezept-ID |
+| `pot_decorations` | 🔶 (Vorlage war ungültig) | ✅ vier Seiten mit Scherben-Dropdown |
+| `lodestone_tracker` | 🔶 | ✅ Ziel an/aus, Dimension, X/Y/Z, „Use my position“, Lodestone nötig |
+| `lock` | 🔶 | ✅ Schlüssel-Item und exakter Name; weitere Bedingungen bleiben erhalten |
+| `bees`, `block_state`, `map_*`, `debug_stick_state`, `sign_text_*`, `provides_banner_patterns` | 🔶 | 🔶 offen |
 
 ## Weitere Fixes aus dem Audit
 
@@ -96,6 +101,6 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 
 - `entity_data`, `block_entity_data`: NBT Studio mit Pflichtfeld `id`.
 - Die rechten Bereiche einiger Studios scrollen nicht (z. B. Attribute-Formular, ca. 230 px hoch).
-- `profile` (UUID / Skin-Textur), `container_loot`, `bees`, `block_state`, `lock`, `pot_decorations`, `lodestone_tracker`, `map_*`, `recipes`, `sign_text_*`, `provides_banner_patterns`.
+- `bees`, `block_state`, `map_*`, `sign_text_*`, `provides_banner_patterns`.
 - Potion Studio: der versteckte Effekt (`hidden_effect`) einer `MobEffectInstance` geht beim Bearbeiten verloren (war vorher auch so).
 - Nichts davon wurde im Spiel getestet, nur kompiliert.

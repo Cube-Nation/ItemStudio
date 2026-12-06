@@ -79,6 +79,7 @@ public final class EditorModules {
 			new DyeColorModule(),
 			new PotionContentsModule()
 		));
+		list.addAll(DataComponentModules.all());
 		list.addAll(ExtraEditorModules.all());
 		list.addAll(StudioModules.generic());
 		return List.copyOf(list);

@@ -47,8 +47,7 @@ public final class ExtraEditorModules {
 
 	public static List<ComponentEditorModule> all() {
 		return List.of(
-			new CustomDataModule(),
-			new ProfileModule()
+			new CustomDataModule()
 		);
 	}
 
@@ -123,42 +122,4 @@ public final class ExtraEditorModules {
 			}
 		}
 	}
-
-	// --- Player Head Profile (DataComponents.PROFILE) ---
-	private static final class ProfileModule implements ComponentEditorModule {
-		@Override
-		public boolean supports(DataComponentType<?> type, Object currentValue) {
-			return type == DataComponents.PROFILE || currentValue instanceof ResolvableProfile;
-		}
-
-		@Override
-		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			String currentName = "";
-			if (ctx.currentValue() instanceof ResolvableProfile p) {
-				currentName = p.name().orElse("");
-			}
-			int boxW = Math.min(200, width - 68);
-			EditBox nameBox = new EditBox(ctx.font(), x, y + 14, boxW, 18, Component.literal("Player Name"));
-			nameBox.setMaxLength(16);
-			nameBox.setHint(Component.literal("Username (e.g. Notch)"));
-			nameBox.setValue(currentName);
-			ctx.addWidget().accept(nameBox);
-
-			ctx.addWidget().accept(
-				new StyledButton(x + boxW + 6, y + 14, 60, 18, Component.literal("Apply"), () -> {
-					String name = nameBox.getValue().trim();
-					if (!name.isEmpty()) {
-						ctx.onValueChanged().accept(ResolvableProfile.createUnresolved(name));
-						ctx.setStatusMessage().accept("Profile set to: " + name);
-					}
-				}, 0xFF4ADE80).withTooltipText("Set player head username")
-			);
-		}
-
-		@Override
-		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
-			graphics.text(ctx.font(), "Player Head Profile (Username):", x, y, 0xFF94A3B8);
-		}
-	}
-
 }

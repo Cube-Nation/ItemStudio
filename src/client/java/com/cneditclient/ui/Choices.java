@@ -57,6 +57,29 @@ public final class Choices {
 		return out;
 	}
 
+	/** You first, then everyone in the tab list. Entry id = "name|uuid". */
+	public static List<RegistrySearchList.Entry> onlinePlayers() {
+		net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+		List<RegistrySearchList.Entry> out = new ArrayList<>();
+		java.util.Set<java.util.UUID> seen = new java.util.HashSet<>();
+		if (mc.player != null) {
+			var me = mc.player;
+			out.add(RegistrySearchList.Entry.of(me.getName().getString() + "|" + me.getUUID(),
+				me.getName().getString() + "  (you)  —  " + me.getUUID()));
+			seen.add(me.getUUID());
+		}
+		if (mc.getConnection() != null) {
+			List<net.minecraft.client.multiplayer.PlayerInfo> infos = new ArrayList<>(mc.getConnection().getOnlinePlayers());
+			infos.sort(java.util.Comparator.comparing(pi -> pi.getProfile().name(), String.CASE_INSENSITIVE_ORDER));
+			for (var pi : infos) {
+				var prof = pi.getProfile();
+				if (!seen.add(prof.id())) continue;
+				out.add(RegistrySearchList.Entry.of(prof.name() + "|" + prof.id(), prof.name() + "  —  " + prof.id()));
+			}
+		}
+		return out;
+	}
+
 	public static List<RegistrySearchList.Entry> sounds() {
 		List<RegistrySearchList.Entry> out = new ArrayList<>();
 		for (Identifier id : BuiltInRegistries.SOUND_EVENT.keySet()) {

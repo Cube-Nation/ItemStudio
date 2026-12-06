@@ -119,10 +119,11 @@ public final class ComponentCatalog {
 		template(DataComponents.NOTE_BLOCK_SOUND, "ici.cat.other", "Sound a player head plays on a note block", "\"minecraft:block.note_block.harp\"");
 		template(DataComponents.BANNER_PATTERNS, "ici.cat.visual", "Banner pattern layers", "[]");
 		template(DataComponents.BASE_COLOR, "ici.cat.visual", "Shield / banner base colour", "\"white\"");
-		template(DataComponents.POT_DECORATIONS, "ici.cat.visual", "Decorated pot sherds", "[]");
+		template(DataComponents.POT_DECORATIONS, "ici.cat.visual", "Decorated pot sherds", "{}");
 		template(DataComponents.CONTAINER, "ici.cat.data", "Items inside a container item (shulker box, chest)", "[]");
 		template(DataComponents.BLOCK_STATE, "ici.cat.data", "Block state properties when placed", "{}");
 		template(DataComponents.BEES, "ici.cat.data", "Bees inside a beehive / nest", "[]");
+		template(DataComponents.LOCK, "ici.cat.data", "Only a matching key item opens the placed container", "{components:{\"minecraft:custom_name\":\"Key\"}}");
 		template(DataComponents.CONTAINER_LOOT, "ici.cat.data", "Loot table of a container item", "{loot_table:\"minecraft:chests/simple_dungeon\"}");
 		template(DataComponents.BREAK_SOUND, "ici.cat.other", "Sound when the item breaks", "\"minecraft:entity.item.break\"");
 		template(DataComponents.PROVIDES_POTTERY_PATTERN, "ici.cat.visual", "Pottery pattern this sherd provides", "\"minecraft:blade\"");

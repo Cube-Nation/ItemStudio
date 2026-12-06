@@ -1917,24 +1917,7 @@ public class TextStudioScreen extends Screen {
 
 	/** You first, then everyone in the tab list. Entry id = "name|uuid". */
 	private List<com.cneditclient.editor.RegistrySearchList.Entry> onlinePlayerEntries() {
-		List<com.cneditclient.editor.RegistrySearchList.Entry> out = new ArrayList<>();
-		java.util.Set<java.util.UUID> seen = new java.util.HashSet<>();
-		if (this.minecraft != null && this.minecraft.player != null) {
-			var me = this.minecraft.player;
-			out.add(com.cneditclient.editor.RegistrySearchList.Entry.of(me.getName().getString() + "|" + me.getUUID(),
-				me.getName().getString() + "  (you)  \u2014  " + me.getUUID()));
-			seen.add(me.getUUID());
-		}
-		if (this.minecraft != null && this.minecraft.getConnection() != null) {
-			List<net.minecraft.client.multiplayer.PlayerInfo> infos = new ArrayList<>(this.minecraft.getConnection().getOnlinePlayers());
-			infos.sort(java.util.Comparator.comparing(pi -> pi.getProfile().name(), String.CASE_INSENSITIVE_ORDER));
-			for (var pi : infos) {
-				var prof = pi.getProfile();
-				if (!seen.add(prof.id())) continue;
-				out.add(com.cneditclient.editor.RegistrySearchList.Entry.of(prof.name() + "|" + prof.id(), prof.name() + "  \u2014  " + prof.id()));
-			}
-		}
-		return out;
+		return Choices.onlinePlayers();
 	}
 
 	private String draftHoverValue() {
