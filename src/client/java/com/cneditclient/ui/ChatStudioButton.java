@@ -19,22 +19,139 @@ import net.minecraft.network.chat.Component;
 /**
  * Small, unobtrusive ✎ button at the right end of the open chat (just above the input line) that opens
  * Text Studio with the current chat input. "Insert into Chat" writes the result back into the input line.
- * Right-click hides it; it can be turned back on in the mod settings ({@link ModConfig#chatTextStudioButton}).
+ * Starts prominent so people notice it. Right-click opens a small menu to pick the look or hide the button.
+ * The look (prominent / grey frame / icon only / off) can also be chosen in the mod settings
+ * ({@link ModConfig#chatTextStudioButton}, {@link ModConfig#chatTextStudioButtonStyle}).
  */
 public class ChatStudioButton extends AbstractWidget {
 	private static final Component LABEL = Component.literal("✎ Text Studio");
+	private static final Component LABEL_SUBTLE = Component.literal("✎");
 	private static final int HEIGHT = 13;
+	private static final String[] STYLE_NAMES = {"Prominent", "Grey frame", "Icon only"};
+	private static final int ITEM_H = 12;
 	private final ChatScreen chat;
+	private final Tooltip tooltip;
+	/** Right-click options menu (drawn above the button; clicks are taken before the chat sees them). */
+	private boolean menuOpen = false;
+
+	private static int style() {
+		return Math.max(0, Math.min(2, ModConfig.get().chatTextStudioButtonStyle));
+	}
+
+	private static boolean subtle() {
+		return style() == 2;
+	}
 
 	private static int width(net.minecraft.client.gui.Font font) {
-		return font.width(LABEL) + 10;
+		return subtle() ? font.width(LABEL_SUBTLE) + 8 : font.width(LABEL) + 10;
 	}
 
 	private ChatStudioButton(ChatScreen chat, int x, int y, int w) {
-		super(x, y, w, HEIGHT, LABEL);
+		super(x, y, w, HEIGHT, subtle() ? LABEL_SUBTLE : LABEL);
 		this.chat = chat;
-		this.setTooltip(Tooltip.create(Component.literal("Text Studio\nFormat the chat line (colors, & codes, /tellraw …)")
-			.append(Component.literal("\nRight-click to hide this button").withColor(0x94A3B8))));
+		this.tooltip = Tooltip.create(Component.literal("Text Studio\nFormat the chat line (colors, & codes, /tellraw …)")
+			.append(Component.literal("\nRight-click for options").withColor(0x94A3B8)));
+		this.setTooltip(tooltip);
+	}
+
+	// ---------------------------------------------------------------- options menu
+
+	private static final String HIDE_LABEL = "Hide button";
+	private static final String HIDE_NOTE = "Re-enable in mod settings";
+
+	private int menuW() {
+		net.minecraft.client.gui.Font font = Minecraft.getInstance().font;
+		int w = font.width(HIDE_NOTE) + 12;
+		for (String n : STYLE_NAMES) w = Math.max(w, font.width(n) + 24);
+		return Math.max(w, font.width(HIDE_LABEL) + 24);
+	}
+
+	/** Menu box (x, y, w, h): right-aligned to the button, opening upwards. */
+	private int[] menuBox() {
+		int w = menuW();
+		int h = 4 + STYLE_NAMES.length * ITEM_H + 5 + ITEM_H + 11 + 3;
+		int x = Math.max(2, getX() + getWidth() - w);
+		int y = Math.max(2, getY() - h - 2);
+		return new int[]{x, y, w, h};
+	}
+
+	/** Index of the menu entry under the mouse: 0..2 = styles, 3 = hide, -1 = none. */
+	private int menuItemAt(double mx, double my) {
+		int[] b = menuBox();
+		if (mx < b[0] || mx >= b[0] + b[2]) return -1;
+		int y = b[1] + 4;
+		for (int i = 0; i < STYLE_NAMES.length; i++) {
+			if (my >= y && my < y + ITEM_H) return i;
+			y += ITEM_H;
+		}
+		y += 5;
+		if (my >= y && my < y + ITEM_H) return 3;
+		return -1;
+	}
+
+	private boolean insideMenu(double mx, double my) {
+		int[] b = menuBox();
+		return mx >= b[0] && mx < b[0] + b[2] && my >= b[1] && my < b[1] + b[3];
+	}
+
+	private void setMenuOpen(boolean open) {
+		this.menuOpen = open;
+		this.setTooltip(open ? null : tooltip);
+	}
+
+	private void pick(int item) {
+		Minecraft mc = Minecraft.getInstance();
+		setMenuOpen(false);
+		if (item == 3) {
+			ModConfig.get().chatTextStudioButton = false;
+			ModConfig.save();
+			this.visible = false;
+			this.active = false;
+			if (mc.player != null) mc.player.sendSystemMessage(Component.literal("[CNEditClient] Text Studio chat button hidden. Turn it back on in the mod settings.")
+				.withColor(0x94A3B8));
+			return;
+		}
+		if (item >= 0 && item < STYLE_NAMES.length && item != style()) {
+			ModConfig.get().chatTextStudioButtonStyle = item;
+			ModConfig.save();
+			// Rebuild the chat widgets: the button changes its width (the typed text stays)
+			chat.resize(chat.width, chat.height);
+		}
+	}
+
+	/** Clicks while the menu is open: pick an entry or close; never passed on to the chat. */
+	private boolean allowClick(MouseButtonEvent event) {
+		if (!menuOpen || !this.visible) return true;
+		int item = menuItemAt(event.x(), event.y());
+		if (item >= 0 && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+			pick(item);
+		} else if (!insideMenu(event.x(), event.y())) {
+			setMenuOpen(false);
+		}
+		return false;
+	}
+
+	private void renderMenu(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+		net.minecraft.client.gui.Font font = Minecraft.getInstance().font;
+		int[] b = menuBox();
+		int x = b[0], y = b[1], w = b[2], h = b[3];
+		graphics.fill(x, y, x + w, y + h, 0xFFA855F7);
+		graphics.fill(x + 1, y + 1, x + w - 1, y + h - 1, 0xF20F172A);
+		int hover = menuItemAt(mouseX, mouseY);
+		int iy = y + 4;
+		for (int i = 0; i < STYLE_NAMES.length; i++) {
+			if (hover == i) graphics.fill(x + 2, iy, x + w - 2, iy + ITEM_H, 0xFF3B1D5C);
+			boolean current = i == style();
+			if (current) graphics.text(font, "✔", x + 5, iy + 2, 0xFF4ADE80);
+			graphics.text(font, STYLE_NAMES[i], x + 16, iy + 2, current ? 0xFFFFFFFF : 0xFFCBD5E1);
+			iy += ITEM_H;
+		}
+		graphics.fill(x + 4, iy + 2, x + w - 4, iy + 3, 0x55FFFFFF);
+		iy += 5;
+		if (hover == 3) graphics.fill(x + 2, iy, x + w - 2, iy + ITEM_H, 0xFF4C1D1D);
+		graphics.text(font, HIDE_LABEL, x + 16, iy + 2, 0xFFF87171);
+		iy += ITEM_H;
+		graphics.text(font, HIDE_NOTE, x + 6, iy + 2, 0xFF64748B);
 	}
 
 	/** Registers the screen hook once from the client entrypoint. */
@@ -43,7 +160,17 @@ public class ChatStudioButton extends AbstractWidget {
 			if (screen instanceof ChatScreen chat && ModConfig.get().enabled && ModConfig.get().chatTextStudioButton) {
 				// Right end, directly above the input line: the left side is used by chat messages and command suggestions
 				int bw = width(Screens.getFont(chat));
-				Screens.getWidgets(chat).add(new ChatStudioButton(chat, w - bw - 2, h - 14 - HEIGHT - 2, bw));
+				ChatStudioButton button = new ChatStudioButton(chat, w - bw - 2, h - 14 - HEIGHT - 2, bw);
+				Screens.getWidgets(chat).add(button);
+				// Screen events are per init: take menu clicks and Esc before the chat handles them
+				net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.allowMouseClick(chat).register((s, event) -> button.allowClick(event));
+				net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents.allowKeyPress(chat).register((s, event) -> {
+					if (button.menuOpen && event.key() == InputConstants.KEY_ESCAPE) {
+						button.setMenuOpen(false);
+						return false;
+					}
+					return true;
+				});
 			}
 		});
 	}
@@ -57,12 +184,7 @@ public class ChatStudioButton extends AbstractWidget {
 	public void onClick(MouseButtonEvent event, boolean doubleClick) {
 		Minecraft mc = Minecraft.getInstance();
 		if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
-			ModConfig.get().chatTextStudioButton = false;
-			ModConfig.save();
-			this.visible = false;
-			this.active = false;
-			if (mc.player != null) mc.player.sendSystemMessage(Component.literal("[CNEditClient] Text Studio chat button hidden. Turn it back on in the mod settings.")
-				.withColor(0x94A3B8));
+			setMenuOpen(!menuOpen);
 			return;
 		}
 		EditBox input = ((ChatScreenAccessor) chat).cnedit$getInput();
@@ -75,17 +197,36 @@ public class ChatStudioButton extends AbstractWidget {
 
 	@Override
 	protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		boolean hover = this.isHoveredOrFocused();
+		renderButton(graphics, mouseX, mouseY);
+		if (menuOpen) {
+			renderMenu(graphics, mouseX, mouseY);
+		}
+	}
+
+	private void renderButton(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+		boolean hover = this.isHoveredOrFocused() || menuOpen;
 		int x = getX();
 		int y = getY();
 		int w = getWidth();
-		int border = hover ? 0xFFC084FC : 0xCCA855F7;
-		graphics.fill(x, y, x + w, y + HEIGHT, hover ? 0xEE3B1D5C : 0xCC1E1B2E);
+		if (subtle()) {
+			// Quiet variant: faint frame, grey pencil; lights up on hover
+			int frame = hover ? 0xFFA855F7 : 0x55FFFFFF;
+			graphics.fill(x, y, x + w, y + HEIGHT, hover ? 0xCC1E1B2E : 0x66000000);
+			graphics.fill(x, y, x + w, y + 1, frame);
+			graphics.fill(x, y + HEIGHT - 1, x + w, y + HEIGHT, frame);
+			graphics.fill(x, y, x + 1, y + HEIGHT, frame);
+			graphics.fill(x + w - 1, y, x + w, y + HEIGHT, frame);
+			graphics.centeredText(Minecraft.getInstance().font, LABEL_SUBTLE, x + w / 2, y + 3, hover ? 0xFFFFFFFF : 0xFF9CA3AF);
+			return;
+		}
+		boolean grey = style() == 1;
+		int border = grey ? (hover ? 0xFFA855F7 : 0xAA9CA3AF) : (hover ? 0xFFC084FC : 0xCCA855F7);
+		graphics.fill(x, y, x + w, y + HEIGHT, grey ? (hover ? 0xCC1E1B2E : 0x99000000) : (hover ? 0xEE3B1D5C : 0xCC1E1B2E));
 		graphics.fill(x, y, x + w, y + 1, border);
 		graphics.fill(x, y + HEIGHT - 1, x + w, y + HEIGHT, border);
 		graphics.fill(x, y, x + 1, y + HEIGHT, border);
 		graphics.fill(x + w - 1, y, x + w, y + HEIGHT, border);
-		graphics.centeredText(Minecraft.getInstance().font, LABEL, x + w / 2, y + 3, hover ? 0xFFFFFFFF : 0xFFE9D5FF);
+		graphics.centeredText(Minecraft.getInstance().font, LABEL, x + w / 2, y + 3, hover ? 0xFFFFFFFF : grey ? 0xFFD1D5DB : 0xFFE9D5FF);
 	}
 
 	@Override

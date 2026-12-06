@@ -305,20 +305,11 @@ public class BookStudioScreen extends Screen {
 			int half = (w - 8) / 2;
 			FormBuilder a = new FormBuilder(this.font, rightAdd, x, y, half);
 			FormBuilder b = new FormBuilder(this.font, rightAdd, x + half + 8, y, w - half - 8);
-			a.text("Title", "Shown on the item and the book cover. Max " + WrittenBookContent.TITLE_MAX_LENGTH
+			a.formattedText("Title", "Shown on the item and the book cover. Max " + WrittenBookContent.TITLE_MAX_LENGTH
 					+ " characters (vanilla signing allows " + WrittenBookContent.TITLE_LENGTH + ").",
-				bookTitle, "Book title", WrittenBookContent.TITLE_MAX_LENGTH, t -> bookTitle = t);
-			a.text("Author", "Shown as \"by <author>\" in the tooltip.", author, "Author name", 256, t -> author = t);
-			// Title and author are plain strings: Text Studio writes colors/bold as legacy § codes
-			int sbw = (half - 4) / 2;
-			rightAdd.accept(new StyledButton(x, a.y(), sbw, 18, Component.literal("✎ Title…"), () -> Minecraft.getInstance().gui.setScreen(
-				TextStudioScreen.forPlainString(this, bookTitle, TextCapabilities.plainString("Book title", false), t -> bookTitle = t)), 0xFF38BDF8)
-				.withTooltipText("Format the title in Text Studio (colors, bold … saved as section-sign codes; they count towards the "
-					+ WrittenBookContent.TITLE_MAX_LENGTH + " characters)"));
-			rightAdd.accept(new StyledButton(x + sbw + 4, a.y(), half - sbw - 4, 18, Component.literal("✎ Author…"), () -> Minecraft.getInstance().gui.setScreen(
-				TextStudioScreen.forPlainString(this, author, TextCapabilities.plainString("Book author", false), t -> author = t)), 0xFF38BDF8)
-				.withTooltipText("Format the author in Text Studio (colors, bold … saved as section-sign codes)"));
-			a.gap(22);
+				bookTitle, "Book title", WrittenBookContent.TITLE_MAX_LENGTH, TextCapabilities.plainString("Book title", false), t -> bookTitle = t);
+			a.formattedText("Author", "Shown as \"by <author>\" in the tooltip.", author, "Author name", 256,
+				TextCapabilities.plainString("Book author", false), t -> author = t);
 			b.dropdown("Generation", "Copy tier shown in the tooltip. Tattered and copies of copies cannot be copied further.",
 				generationEntries(), String.valueOf(generation), GENERATIONS[generation], false, e -> {
 					try {
@@ -371,6 +362,15 @@ public class BookStudioScreen extends Screen {
 			int idx = selected;
 			String text = writablePages.get(selected).raw();
 			int[] count = {text.length()};
+			// Book & quill pages are plain strings: formatting is stored as section-sign codes
+			rightAdd.accept(TextStudioLink.plainStringButton(x, form.y(), w, 20, "\u270e Format page in Text Studio\u2026",
+				() -> writablePages.get(idx).raw(), TextCapabilities.plainString("Book & quill page", true), WritableBookContent.PAGE_EDIT_LENGTH,
+				TextPreview.bookPage(), v -> {
+					if (idx >= 0 && idx < writablePages.size()) {
+						writablePages.set(idx, Filterable.passThrough(v));
+					}
+				}));
+			form.gap(24);
 			form.dynamicNote(() -> Component.literal(count[0] + " / " + WritableBookContent.PAGE_EDIT_LENGTH + " characters (hard limit of the component)"));
 			int boxY = form.y();
 			int boxH = Math.max(40, paneBottom - boxY - 8);

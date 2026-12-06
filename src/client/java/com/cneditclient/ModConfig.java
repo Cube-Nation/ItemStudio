@@ -44,6 +44,11 @@ public class ModConfig {
 		java.util.List.of("tellraw", "title", "json", "snbt", "minimessage", "ampersand"));
 	/** Small Text Studio button in the open chat. */
 	public boolean chatTextStudioButton = true;
+	/**
+	 * Chat button look: 0 = prominent "✎ Text Studio" with purple frame (default, so people notice it),
+	 * 1 = "✎ Text Studio" with grey frame, 2 = small "✎" only.
+	 */
+	public int chatTextStudioButtonStyle = 0;
 
 	public static class TextTemplate {
 		public String name;

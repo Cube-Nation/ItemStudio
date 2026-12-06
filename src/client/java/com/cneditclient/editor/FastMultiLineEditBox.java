@@ -73,7 +73,10 @@ public class FastMultiLineEditBox extends AbstractWidget {
 		this.delegate.setValueListener(listener);
 	}
 
+	private int characterLimit = -1;
+
 	public void setCharacterLimit(int limit) {
+		this.characterLimit = limit;
 		this.delegate.setCharacterLimit(limit);
 	}
 
@@ -99,6 +102,19 @@ public class FastMultiLineEditBox extends AbstractWidget {
 		this.delegate.visible = this.visible;
 		this.delegate.active = this.active;
 		this.delegate.setAlpha(this.alpha);
+		if (this.characterLimit > 0 && this.visible) {
+			// Vanilla draws the "n/limit" counter just below the box (right-aligned). Give it a small framed
+			// backdrop so it stays readable when it overlaps a panel border.
+			Font font = net.minecraft.client.Minecraft.getInstance().font;
+			Component counter = Component.translatable("gui.multiLineEditBox.character_limit", this.getValue().length(), this.characterLimit);
+			int tw = font.width(counter);
+			int right = this.getX() + this.getWidth() + 3;
+			int left = this.getX() + this.getWidth() - tw - 3;
+			int top = this.getY() + this.getHeight() + 2;
+			int bottom = top + 12;
+			graphics.fill(left, top, right, bottom, 0xFF334155);
+			graphics.fill(left + 1, top + 1, right - 1, bottom - 1, 0xFF0B1220);
+		}
 		this.delegate.extractRenderState(graphics, mouseX, mouseY, partialTick);
 	}
 

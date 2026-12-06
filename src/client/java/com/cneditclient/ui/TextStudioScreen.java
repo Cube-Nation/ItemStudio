@@ -518,12 +518,12 @@ public class TextStudioScreen extends Screen {
 
 		// Formatting group: B, I, ¬I, U, S, Obf
 		cx = addToolBtn(TextCapabilities.Feature.FORMATTING, cx, y, 17, h, Component.literal("B").withStyle(ChatFormatting.BOLD), st.bold(), 0,
-			"Bold (applies to selection or typing)", () -> {
+			"Bold (Ctrl+B)\nApplies to the selection or to what you type next.", () -> {
 				doc.applyStyle(s -> s.withBold(!st.bold()));
 				this.init();
 			});
 		cx = addToolBtn(TextCapabilities.Feature.FORMATTING, cx, y, 16, h, Component.literal("I").withStyle(ChatFormatting.ITALIC), st.italic(), 0,
-			"Italic (applies to selection or typing)", () -> {
+			"Italic (Ctrl+I)\nApplies to the selection or to what you type next.", () -> {
 				doc.applyStyle(s -> s.withItalic(!st.italic()));
 				this.init();
 			});
@@ -533,12 +533,12 @@ public class TextStudioScreen extends Screen {
 				this.init();
 			});
 		cx = addToolBtn(TextCapabilities.Feature.FORMATTING, cx, y, 17, h, Component.literal("U").withStyle(ChatFormatting.UNDERLINE), st.underlined(), 0,
-			"Underlined (applies to selection or typing)", () -> {
+			"Underlined (Ctrl+U)\nApplies to the selection or to what you type next.", () -> {
 				doc.applyStyle(s -> s.withUnderlined(!st.underlined()));
 				this.init();
 			});
 		cx = addToolBtn(TextCapabilities.Feature.FORMATTING, cx, y, 17, h, Component.literal("S").withStyle(ChatFormatting.STRIKETHROUGH), st.strikethrough(), 0,
-			"Strikethrough (applies to selection or typing)", () -> {
+			"Strikethrough\nApplies to the selection or to what you type next.", () -> {
 				doc.applyStyle(s -> s.withStrikethrough(!st.strikethrough()));
 				this.init();
 			});

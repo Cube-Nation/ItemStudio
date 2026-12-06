@@ -16,7 +16,7 @@
   "ici.settings.close_after_apply": "Close After Apply",
   "ici.settings.close_after_apply.tooltip": "Automatically closes the inspector after changes are applied.",
   "ici.settings.chat_text_studio": "Text Studio Button in Chat",
-  "ici.settings.chat_text_studio.tooltip": "Shows a small ✎ button in the open chat that opens Text Studio. Right-click the button to hide it.",
+  "ici.settings.chat_text_studio.tooltip": "Button in the open chat that opens Text Studio. Prominent: purple frame. Grey frame: same label, neutral frame. Icon only: a small ✎. Right-click the button in the chat to change its look or hide it.",
   "ici.settings.text_studio_outputs": "Text Studio Outputs…",
   "ici.settings.text_studio_outputs.tooltip": "Choose which export formats Text Studio shows (/tellraw, JSON, & codes, …).",
   "ici.settings.text_studio_outputs.title": "Text Studio Outputs",

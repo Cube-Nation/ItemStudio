@@ -268,6 +268,31 @@ public class FormBuilder {
 		return box;
 	}
 
+	/**
+	 * Text field for a plain string that may carry formatting (book title, author, …): the field plus a small
+	 * "\u270e" button that opens Text Studio and writes the result back as section-sign codes.
+	 */
+	public EditBox formattedText(String label, String tooltip, String value, String hint, int maxLen,
+								 TextCapabilities caps, Consumer<String> onChange) {
+		int cy = beginRow(label, tooltip);
+		int bw = 18;
+		EditBox box = new EditBox(font, controlX(), cy, controlW() - bw - 2, 18, Component.literal(label));
+		box.setMaxLength(maxLen);
+		box.setValue(value == null ? "" : value);
+		if (hint != null) {
+			box.setHint(Component.literal(hint).withStyle(ChatFormatting.DARK_GRAY));
+		}
+		if (tooltip != null) {
+			box.setTooltip(Tooltip.create(Component.literal(tooltip)));
+		}
+		box.setResponder(onChange);
+		adder.accept(box);
+		adder.accept(TextStudioLink.plainStringButton(controlX() + controlW() - bw, cy, bw, 18, "\u270e",
+			box::getValue, caps, maxLen, null, onChange));
+		endRow();
+		return box;
+	}
+
 	public StyledButton button(String text, String tooltip, int accent, Runnable action) {
 		StyledButton b = new StyledButton(x, y, width, 20, Component.literal(text), action, accent);
 		if (tooltip != null) {

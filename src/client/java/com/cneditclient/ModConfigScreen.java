@@ -57,10 +57,23 @@ public class ModConfigScreen extends Screen {
 			"ici.settings.close_after_apply.tooltip",
 			val -> cfg.closeAfterApply = val);
 
-		y = addToggle(x, y, buttonWidth, buttonHeight, step,
-			"ici.settings.chat_text_studio", cfg.chatTextStudioButton,
-			"ici.settings.chat_text_studio.tooltip",
-			val -> cfg.chatTextStudioButton = val);
+		// Chat button: 0 = prominent, 1 = grey frame, 2 = icon only, 3 = off
+		int chatMode = !cfg.chatTextStudioButton ? 3 : Math.max(0, Math.min(2, cfg.chatTextStudioButtonStyle));
+		this.addRenderableWidget(
+			CycleButton.<Integer>builder(v -> Component.literal(switch (v) {
+					case 0 -> "Prominent";
+					case 1 -> "Grey frame";
+					case 2 -> "Icon only";
+					default -> "Off";
+				}), chatMode)
+				.withValues(0, 1, 2, 3)
+				.withTooltip(v -> Tooltip.create(Component.translatable("ici.settings.chat_text_studio.tooltip")))
+				.create(x, y, buttonWidth, buttonHeight, Component.translatable("ici.settings.chat_text_studio"), (button, v) -> {
+					cfg.chatTextStudioButton = v != 3;
+					if (v != 3) cfg.chatTextStudioButtonStyle = v;
+				})
+		);
+		y += step;
 
 		this.addRenderableWidget(
 			Button.builder(Component.translatable("ici.settings.text_studio_outputs"),
