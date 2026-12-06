@@ -2,6 +2,7 @@ package com.cneditclient.ui;
 
 import com.cneditclient.editor.RegistrySearchList;
 import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
@@ -15,446 +16,553 @@ import net.minecraft.world.entity.EquipmentSlotGroup;
 import net.minecraft.world.entity.ai.attributes.Attribute;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.ai.attributes.RangedAttribute;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 /**
- * Full-screen Attribute Modifiers Studio:
- * - Left pane: Active modifiers list (click any modifier to edit or delete it)
- * - Right pane: Fuzzy-searchable Attribute picker, Amount + 3 Operation toggles,
- *   and a modular clickable EquipmentSlotGroup grid.
+ * Full-screen studio for the {@code attribute_modifiers} component.
+ * <p>
+ * Left: list of modifiers (click a row to select it, × to remove it) with add / move / duplicate controls.
+ * Right: labelled editor for every field of the selected entry: attribute, modifier id, amount, operation,
+ * slot group and tooltip display (default / hidden / custom text).
  */
 public class AttributeStudioScreen extends Screen {
 	private static final int COL_BG_OUTER = 0xEE0F172A;
 	private static final int COL_BG_PANE = 0xDD111827;
 	private static final int COL_BORDER = 0xFF334155;
-	private static final int COL_TEXT_PRIMARY = 0xFFF1F5F9;
-	private static final int COL_TEXT_MUTED = 0xFF94A3B8;
-	private static final int COL_ACCENT_BLUE = 0xFF3B82F6;
-	private static final int COL_ACCENT_GREEN = 0xFF22C55E;
-	private static final int COL_ACCENT_RED = 0xFFEF4444;
-	private static final int COL_ACCENT_PURPLE = 0xFFA855F7;
-
-	private static final int LIST_ROW_H = 26;
+	private static final int COL_TEXT = 0xFFF1F5F9;
+	private static final int COL_MUTED = 0xFF94A3B8;
+	private static final int COL_GREEN = 0xFF22C55E;
+	private static final int COL_RED = 0xFFEF4444;
+	private static final int ROW_H = 24;
+	private static final int X_W = 14;
 
 	private final Screen parent;
 	private final Consumer<ItemAttributeModifiers> onSave;
 	private final List<ItemAttributeModifiers.Entry> entries;
 
-	// Selection & draft state
-	private int editingIdx = -1; // -1 = creating new modifier
-	private String draftAttrId = "minecraft:attack_damage";
-	private String draftAmount = "2.0";
-	private AttributeModifier.Operation draftOp = AttributeModifier.Operation.ADD_VALUE;
-	private EquipmentSlotGroup draftSlot = EquipmentSlotGroup.MAINHAND;
-	private java.util.Set<EquipmentSlotGroup> draftSlots = new java.util.LinkedHashSet<>(List.of(EquipmentSlotGroup.MAINHAND));
-	private String draftSearch = "";
+	private int selected;
 	private double listScroll = 0;
-	private double attrListScroll = 0;
-	private RegistrySearchList attrListWidget = null;
+	/** Text currently typed in the modifier-id box; may be invalid (then the entry keeps its last valid id). */
+	private String idDraft = null;
+	private int idDraftFor = -1;
 
-	// Layout
 	private int panelX, panelY, panelW, panelH;
 	private int leftX, leftY, leftW, leftH;
 	private int rightX, rightY, rightW, rightH;
-	private int listY, listH;
-	private String statusMsg = null;
-	private long statusUntilMs = 0;
+	private int listX, listY, listW, listH;
+
+	/** Item used for the tooltip preview in Text Studio (null = no item preview). */
+	private net.minecraft.world.item.ItemStack previewBase;
+
+	public AttributeStudioScreen withPreviewBase(net.minecraft.world.item.ItemStack stack) {
+		this.previewBase = stack == null ? null : stack.copy();
+		return this;
+	}
 
 	public AttributeStudioScreen(Screen parent, ItemAttributeModifiers initial, Consumer<ItemAttributeModifiers> onSave) {
 		super(Component.literal("Attribute Modifiers Studio"));
 		this.parent = parent;
 		this.onSave = onSave;
 		this.entries = new ArrayList<>(initial != null ? initial.modifiers() : List.of());
-		// Start in New Modifier mode (multi-slot ready); click any left entry to edit it.
-		this.editingIdx = -1;
+		this.selected = entries.isEmpty() ? -1 : 0;
 	}
 
+	// ---------------------------------------------------------------- option lists
+
 	private static List<Holder<Attribute>> allAttributes() {
-		List<Holder<Attribute>> popular = List.of(
+		List<Holder<Attribute>> list = new ArrayList<>(List.of(
 			Attributes.ATTACK_DAMAGE, Attributes.ATTACK_SPEED, Attributes.MAX_HEALTH,
 			Attributes.MOVEMENT_SPEED, Attributes.ARMOR, Attributes.ARMOR_TOUGHNESS,
 			Attributes.KNOCKBACK_RESISTANCE, Attributes.SCALE,
 			Attributes.BLOCK_INTERACTION_RANGE, Attributes.ENTITY_INTERACTION_RANGE,
 			Attributes.GRAVITY, Attributes.JUMP_STRENGTH
-		);
-		List<Holder<Attribute>> list = new ArrayList<>(popular);
+		));
+		List<Holder<Attribute>> rest = new ArrayList<>();
 		for (Identifier id : BuiltInRegistries.ATTRIBUTE.keySet()) {
 			BuiltInRegistries.ATTRIBUTE.get(id).ifPresent(h -> {
-				if (!list.contains(h)) list.add(h);
+				if (!list.contains(h)) rest.add(h);
 			});
 		}
+		rest.sort((a, b) -> attrName(a).compareToIgnoreCase(attrName(b)));
+		list.addAll(rest);
 		return list;
 	}
 
-	private void loadEntryIntoDraft(int idx) {
-		if (idx < 0 || idx >= entries.size()) {
-			editingIdx = -1;
-			return;
-		}
-		editingIdx = idx;
-		ItemAttributeModifiers.Entry e = entries.get(idx);
-		draftAttrId = e.attribute().unwrapKey().map(k -> k.identifier().toString()).orElse("minecraft:attack_damage");
-		draftAmount = formatNum(e.modifier().amount());
-		draftOp = e.modifier().operation();
-		draftSlot = e.slot();
-	}
-
-	private static String formatNum(double v) {
-		if (v == (long) v) return String.valueOf((long) v);
-		return String.format(Locale.ROOT, "%.4f", v).replaceAll("0+$", "").replaceAll("\\.$", "");
-	}
-
-	private void showStatus(String msg) {
-		this.statusMsg = msg;
-		this.statusUntilMs = System.currentTimeMillis() + 3000L;
-	}
-
-	@Override
-	protected void init() {
-		if (attrListWidget != null) {
-			attrListScroll = attrListWidget.getScrollY();
-		}
-		this.clearWidgets();
-
-		int marginX = Math.max(12, Math.min(36, this.width / 14));
-		int marginY = Math.max(10, Math.min(24, this.height / 16));
-		panelX = marginX;
-		panelY = marginY;
-		panelW = this.width - marginX * 2;
-		panelH = this.height - marginY * 2;
-
-		int headerH = 30;
-		int contentY = panelY + headerH + 4;
-		int contentH = panelH - headerH - 12;
-
-		leftW = Math.max(165, Math.min(240, (int) (panelW * 0.35)));
-		leftX = panelX + 8;
-		leftY = contentY;
-		leftH = contentH;
-
-		rightX = leftX + leftW + 8;
-		rightY = contentY;
-		rightW = panelX + panelW - rightX - 8;
-		rightH = contentH;
-
-		// Header buttons (Save & Close, Cancel)
-		int cancelW = 62;
-		int saveW = 92;
-		this.addRenderableWidget(
-			new StyledButton(panelX + panelW - cancelW - 8, panelY + 6, cancelW, 18, Component.literal("Cancel"), this::onClose)
-				.withTooltipText("Discard changes and return")
-		);
-		this.addRenderableWidget(
-			new StyledButton(panelX + panelW - cancelW - saveW - 14, panelY + 6, saveW, 18, Component.literal("Save & Close"), () -> {
-				if (onSave != null) {
-					onSave.accept(new ItemAttributeModifiers(List.copyOf(entries)));
-				}
-				this.onClose();
-			}, COL_ACCENT_GREEN).withTooltipText("Apply all attribute modifiers back to the item")
-		);
-
-		// Left Pane: + New Modifier button + list area
-		this.addRenderableWidget(
-			new StyledButton(leftX + 6, leftY + 6, leftW - 12, 18, Component.literal("+ New Modifier"), () -> {
-				editingIdx = -1;
-				draftSearch = "";
-				this.init();
-			}, COL_ACCENT_GREEN).setHighlighted(editingIdx == -1)
-				.withTooltipText("Create a new attribute modifier")
-		);
-		listY = leftY + 28;
-		listH = Math.max(40, leftH - 34);
-
-		// Right Pane: Editor
-		buildRightEditor();
-	}
-
-	private void buildRightEditor() {
-		int rx = rightX + 8;
-		int rw = rightW - 16;
-		int cy = rightY + 20;
-
-		// 1. Attribute Fuzzy Search Box + List
-		RegistrySearchList.SearchEditBox attrSearch = new RegistrySearchList.SearchEditBox(this.font, rx, cy, rw, 18, Component.literal("Attribute"));
-		attrSearch.setHint(Component.literal("Search attribute (e.g. damage, speed, scale)…"));
-		attrSearch.setValue(draftSearch);
-
-		List<RegistrySearchList.Entry> attrEntries = new ArrayList<>();
+	private static List<RegistrySearchList.Entry> attributeEntries() {
+		List<RegistrySearchList.Entry> out = new ArrayList<>();
 		for (Holder<Attribute> h : allAttributes()) {
-			String id = h.unwrapKey().map(k -> k.identifier().toString()).orElse("minecraft:attack_damage");
-			String shortName = id.startsWith("minecraft:") ? id.substring("minecraft:".length()) : id;
-			attrEntries.add(RegistrySearchList.Entry.of(id, shortName));
+			out.add(RegistrySearchList.Entry.of(Choices.id(h), attrName(h) + "  (" + Choices.shortId(h) + ")"));
 		}
+		return out;
+	}
 
-		// Reserve space below for Amount + Ops + Slot Grid + Action buttons
-		int bottomControlsH = 114;
-		int searchListH = Math.max(46, Math.min(130, rightH - 44 - bottomControlsH));
-		RegistrySearchList attrList = new RegistrySearchList(this.font, rx, cy + 21, rw, searchListH, attrEntries, entry -> {
-			draftAttrId = entry.id();
-		}).withSelectedId(draftAttrId);
-		attrList.setFilter(draftSearch);
-		attrList.withScrollY(attrListScroll);
-		attrListWidget = attrList;
-		attrSearch.linkList(attrList);
-		attrSearch.setResponder(q -> {
-			draftSearch = q;
-			attrList.setFilter(q);
-		});
-		this.addRenderableWidget(attrSearch);
-		this.addRenderableWidget(attrList);
+	public static String attrName(Holder<Attribute> h) {
+		return Component.translatable(h.value().getDescriptionId()).getString();
+	}
 
-		cy += 21 + searchListH + 8;
+	private static Holder<Attribute> attributeHolder(String id) {
+		Identifier rl = Identifier.tryParse(id);
+		return rl == null ? null : BuiltInRegistries.ATTRIBUTE.get(rl).map(r -> (Holder<Attribute>) r).orElse(null);
+	}
 
-		// 2. Amount + 3 Operation Toggle Buttons
-		int amtW = 64;
-		EditBox amtBox = new EditBox(this.font, rx, cy, amtW, 18, Component.literal("Amount"));
-		amtBox.setValue(draftAmount);
-		amtBox.setResponder(v -> draftAmount = v.trim());
-		this.addRenderableWidget(amtBox);
-
-		int opStartX = rx + amtW + 6;
-		int opAvailW = rw - amtW - 6;
-		int opBtnW = Math.max(44, (opAvailW - 6) / 3);
-		AttributeModifier.Operation[] ops = AttributeModifier.Operation.values();
-		String[] opLabels = {"+ Wert", "+ % Basis", "× % Ges."};
-		String[] opTips = {
-			"add_value: Addiert den Wert direkt (+2.0 = +2)",
-			"add_multiplied_base: Addiert Wert × Basis (0.5 = +50% Basis)",
-			"add_multiplied_total: Multipliziert Gesamtwert mit (1 + Wert)"
+	private static String opLabel(AttributeModifier.Operation op) {
+		return switch (op) {
+			case ADD_VALUE -> "Add (+ amount)";
+			case ADD_MULTIPLIED_BASE -> "+% of base value";
+			case ADD_MULTIPLIED_TOTAL -> "×% of total value";
 		};
-		for (int i = 0; i < ops.length; i++) {
-			final AttributeModifier.Operation op = ops[i];
-			int ox = opStartX + i * (opBtnW + 3);
-			this.addRenderableWidget(
-				new StyledButton(ox, cy, opBtnW, 18, Component.literal(opLabels[i]), () -> {
-					draftOp = op;
-					this.init();
-				}, draftOp == op ? COL_ACCENT_PURPLE : 0)
-					.setHighlighted(draftOp == op)
-					.withTooltipText(opTips[i])
-			);
+	}
+
+	private static List<RegistrySearchList.Entry> operationEntries() {
+		List<RegistrySearchList.Entry> out = new ArrayList<>();
+		out.add(RegistrySearchList.Entry.of("add_value", "Add (+ amount) — amount is added directly: 2 → +2"));
+		out.add(RegistrySearchList.Entry.of("add_multiplied_base", "+% of base value — base × amount is added: 0.5 → +50% of base"));
+		out.add(RegistrySearchList.Entry.of("add_multiplied_total", "×% of total value — final value × (1 + amount): 0.5 → ×1.5"));
+		return out;
+	}
+
+	private static String slotDescription(EquipmentSlotGroup g) {
+		return switch (g) {
+			case ANY -> "Any slot (hands, armor, body, saddle)";
+			case MAINHAND -> "Main hand";
+			case OFFHAND -> "Off hand";
+			case HAND -> "Either hand";
+			case FEET -> "Feet (boots)";
+			case LEGS -> "Legs (leggings)";
+			case CHEST -> "Chest (chestplate)";
+			case HEAD -> "Head (helmet)";
+			case ARMOR -> "Any armor slot";
+			case BODY -> "Body (horse / wolf / llama armor)";
+			case SADDLE -> "Saddle slot";
+		};
+	}
+
+	private static List<RegistrySearchList.Entry> slotEntries() {
+		List<RegistrySearchList.Entry> out = new ArrayList<>();
+		for (EquipmentSlotGroup g : EquipmentSlotGroup.values()) {
+			out.add(RegistrySearchList.Entry.of(g.getSerializedName(), slotDescription(g) + "  (" + g.getSerializedName() + ")"));
 		}
+		return out;
+	}
 
-		cy += 24;
+	private static String displayLabel(ItemAttributeModifiers.Display.Type t) {
+		return switch (t) {
+			case DEFAULT -> "Default tooltip line";
+			case HIDDEN -> "Hidden (no tooltip line)";
+			case OVERRIDE -> "Custom text";
+		};
+	}
 
-		// 3. Modular Slot Toggle Grid (single-select when editing, multi-select when creating new!)
-		if (draftSlots == null || draftSlots.isEmpty()) {
-			draftSlots = new java.util.LinkedHashSet<>(List.of(draftSlot != null ? draftSlot : EquipmentSlotGroup.MAINHAND));
-		}
-		boolean multiSlotMode = editingIdx < 0;
-		EquipmentSlotGroup[] slots = EquipmentSlotGroup.values();
-		int cols = Math.max(4, Math.min(6, rw / 52));
-		int slotBtnW = Math.max(38, (rw - (cols - 1) * 3) / cols);
-		for (int i = 0; i < slots.length; i++) {
-			final EquipmentSlotGroup sg = slots[i];
-			int col = i % cols;
-			int row = i / cols;
-			int sx = rx + col * (slotBtnW + 3);
-			int sy = cy + row * 19;
-			boolean isSel = multiSlotMode ? draftSlots.contains(sg) : (draftSlot == sg);
-			this.addRenderableWidget(
-				new StyledButton(sx, sy, slotBtnW, 17, Component.literal(sg.getSerializedName()), () -> {
-					if (multiSlotMode) {
-						if (draftSlots.contains(sg)) {
-							if (draftSlots.size() > 1) draftSlots.remove(sg);
-						} else {
-							draftSlots.add(sg);
-						}
-						draftSlot = draftSlots.iterator().next();
-					} else {
-						draftSlot = sg;
-						draftSlots.clear();
-						draftSlots.add(sg);
-					}
-					this.init();
-				}, isSel ? COL_ACCENT_BLUE : 0)
-					.setHighlighted(isSel)
-					.withTooltipText(multiSlotMode
-						? "Toggle slot '" + sg.getSerializedName() + "' (multi-select creates 1 entry per slot)"
-						: "Slot: " + sg.getSerializedName())
-			);
-		}
+	private static List<RegistrySearchList.Entry> displayEntries() {
+		List<RegistrySearchList.Entry> out = new ArrayList<>();
+		out.add(RegistrySearchList.Entry.of("default", "Default tooltip line — vanilla text like \"+2 Attack Damage\""));
+		out.add(RegistrySearchList.Entry.of("hidden", "Hidden — the modifier still works but shows no tooltip line"));
+		out.add(RegistrySearchList.Entry.of("override", "Custom text — replace the tooltip line with your own text"));
+		return out;
+	}
 
-		int slotRows = (slots.length + cols - 1) / cols;
-		cy += slotRows * 19 + 8;
+	// ---------------------------------------------------------------- model helpers
 
-		// 4. Action Row: Add / Update + Delete
-		if (editingIdx >= 0 && editingIdx < entries.size()) {
-			int updW = Math.min(120, rw - 72);
-			this.addRenderableWidget(
-				new StyledButton(rx, cy, updW, 20, Component.literal("Update Modifier"), () -> commitDraft(true), COL_ACCENT_BLUE)
-					.withTooltipText("Save changes to the selected modifier")
-			);
-			this.addRenderableWidget(
-				new StyledButton(rx + updW + 6, cy, 64, 20, Component.literal("Delete"), () -> {
-					entries.remove(editingIdx);
-					editingIdx = entries.isEmpty() ? -1 : Math.min(editingIdx, entries.size() - 1);
-					if (editingIdx >= 0) loadEntryIntoDraft(editingIdx);
-					showStatus("Modifier deleted.");
-					this.init();
-				}, COL_ACCENT_RED).withTooltipText("Remove this modifier")
-			);
-		} else {
-			String addLbl = draftSlots.size() > 1 ? "+ Add (" + draftSlots.size() + " slots)" : "+ Add Modifier";
-			this.addRenderableWidget(
-				new StyledButton(rx, cy, Math.min(150, rw), 20, Component.literal(addLbl), () -> commitDraft(false), COL_ACCENT_GREEN)
-					.withTooltipText("Add attribute modifier for all selected slots")
-			);
+	private boolean hasSelection() {
+		return selected >= 0 && selected < entries.size();
+	}
+
+	private ItemAttributeModifiers.Entry cur() {
+		return entries.get(selected);
+	}
+
+	private static ItemAttributeModifiers.Entry entry(Holder<Attribute> attr, AttributeModifier mod, EquipmentSlotGroup slot, ItemAttributeModifiers.Display display) {
+		return new ItemAttributeModifiers.Entry(attr, mod, slot, display);
+	}
+
+	private void update(UnaryOperator<ItemAttributeModifiers.Entry> op) {
+		if (hasSelection()) {
+			entries.set(selected, op.apply(cur()));
 		}
 	}
 
-	private void commitDraft(boolean updateExisting) {
-		double amount;
-		try {
-			amount = Double.parseDouble(draftAmount);
-		} catch (NumberFormatException e) {
-			showStatus("Invalid number: " + draftAmount);
-			return;
-		}
-		Identifier attrId = Identifier.tryParse(draftAttrId);
-		if (attrId == null) {
-			showStatus("Invalid attribute ID.");
-			return;
-		}
-		var opt = BuiltInRegistries.ATTRIBUTE.get(attrId);
-		if (opt.isEmpty()) {
-			showStatus("Unknown attribute: " + draftAttrId);
-			return;
-		}
-		Holder<Attribute> holder = opt.get();
-		if (updateExisting && editingIdx >= 0 && editingIdx < entries.size()) {
-			Identifier existingId = entries.get(editingIdx).modifier().id();
-			AttributeModifier mod = new AttributeModifier(existingId, amount, draftOp);
-			entries.set(editingIdx, new ItemAttributeModifiers.Entry(holder, mod, draftSlot));
-			showStatus("Updated modifier!");
-		} else {
-			int added = 0;
-			for (EquipmentSlotGroup sg : draftSlots) {
-				String base = attrId.getPath() + "_" + sg.getSerializedName();
-				Identifier modId = uniqueId(base);
-				AttributeModifier mod = new AttributeModifier(modId, amount, draftOp);
-				entries.add(new ItemAttributeModifiers.Entry(holder, mod, sg));
-				added++;
-			}
-			editingIdx = entries.size() - 1;
-			showStatus(added > 1 ? "Added " + added + " modifiers!" : "Added modifier!");
-		}
-		this.init();
+	private static String autoBase(Holder<Attribute> attr, EquipmentSlotGroup slot) {
+		String path = attr.unwrapKey().map(k -> k.identifier().getPath()).orElse("attribute");
+		return (path + "_" + slot.getSerializedName()).toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_./-]", "_");
 	}
 
-	private Identifier uniqueId(String base) {
-		String clean = base.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_.-]", "_");
-		int suffix = 0;
-		while (true) {
-			Identifier cand = Identifier.fromNamespaceAndPath("cnedit", suffix == 0 ? clean : clean + "_" + suffix);
+	/** True if the id looks like one this studio generated for the given attribute + slot. */
+	private static boolean isAutoId(Identifier id, Holder<Attribute> attr, EquipmentSlotGroup slot) {
+		if (!id.getNamespace().equals("cnedit")) return false;
+		String base = autoBase(attr, slot);
+		return id.getPath().equals(base) || id.getPath().matches(java.util.regex.Pattern.quote(base) + "_\\d+");
+	}
+
+	private Identifier uniqueId(Holder<Attribute> attr, EquipmentSlotGroup slot, int ignoreIdx) {
+		String base = autoBase(attr, slot);
+		for (int suffix = 0; ; suffix++) {
+			Identifier cand = Identifier.fromNamespaceAndPath("cnedit", suffix == 0 ? base : base + "_" + suffix);
 			boolean taken = false;
-			for (ItemAttributeModifiers.Entry e : entries) {
-				if (e.modifier().id().equals(cand)) {
+			for (int i = 0; i < entries.size(); i++) {
+				if (i != ignoreIdx && entries.get(i).modifier().id().equals(cand)) {
 					taken = true;
 					break;
 				}
 			}
 			if (!taken) return cand;
-			suffix++;
 		}
 	}
+
+	/** Changes attribute and/or slot; regenerates the id if it was auto-generated for the old combination. */
+	private void changeAttrOrSlot(Holder<Attribute> attr, EquipmentSlotGroup slot) {
+		if (!hasSelection()) return;
+		ItemAttributeModifiers.Entry e = cur();
+		AttributeModifier m = e.modifier();
+		Identifier id = m.id();
+		if (isAutoId(id, e.attribute(), e.slot())) {
+			id = uniqueId(attr, slot, selected);
+			idDraft = null;
+		}
+		entries.set(selected, entry(attr, new AttributeModifier(id, m.amount(), m.operation()), slot, e.display()));
+	}
+
+	private int duplicateIdIndex() {
+		if (!hasSelection()) return -1;
+		ItemAttributeModifiers.Entry e = cur();
+		for (int i = 0; i < entries.size(); i++) {
+			if (i == selected) continue;
+			ItemAttributeModifiers.Entry o = entries.get(i);
+			if (o.modifier().id().equals(e.modifier().id()) && Choices.id(o.attribute()).equals(Choices.id(e.attribute()))) {
+				return i;
+			}
+		}
+		return -1;
+	}
+
+	// ---------------------------------------------------------------- layout
+
+	@Override
+	protected void init() {
+		this.clearWidgets();
+		if (idDraftFor != selected) {
+			idDraft = null;
+			idDraftFor = selected;
+		}
+		int marginX = Math.max(8, Math.min(30, this.width / 16));
+		int marginY = Math.max(8, Math.min(20, this.height / 18));
+		panelX = marginX;
+		panelY = marginY;
+		panelW = this.width - marginX * 2;
+		panelH = this.height - marginY * 2;
+
+		int contentY = panelY + 34;
+		int contentH = panelH - 42;
+		leftW = Math.max(170, Math.min(270, (int) (panelW * 0.38)));
+		leftX = panelX + 8;
+		leftY = contentY;
+		leftH = contentH;
+		rightX = leftX + leftW + 8;
+		rightY = contentY;
+		rightW = panelX + panelW - rightX - 8;
+		rightH = contentH;
+
+		this.addRenderableWidget(new StyledButton(panelX + panelW - 70, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose)
+			.withTooltipText("Discard all changes made in this studio"));
+		this.addRenderableWidget(new StyledButton(panelX + panelW - 70 - 98, panelY + 8, 92, 18, Component.literal("Save & Close"), () -> {
+			if (onSave != null) {
+				onSave.accept(new ItemAttributeModifiers(List.copyOf(entries)));
+			}
+			onClose();
+		}, COL_GREEN).withTooltipText("Write all modifiers back to the item"));
+
+		buildLeftPane();
+		buildRightPane();
+	}
+
+	private void buildLeftPane() {
+		int x = leftX + 8;
+		int w = leftW - 16;
+		this.addRenderableWidget(new TextLabel(x, leftY + 6, w, 12, Component.literal("Modifiers (" + entries.size() + ")"), FormBuilder.COL_HEADING));
+		listX = x;
+		listY = leftY + 22;
+		listW = w;
+		listH = Math.max(ROW_H * 2, leftY + leftH - listY - 52);
+
+		int by = listY + listH + 6;
+		this.addRenderableWidget(new StyledButton(x, by, w, 18, Component.literal("+ Add modifier"), () -> {
+			Holder<Attribute> attr = Attributes.ATTACK_DAMAGE;
+			EquipmentSlotGroup slot = EquipmentSlotGroup.MAINHAND;
+			entries.add(entry(attr, new AttributeModifier(uniqueId(attr, slot, -1), 1.0, AttributeModifier.Operation.ADD_VALUE),
+				slot, ItemAttributeModifiers.Display.attributeModifiers()));
+			selected = entries.size() - 1;
+			listScroll = Double.MAX_VALUE;
+			this.init();
+		}, COL_GREEN).withTooltipText("Add a new modifier (+1 Attack Damage in the main hand) and select it for editing"));
+
+		boolean has = hasSelection();
+		int by2 = by + 22;
+		int third = (w - 8) / 3;
+		StyledButton up = new StyledButton(x, by2, third, 18, Component.literal("▲ Up"), () -> move(-1))
+			.withTooltipText("Move the selected modifier up (only affects tooltip order)");
+		StyledButton down = new StyledButton(x + third + 4, by2, third, 18, Component.literal("▼ Down"), () -> move(1))
+			.withTooltipText("Move the selected modifier down");
+		StyledButton dup = new StyledButton(x + (third + 4) * 2, by2, w - (third + 4) * 2, 18, Component.literal("Duplicate"), () -> {
+			if (!hasSelection()) return;
+			ItemAttributeModifiers.Entry e = cur();
+			AttributeModifier m = e.modifier();
+			Identifier id = uniqueId(e.attribute(), e.slot(), -1);
+			entries.add(selected + 1, entry(e.attribute(), new AttributeModifier(id, m.amount(), m.operation()), e.slot(), e.display()));
+			selected++;
+			this.init();
+		}).withTooltipText("Copy the selected modifier (gets a new unique id) — e.g. to add the same bonus for another slot");
+		up.active = has && selected > 0;
+		down.active = has && selected < entries.size() - 1;
+		dup.active = has;
+		this.addRenderableWidget(up);
+		this.addRenderableWidget(down);
+		this.addRenderableWidget(dup);
+	}
+
+	private void move(int delta) {
+		int target = selected + delta;
+		if (!hasSelection() || target < 0 || target >= entries.size()) return;
+		ItemAttributeModifiers.Entry e = entries.remove(selected);
+		entries.add(target, e);
+		selected = target;
+		idDraftFor = selected;
+		this.init();
+	}
+
+	private int rightScroll = 0;
+	private int rightScrollFor = -1;
+	private ScrollPane rightPane;
+	private java.util.function.Consumer<net.minecraft.client.gui.components.AbstractWidget> rightAdd = this::addRenderableWidget;
+
+	private void buildRightPane() {
+		if (rightScrollFor != selected) {
+			rightScroll = 0;
+			rightScrollFor = selected;
+		}
+		rightPane = new ScrollPane(rightX, rightY, rightW, rightH);
+		rightAdd = rightPane.adder(this::addRenderableWidget);
+		int bottom = buildRightPaneContent();
+		int clamped = rightPane.finish(bottom, rightScroll, v -> { rightScroll = v; this.init(); });
+		if (clamped != rightScroll) {
+			rightScroll = clamped;
+			this.init();
+		}
+	}
+
+	/** @return the y where the content ended */
+	private int buildRightPaneContent() {
+		if (!hasSelection()) return rightY;
+		int x = rightX + 8;
+		int w = rightW - 16;
+		ItemAttributeModifiers.Entry e = cur();
+		FormBuilder form = new FormBuilder(this.font, rightAdd, x, rightY + 8 - rightScroll, w, Math.min(110, w * 2 / 5));
+		form.heading("Modifier #" + (selected + 1));
+
+		// Attribute
+		form.dropdown("Attribute", "Which attribute this modifier changes.", attributeEntries(), Choices.id(e.attribute()),
+			attrName(e.attribute()), false, pick -> {
+				Holder<Attribute> h = attributeHolder(pick.id());
+				if (h != null && hasSelection()) changeAttrOrSlot(h, cur().slot());
+			});
+		form.dynamicNote(() -> hasSelection() ? Component.literal(attributeInfo(cur().attribute())) : null);
+
+		// Modifier id (text + inline validation + auto button)
+		int autoW = 46;
+		EditBox idBox = form.text("Modifier ID", "Unique id (namespace:path) of this modifier. Two modifiers with the same id on the same "
+				+ "attribute replace each other. Changing attribute/slot regenerates an auto-generated id.",
+			idDraft != null ? idDraft : e.modifier().id().toString(), "namespace:path", 256, t -> {
+				idDraft = t;
+				idDraftFor = selected;
+				Identifier id = Identifier.tryParse(t.trim());
+				if (id != null && !t.isBlank()) {
+					update(en -> entry(en.attribute(), new AttributeModifier(id, en.modifier().amount(), en.modifier().operation()), en.slot(), en.display()));
+				}
+			});
+		idBox.setWidth(Math.max(40, idBox.getWidth() - autoW - 4));
+		rightAdd.accept(new StyledButton(idBox.getX() + idBox.getWidth() + 4, idBox.getY(), autoW, 18, Component.literal("↻ Auto"), () -> {
+			if (!hasSelection()) return;
+			Identifier id = uniqueId(cur().attribute(), cur().slot(), selected);
+			update(en -> entry(en.attribute(), new AttributeModifier(id, en.modifier().amount(), en.modifier().operation()), en.slot(), en.display()));
+			idDraft = null;
+			this.init();
+		}).withTooltipText("Generate a unique id from attribute + slot (cnedit:<attribute>_<slot>)"));
+		form.dynamicNote(this::idStatus);
+
+		// Amount
+		form.number("Amount", "Modifier value. For the two % operations the value is a fraction: 0.5 = 50%, -0.25 = -25%.",
+			e.modifier().amount(), -1_000_000, 1_000_000, 0.5, false,
+			v -> update(en -> entry(en.attribute(), new AttributeModifier(en.modifier().id(), v, en.modifier().operation()), en.slot(), en.display())));
+
+		// Operation
+		form.dropdown("Operation", "How the amount is combined with the attribute value.\n"
+				+ "Add: +amount\n+% of base: + base × amount\n×% of total: total × (1 + amount)\n"
+				+ "Order in-game: all Add, then all +% of base, then all ×% of total.",
+			operationEntries(), e.modifier().operation().getSerializedName(), opLabel(e.modifier().operation()), false, pick -> {
+				AttributeModifier.Operation op = Choices.findEnum(AttributeModifier.Operation.values(), pick.id(), null);
+				if (op != null) update(en -> entry(en.attribute(), new AttributeModifier(en.modifier().id(), en.modifier().amount(), op), en.slot(), en.display()));
+			});
+		form.dynamicNote(() -> hasSelection() ? Component.literal("→ " + effectText(cur())) : null);
+
+		// Slot
+		form.dropdown("Slot", "Equipment slot(s) the item must be in for the modifier to apply.", slotEntries(),
+			e.slot().getSerializedName(), slotDescription(e.slot()), false, pick -> {
+				EquipmentSlotGroup g = Choices.findEnum(EquipmentSlotGroup.values(), pick.id(), null);
+				if (g != null && hasSelection()) changeAttrOrSlot(cur().attribute(), g);
+			});
+
+		// Display
+		ItemAttributeModifiers.Display.Type dtype = e.display().type();
+		form.dropdown("Tooltip display", "How this modifier appears in the item tooltip.", displayEntries(),
+			dtype.getSerializedName(), displayLabel(dtype), false, pick -> {
+				ItemAttributeModifiers.Display d = switch (pick.id()) {
+					case "hidden" -> ItemAttributeModifiers.Display.hidden();
+					case "override" -> ItemAttributeModifiers.Display.override(
+						cur().display() instanceof ItemAttributeModifiers.Display.OverrideText o ? o.component() : Component.literal(effectText(cur())));
+					default -> ItemAttributeModifiers.Display.attributeModifiers();
+				};
+				update(en -> entry(en.attribute(), en.modifier(), en.slot(), d));
+			});
+		if (e.display() instanceof ItemAttributeModifiers.Display.OverrideText o) {
+			Component text = o.component();
+			form.button("✎ Edit custom text in Text Studio…", "Open the rich text editor (colours, formatting) for the tooltip line", 0xFF38BDF8, () -> {
+				int idx = selected;
+				String mm = RichTextDocument.itemComponentToMiniMessage(text);
+				TextStudioScreen studio = new TextStudioScreen(this, mm, TextCapabilities.TOOLTIP_LINE, c -> {
+					if (idx >= 0 && idx < entries.size()) {
+						ItemAttributeModifiers.Entry en = entries.get(idx);
+						entries.set(idx, entry(en.attribute(), en.modifier(), en.slot(), ItemAttributeModifiers.Display.override(c)));
+					}
+				});
+				if (previewBase != null) {
+					studio.withPreview(TextPreview.tooltipLine(previewBase));
+				}
+				Minecraft.getInstance().gui.setScreen(studio);
+			});
+			rightAdd.accept(new TextLabel(form.x(), form.y(), form.width(), 10,
+				Component.literal("Preview: ").withStyle(ChatFormatting.GRAY).append(text.copy()), COL_TEXT));
+			return form.y() + 12;
+		}
+		return form.y();
+	}
+
+	private Component idStatus() {
+		if (!hasSelection()) return null;
+		if (idDraft != null && (idDraft.isBlank() || Identifier.tryParse(idDraft.trim()) == null)) {
+			return Component.literal("✗ Invalid id: use lowercase a-z 0-9 _ - . / (namespace:path). Keeping " + cur().modifier().id())
+				.withStyle(ChatFormatting.RED);
+		}
+		int dup = duplicateIdIndex();
+		if (dup >= 0) {
+			return Component.literal("⚠ Same id + attribute as #" + (dup + 1) + " — one will override the other")
+				.withStyle(ChatFormatting.GOLD);
+		}
+		return Component.literal("✓ " + cur().modifier().id()).withStyle(ChatFormatting.DARK_GREEN);
+	}
+
+	private static String attributeInfo(Holder<Attribute> h) {
+		Attribute a = h.value();
+		String s = Choices.id(h) + " · default " + FormBuilder.fmt(a.getDefaultValue(), false);
+		if (a instanceof RangedAttribute r) {
+			s += " · range " + FormBuilder.fmt(r.getMinValue(), false) + " – " + FormBuilder.fmt(r.getMaxValue(), false);
+		}
+		return s;
+	}
+
+	/** Plain-language result, e.g. "+2 Attack Damage", "+50% of base Movement Speed", "Max Health × 1.5". */
+	public static String effectText(ItemAttributeModifiers.Entry e) {
+		double amt = e.modifier().amount();
+		String name = attrName(e.attribute());
+		String sign = amt >= 0 ? "+" : "";
+		return switch (e.modifier().operation()) {
+			case ADD_VALUE -> sign + FormBuilder.fmt(amt, false) + " " + name;
+			case ADD_MULTIPLIED_BASE -> sign + FormBuilder.fmt(amt * 100.0, false) + "% of base " + name;
+			case ADD_MULTIPLIED_TOTAL -> name + " × " + FormBuilder.fmt(1.0 + amt, false) + " (" + sign + FormBuilder.fmt(amt * 100.0, false) + "% total)";
+		};
+	}
+
+	// ---------------------------------------------------------------- rendering & input
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		graphics.fill(0, 0, this.width, this.height, 0x88000000);
-		drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER, COL_BORDER);
-
-		// Header
-		graphics.text(this.font, "Attribute Modifiers Studio  (" + entries.size() + ")", panelX + 10, panelY + 11, COL_TEXT_PRIMARY);
+		drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER);
+		graphics.text(this.font, "Attribute Modifiers Studio", panelX + 10, panelY + 13, COL_TEXT);
 		graphics.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
+		drawPanel(graphics, leftX, leftY, leftW, leftH, COL_BG_PANE);
+		drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANE);
 
-		// Panes (with top accent bar + clear [ + NEW ] vs [ ✎ EDIT #N ] mode badge)
-		drawPanel(graphics, leftX, leftY, leftW, leftH, COL_BG_PANE, COL_BORDER);
-		boolean isEdit = editingIdx >= 0;
-		int modeCol = isEdit ? COL_ACCENT_BLUE : COL_ACCENT_GREEN;
-		drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANE, modeCol);
-		graphics.fill(rightX + 1, rightY + 1, rightX + rightW - 1, rightY + 3, modeCol);
-
-		String badge = isEdit ? "✎ EDIT #" + (editingIdx + 1) : "+ NEW";
-		int bw = this.font.width(badge) + 8;
-		graphics.fill(rightX + 8, rightY + 5, rightX + 8 + bw, rightY + 16, isEdit ? 0x443B82F6 : 0x4422C55E);
-		graphics.text(this.font, badge, rightX + 12, rightY + 7, modeCol);
-
-		String attrShort = draftAttrId.startsWith("minecraft:") ? draftAttrId.substring(10) : draftAttrId;
-		String hint = isEdit ? attrShort : (attrShort + "  •  Multi-Slot");
-		graphics.text(this.font, this.font.plainSubstrByWidth(hint, Math.max(40, rightW - bw - 22)), rightX + 12 + bw, rightY + 7, COL_TEXT_PRIMARY);
-
-		// Left Pane: Active Modifiers List
-		renderModifierList(graphics, mouseX, mouseY);
-
+		renderList(graphics, mouseX, mouseY);
+		if (!hasSelection()) {
+			graphics.text(this.font, entries.isEmpty() ? "No modifiers yet." : "Select a modifier on the left.", rightX + 10, rightY + 10, COL_MUTED);
+			graphics.text(this.font, "Use \"+ Add modifier\" to create one.", rightX + 10, rightY + 24, COL_MUTED);
+		}
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-
-		if (statusMsg != null && System.currentTimeMillis() < statusUntilMs) {
-			int tw = Math.min(220, this.font.width(statusMsg) + 14);
-			int tx = panelX + (panelW - tw) / 2;
-			int ty = panelY + 6;
-			drawPanel(graphics, tx, ty, tw, 18, 0xEE14532D, COL_ACCENT_GREEN);
-			graphics.centeredText(this.font, statusMsg, tx + tw / 2, ty + 5, COL_TEXT_PRIMARY);
+		if (rightPane != null) {
+			rightPane.renderScrollbar(graphics, rightScroll);
 		}
 	}
 
-	private void renderModifierList(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-		int lx = leftX + 4;
-		int lw = leftW - 8;
+	private void renderList(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+		graphics.fill(listX, listY, listX + listW, listY + listH, 0x66000000);
+		graphics.outline(listX, listY, listW, listH, COL_BORDER);
 		if (entries.isEmpty()) {
-			graphics.text(this.font, "No modifiers yet.", lx + 6, listY + 10, COL_TEXT_MUTED);
+			graphics.text(this.font, "No modifiers on this item.", listX + 6, listY + 6, COL_MUTED);
 			return;
 		}
-		int totalH = entries.size() * LIST_ROW_H;
-		int maxScroll = Math.max(0, totalH - listH);
+		int maxScroll = Math.max(0, entries.size() * ROW_H - (listH - 2));
 		listScroll = Math.max(0, Math.min(listScroll, maxScroll));
-
-		graphics.enableScissor(lx, listY, lx + lw, listY + listH);
+		graphics.enableScissor(listX + 1, listY + 1, listX + listW - 1, listY + listH - 1);
+		boolean inList = mouseX >= listX && mouseX < listX + listW && mouseY >= listY && mouseY < listY + listH;
 		for (int i = 0; i < entries.size(); i++) {
-			int ry = listY + i * LIST_ROW_H - (int) listScroll;
-			if (ry + LIST_ROW_H < listY || ry > listY + listH) continue;
+			int ry = listY + 1 + i * ROW_H - (int) listScroll;
+			if (ry + ROW_H < listY || ry > listY + listH) continue;
+			boolean hov = inList && mouseY >= ry && mouseY < ry + ROW_H;
+			int bg = i == selected ? 0x772563EB : hov ? 0x44334155 : 0;
+			if (bg != 0) graphics.fill(listX + 1, ry, listX + listW - 1, ry + ROW_H, bg);
 			ItemAttributeModifiers.Entry e = entries.get(i);
-			boolean sel = i == editingIdx;
-			boolean hov = mouseX >= lx && mouseX < lx + lw && mouseY >= Math.max(listY, ry) && mouseY < Math.min(listY + listH, ry + LIST_ROW_H);
-			if (sel) {
-				graphics.fill(lx, ry, lx + lw, ry + LIST_ROW_H - 2, 0x662563EB);
-			} else if (hov) {
-				graphics.fill(lx, ry, lx + lw, ry + LIST_ROW_H - 2, 0x443B82F6);
-			} else {
-				graphics.fill(lx, ry, lx + lw, ry + LIST_ROW_H - 2, 0x441E293B);
-			}
-			String name = e.attribute().unwrapKey().map(k -> k.identifier().getPath()).orElse("attr");
-			String amt = formatAmountOp(e.modifier().amount(), e.modifier().operation());
-			String slot = "[" + e.slot().getSerializedName() + "]";
-			graphics.text(this.font, this.font.plainSubstrByWidth(name, lw - 12), lx + 5, ry + 3, COL_TEXT_PRIMARY);
-			graphics.text(this.font, this.font.plainSubstrByWidth(amt + "  " + slot, lw - 12), lx + 5, ry + 13, COL_TEXT_MUTED);
+			int textW = listW - X_W - 12;
+			graphics.text(this.font, this.font.plainSubstrByWidth((i + 1) + ". " + effectText(e), textW), listX + 5, ry + 3, COL_TEXT);
+			String sub = "[" + e.slot().getSerializedName() + "]" + switch (e.display().type()) {
+				case DEFAULT -> "";
+				case HIDDEN -> " · hidden";
+				case OVERRIDE -> " · custom text";
+			};
+			graphics.text(this.font, this.font.plainSubstrByWidth(sub, textW), listX + 5, ry + 13, COL_MUTED);
+			// explicit remove button
+			int bx = listX + listW - X_W - 4;
+			int byy = ry + (ROW_H - X_W) / 2;
+			boolean xHov = hov && mouseX >= bx && mouseX < bx + X_W && mouseY >= byy && mouseY < byy + X_W;
+			graphics.fill(bx, byy, bx + X_W, byy + X_W, xHov ? 0xCCEF4444 : 0x66EF4444);
+			graphics.centeredText(this.font, "×", bx + X_W / 2, byy + 3, COL_TEXT);
 		}
 		graphics.disableScissor();
-	}
-
-	private static String formatAmountOp(double amt, AttributeModifier.Operation op) {
-		String sign = amt >= 0 ? "+" : "";
-		return switch (op) {
-			case ADD_VALUE -> sign + formatNum(amt);
-			case ADD_MULTIPLIED_BASE -> sign + formatNum(amt * 100.0) + "% base";
-			case ADD_MULTIPLIED_TOTAL -> sign + formatNum(amt * 100.0) + "% tot";
-		};
 	}
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
-			int lx = leftX + 4;
-			int lw = leftW - 8;
-			if (event.x() >= lx && event.x() < lx + lw && event.y() >= listY && event.y() < listY + listH) {
-				int idx = (int) ((event.y() - listY + listScroll) / LIST_ROW_H);
+			double mx = event.x();
+			double my = event.y();
+			if (mx >= listX && mx < listX + listW && my >= listY && my < listY + listH) {
+				int idx = (int) ((my - listY - 1 + listScroll) / ROW_H);
 				if (idx >= 0 && idx < entries.size()) {
-					loadEntryIntoDraft(idx);
+					int ry = listY + 1 + idx * ROW_H - (int) listScroll;
+					int bx = listX + listW - X_W - 4;
+					int byy = ry + (ROW_H - X_W) / 2;
+					if (mx >= bx && mx < bx + X_W && my >= byy && my < byy + X_W) {
+						entries.remove(idx);
+						if (selected >= entries.size() || selected > idx) selected--;
+						if (selected < 0 && !entries.isEmpty()) selected = 0;
+						idDraftFor = -2;
+					} else {
+						selected = idx;
+					}
 					this.init();
 					return true;
 				}
@@ -465,12 +573,18 @@ public class AttributeStudioScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		if (mouseX >= leftX && mouseX <= leftX + leftW && mouseY >= listY && mouseY <= listY + listH) {
-			int maxScroll = Math.max(0, entries.size() * LIST_ROW_H - listH);
-			if (maxScroll > 0) {
-				listScroll = Math.max(0, Math.min(maxScroll, listScroll - scrollY * LIST_ROW_H));
-				return true;
+		if (mouseX >= listX && mouseX <= listX + listW && mouseY >= listY && mouseY <= listY + listH) {
+			int maxScroll = Math.max(0, entries.size() * ROW_H - (listH - 2));
+			listScroll = Math.max(0, Math.min(maxScroll, listScroll - scrollY * ROW_H));
+			return true;
+		}
+		if (rightPane != null && rightPane.contains(mouseX, mouseY) && rightPane.maxScroll() > 0) {
+			int next = rightPane.scrollBy(rightScroll, scrollY);
+			if (next != rightScroll) {
+				rightScroll = next;
+				this.init();
 			}
+			return true;
 		}
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 	}
@@ -480,11 +594,8 @@ public class AttributeStudioScreen extends Screen {
 		Minecraft.getInstance().gui.setScreen(parent);
 	}
 
-	private static void drawPanel(GuiGraphicsExtractor g, int x, int y, int w, int h, int bg, int border) {
+	private static void drawPanel(GuiGraphicsExtractor g, int x, int y, int w, int h, int bg) {
 		g.fill(x, y, x + w, y + h, bg);
-		g.fill(x, y, x + w, y + 1, border);
-		g.fill(x, y + h - 1, x + w, y + h, border);
-		g.fill(x, y, x + 1, y + h, border);
-		g.fill(x + w - 1, y, x + w, y + h, border);
+		g.outline(x, y, w, h, COL_BORDER);
 	}
 }

@@ -21,6 +21,53 @@ public class ModConfig {
 	public boolean preferCreativeSync = true;
 	public boolean allowCommandFallback = true;
 	public boolean closeAfterApply = false;
+	/** Text Studio: last used target selector and export format (0=/tellraw, 1=/title, 2=JSON, 3=SNBT, 4=MiniMessage). */
+	public String textStudioScope = "@a";
+	public int textStudioExportFormat = 0;
+	/** Text Studio color picker: 0=HSV, 1=RGB, 2=OKLCH. */
+	public int colorPickerMode = 0;
+	/** Gradients interpolate in OKLab (perceptually even) instead of RGB. */
+	public boolean gradientOklab = true;
+	/** Most recently applied colors (#RRGGBB), newest first. */
+	public java.util.List<String> recentColors = new java.util.ArrayList<>();
+	/** Saved Text Studio snippets (MiniMessage). */
+	public java.util.List<TextTemplate> textTemplates = new java.util.ArrayList<>();
+	/** Version of the example templates already added (examples become normal, deletable templates). */
+	public int templateSeedVersion = 0;
+	/** Old flag (version 1 of the examples); migrated to templateSeedVersion. */
+	public boolean templatesSeeded = false;
+	/**
+	 * Output formats shown in the Text Studio footer (ids from TextStudioScreen.FORMAT_IDS).
+	 * The section-sign format is off by default: it is only needed for MOTDs and plain string fields.
+	 */
+	public java.util.List<String> textStudioOutputs = new java.util.ArrayList<>(
+		java.util.List.of("tellraw", "title", "json", "snbt", "minimessage", "ampersand"));
+	/** Small Text Studio button in the open chat. */
+	public boolean chatTextStudioButton = true;
+
+	public static class TextTemplate {
+		public String name;
+		public String miniMessage;
+
+		public TextTemplate() {
+		}
+
+		public TextTemplate(String name, String miniMessage) {
+			this.name = name;
+			this.miniMessage = miniMessage;
+		}
+	}
+
+	/** Remembers a color in the recent list (max 12, newest first, no duplicates). */
+	public static void pushRecentColor(int rgb) {
+		String hex = String.format("#%06X", rgb & 0xFFFFFF);
+		ModConfig cfg = get();
+		if (cfg.recentColors == null) cfg.recentColors = new java.util.ArrayList<>();
+		cfg.recentColors.remove(hex);
+		cfg.recentColors.add(0, hex);
+		while (cfg.recentColors.size() > 12) cfg.recentColors.remove(cfg.recentColors.size() - 1);
+		save();
+	}
 
 	public static ModConfig get() {
 		return instance;
@@ -32,6 +79,9 @@ public class ModConfig {
 				String json = Files.readString(CONFIG_PATH);
 				ModConfig loaded = GSON.fromJson(json, ModConfig.class);
 				if (loaded != null) {
+					if (loaded.templatesSeeded && loaded.templateSeedVersion < 1) {
+						loaded.templateSeedVersion = 1;
+					}
 					instance = loaded;
 					return;
 				}

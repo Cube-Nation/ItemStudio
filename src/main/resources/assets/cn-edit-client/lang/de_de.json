@@ -15,6 +15,11 @@
   "ici.settings.command_fallback.tooltip": "Erlaubt im Survival-Modus mit OP-Rechten das Anwenden einzelner Komponenten über /item modify.",
   "ici.settings.close_after_apply": "Nach Anwenden schließen",
   "ici.settings.close_after_apply.tooltip": "Schließt den Inspector automatisch, sobald Änderungen erfolgreich angewendet wurden.",
+  "ici.settings.chat_text_studio": "Text-Studio-Knopf im Chat",
+  "ici.settings.chat_text_studio.tooltip": "Zeigt im geöffneten Chat einen kleinen ✎-Knopf, der das Text Studio öffnet. Rechtsklick auf den Knopf blendet ihn aus.",
+  "ici.settings.text_studio_outputs": "Text-Studio-Ausgaben…",
+  "ici.settings.text_studio_outputs.tooltip": "Welche Exportformate das Text Studio anzeigt (/tellraw, JSON, &-Codes, …).",
+  "ici.settings.text_studio_outputs.title": "Text-Studio-Ausgaben",
 
   "ici.search.components": "Komponenten filtern...",
   "ici.search.picker": "z. B. custom_name, unbreakable, lore, Kampf...",

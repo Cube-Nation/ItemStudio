@@ -48,6 +48,24 @@ public final class SyncHandler {
 			return new SlotTarget(menuSlot, "weapon.mainhand", "Haupthand (Hotbar " + (selected + 1) + ")");
 		}
 
+		/** Player inventory index (0-8 hotbar, 9-35 main, 36-39 armor feet..head, 40 offhand). */
+		public static SlotTarget forInventoryIndex(int invIdx) {
+			if (invIdx >= 0 && invIdx <= 8) {
+				return new SlotTarget(36 + invIdx, "hotbar." + invIdx, "Hotbar " + (invIdx + 1));
+			}
+			if (invIdx >= 9 && invIdx <= 35) {
+				return new SlotTarget(invIdx, "inventory." + (invIdx - 9), "Inventar Slot " + (invIdx - 8));
+			}
+			return switch (invIdx) {
+				case 36 -> new SlotTarget(8, "armor.feet", "Rüstung: Schuhe");
+				case 37 -> new SlotTarget(7, "armor.legs", "Rüstung: Hose");
+				case 38 -> new SlotTarget(6, "armor.chest", "Rüstung: Brustplatte");
+				case 39 -> new SlotTarget(5, "armor.head", "Rüstung: Helm");
+				case 40 -> new SlotTarget(45, "weapon.offhand", "Nebenhand");
+				default -> new SlotTarget(-1, null, "Unbekannter Slot");
+			};
+		}
+
 		public static SlotTarget forContainerSlot(Slot slot, LocalPlayer player) {
 			if (slot == null) {
 				return new SlotTarget(-1, null, "Unbekannter Slot");
@@ -145,6 +163,47 @@ public final class SyncHandler {
 			net.minecraft.network.chat.Component.translatable("ici.sync.readonly.button").getString(),
 			net.minecraft.network.chat.Component.translatable("ici.sync.readonly.tooltip").getString()
 		);
+	}
+
+	/** True if items can be written into the player's inventory (Creative packet or /item replace with OP). */
+	public static boolean canWriteInventory(Minecraft mc) {
+		LocalPlayer player = mc.player;
+		if (player == null || mc.gameMode == null) {
+			return false;
+		}
+		return player.hasInfiniteMaterials() || (ModConfig.get().allowCommandFallback && hasCommandPermission(mc, player));
+	}
+
+	/**
+	 * Puts a copy of {@code stack} into the given player inventory slot, replacing what is there
+	 * (Creative: slot packet, otherwise /item replace when the player has command rights).
+	 */
+	public static ApplyResult putIntoInventory(Minecraft mc, int invIdx, ItemStack stack, HolderLookup.Provider registries) {
+		LocalPlayer player = mc.player;
+		SlotTarget target = SlotTarget.forInventoryIndex(invIdx);
+		if (player == null || mc.gameMode == null || !target.supportsCreativeSync()) {
+			return new ApplyResult(false, "No player / invalid slot.");
+		}
+		if (player.hasInfiniteMaterials()) {
+			ItemStack copy = stack.copy();
+			mc.gameMode.handleCreativeModeItemAdd(copy, target.inventoryMenuSlot());
+			player.inventoryMenu.getSlot(target.inventoryMenuSlot()).set(copy);
+			return new ApplyResult(true, "Copied to " + target.displayLabel() + ".");
+		}
+		if (ModConfig.get().allowCommandFallback && hasCommandPermission(mc, player) && player.connection != null) {
+			String give = ComponentCodecHelper.buildGiveCommand(stack, registries);
+			String itemArg = give.substring("/give @s ".length());
+			if (stack.getCount() <= 1) {
+				itemArg += " 1";
+			}
+			String cmd = "item replace entity @s " + target.commandSlotName() + " with " + itemArg;
+			if (cmd.length() + 1 > MAX_CHAT_COMMAND_LENGTH) {
+				return new ApplyResult(false, "Item too large for /item replace (" + (cmd.length() + 1) + " > 256 chars). Use Creative mode.");
+			}
+			player.connection.sendCommand(cmd);
+			return new ApplyResult(true, "Sent /item replace for " + target.displayLabel() + ".");
+		}
+		return new ApplyResult(false, "Needs Creative mode or OP rights to change your inventory.");
 	}
 
 	private static boolean hasCommandPermission(Minecraft mc, LocalPlayer player) {

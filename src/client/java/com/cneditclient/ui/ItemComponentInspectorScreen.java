@@ -15,6 +15,7 @@ import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -53,7 +54,7 @@ public class ItemComponentInspectorScreen extends Screen {
 	private static DataComponentPatch copiedComponentsPatch = null;
 
 	private final Screen parent;
-	private final ItemStack originalStack;
+	private ItemStack originalStack;
 	private ItemStack workingStack;
 	private final SyncHandler.SlotTarget slotTarget;
 
@@ -111,7 +112,27 @@ public class ItemComponentInspectorScreen extends Screen {
 		this.workingStack = stack.copy();
 		this.slotTarget = slotTarget;
 		this.showDefaults = ModConfig.get().showDefaultComponentsByDefault;
+		this.nestedSave = null;
+		this.nestedLabel = null;
 	}
+
+	/**
+	 * Nested mode: edits a stack stored inside another component (container slot, bundle entry, remainder...).
+	 * Instead of syncing to the inventory, "Save" hands the edited stack back to {@code onSave}.
+	 */
+	public ItemComponentInspectorScreen(Screen parent, ItemStack stack, String nestedLabel, java.util.function.Consumer<ItemStack> onSave) {
+		super(Component.translatable("ici.title"));
+		this.parent = parent;
+		this.originalStack = stack.copy();
+		this.workingStack = stack.copy();
+		this.slotTarget = new SyncHandler.SlotTarget(-1, null, nestedLabel);
+		this.showDefaults = ModConfig.get().showDefaultComponentsByDefault;
+		this.nestedSave = onSave;
+		this.nestedLabel = nestedLabel;
+	}
+
+	private final java.util.function.Consumer<ItemStack> nestedSave;
+	private final String nestedLabel;
 
 	private void ensureInitialized() {
 		if (headerH <= 0) headerH = 44;
@@ -148,39 +169,98 @@ public class ItemComponentInspectorScreen extends Screen {
 		rightW = panelW - leftW - 12;
 		rightH = contentH;
 
-		// Header: Text Studio + Unified Count Stepper [-  ×N  +] (no redundant Sync Pill — Apply button shows sync mode)
-		int studioBtnW = 74;
-		int studioX = panelX + panelW - studioBtnW - 10;
-		this.addRenderableWidget(
-			new StyledButton(
-				studioX,
-				panelY + 13,
-				studioBtnW,
-				18,
-				Component.translatable("ici.button.text_studio"),
-				() -> this.minecraft.gui.setScreen(new TextStudioScreen(this)),
-				COL_ACCENT_BLUE
-			).withTooltipComponent(Component.translatable("ici.button.text_studio.tooltip"))
-		);
+		// Header right: Rename + count stepper [-  N  +]. Apply/Close live bottom right in the footer.
+		int studioX = headerActionsX();
 
 		int countBoxW = 28;
 		int stepBtnW = 16;
 		int countPlusX = studioX - stepBtnW - 6;
-		int countMinusX = countPlusX - countBoxW - stepBtnW;
+		int countBoxX = countPlusX - countBoxW;
+		int countMinusX = countBoxX - stepBtnW;
+
+		// Typed count input between the -/+ buttons. Values above max_stack_size turn amber; Enter (or right-click)
+		// then raises max_stack_size so the count fits. Right-click on an in-range value fills the stack to max.
+		EditBox countBox = new EditBox(this.font, countBoxX + 1, panelY + 13, countBoxW - 2, 18, Component.literal("Count")) {
+			@Override
+			public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+				int k = event.shortcutKey();
+				if (k == InputConstants.KEYCODE_RETURN || k == InputConstants.KEYCODE_NUMPADENTER) {
+					if (pendingCountAboveMax > 0) {
+						raiseMaxStackSizeTo(pendingCountAboveMax);
+					}
+					return true;
+				}
+				return super.keyPressed(event);
+			}
+
+			@Override
+			public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+				if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && this.isMouseOver(event.x(), event.y())) {
+					if (pendingCountAboveMax > 0) {
+						raiseMaxStackSizeTo(pendingCountAboveMax);
+					} else {
+						this.setValue(Integer.toString(Math.max(1, workingStack.getMaxStackSize())));
+					}
+					return true;
+				}
+				return super.mouseClicked(event, doubleClick);
+			}
+		};
+		countBox.setMaxLength(2);
+		countBox.setValue(Integer.toString(workingStack.getCount()));
+		countBox.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+			"Stack count (max stack size: " + Math.max(1, workingStack.getMaxStackSize()) + ")\n"
+				+ "Right-click: fill to max stack size\n"
+				+ "Type more than the max (up to 99) and press Enter to raise max_stack_size")));
+		pendingCountAboveMax = 0;
+		countBox.setResponder(text -> {
+			int max = Math.max(1, workingStack.getMaxStackSize());
+			pendingCountAboveMax = 0;
+			int parsed;
+			try {
+				parsed = Integer.parseInt(text.trim());
+			} catch (NumberFormatException e) {
+				countBox.setTextColor(0xFFF87171);
+				return;
+			}
+			if (parsed < 1 || parsed > 99) {
+				countBox.setTextColor(0xFFF87171);
+				return;
+			}
+			if (parsed > max) {
+				countBox.setTextColor(0xFFFBBF24);
+				pendingCountAboveMax = parsed;
+				showToast(workingStack.has(DataComponents.MAX_DAMAGE)
+					? "Damageable items can't stack above 1 (remove max_damage first)."
+					: parsed + " is above the max stack size " + max + " — Enter or right-click to raise max_stack_size to " + parsed + ".",
+					workingStack.has(DataComponents.MAX_DAMAGE));
+				return;
+			}
+			countBox.setTextColor(0xFFE0E0E0);
+			if (parsed != workingStack.getCount()) {
+				workingStack.setCount(parsed);
+				updateDirtyButtons();
+			}
+		});
+		this.addRenderableWidget(countBox);
+
+		// Rename: the most used action — opens Text Studio on custom_name directly
+		this.addRenderableWidget(new StyledButton(countMinusX - RENAME_BTN_W - 6, panelY + 13, RENAME_BTN_W, 18,
+			Component.literal("✎ Rename"), this::openRename, COL_ACCENT_BLUE)
+			.withTooltipText("Rename the item (custom_name) in Text Studio — also: right-click the item name"));
+
 		headerMinusBtn = new StyledButton(countMinusX, panelY + 13, stepBtnW, 18, Component.literal("-"), () -> {
 			if (workingStack.getCount() > 1) {
-				workingStack.setCount(workingStack.getCount() - 1);
-				rebuild();
+				countBox.setValue(Integer.toString(workingStack.getCount() - 1));
 			}
-		}).withTooltipText("Decrease stack count (×" + workingStack.getCount() + ")");
+		}).withTooltipText("Decrease stack count");
 		headerMinusBtn.active = workingStack.getCount() > 1;
 		this.addRenderableWidget(headerMinusBtn);
 
 		headerPlusBtn = new StyledButton(countPlusX, panelY + 13, stepBtnW, 18, Component.literal("+"), () -> {
 			int max = Math.max(1, workingStack.getMaxStackSize());
 			if (workingStack.getCount() < max) {
-				workingStack.setCount(workingStack.getCount() + 1);
-				rebuild();
+				countBox.setValue(Integer.toString(workingStack.getCount() + 1));
 			}
 		}).withTooltipText("Increase stack count (max " + workingStack.getMaxStackSize() + ")");
 		headerPlusBtn.active = workingStack.getCount() < Math.max(1, workingStack.getMaxStackSize());
@@ -248,6 +328,61 @@ public class ItemComponentInspectorScreen extends Screen {
 
 	private void rebuild() {
 		this.init();
+	}
+
+	private static final int RENAME_BTN_W = 58;
+	private static final int APPLY_W = 84;
+	private static final int CLOSE_W = 52;
+
+	/** Apply sits bottom right in the footer, left of Close. */
+	private int applyX() {
+		return panelX + panelW - 8 - CLOSE_W - 4 - APPLY_W;
+	}
+
+	/** Right edge reserved in the header; the count stepper sits left of it. */
+	private int headerActionsX() {
+		return panelX + panelW - 4;
+	}
+	private int pendingCountAboveMax = 0;
+
+	private void raiseMaxStackSizeTo(int count) {
+		if (workingStack.has(DataComponents.MAX_DAMAGE)) {
+			showToast("Damageable items can't stack above 1 (remove max_damage first).", true);
+			return;
+		}
+		workingStack.set(DataComponents.MAX_STACK_SIZE, count);
+		workingStack.setCount(count);
+		pendingCountAboveMax = 0;
+		showToast("max_stack_size set to " + count + ".", false);
+		refreshComponentRows();
+		rebuild();
+	}
+
+	private void openRename() {
+		Component current = workingStack.get(DataComponents.CUSTOM_NAME);
+		String initial = current != null
+			? RichTextDocument.itemComponentToMiniMessage(current)
+			: workingStack.getHoverName().getString();
+		this.minecraft.gui.setScreen(new TextStudioScreen(this, initial, TextCapabilities.ITEM_NAME, name -> {
+			workingStack.set(DataComponents.CUSTOM_NAME, name);
+			selectedType = DataComponents.CUSTOM_NAME;
+			addPickerOpen = false;
+			refreshComponentRows();
+			updateDirtyButtons();
+		}).withPreview(TextPreview.itemComponent(workingStack, DataComponents.CUSTOM_NAME)));
+	}
+
+	private boolean isOverTitle(double mx, double my) {
+		int tx = panelX + 12 + 26;
+		int titleW = Math.min(this.font.width(workingStack.getHoverName().getString()), titleMaxWidth());
+		return mx >= panelX + 10 && mx <= tx + titleW + 2 && my >= panelY + 8 && my <= panelY + 20;
+	}
+
+	/** Width available for the title/subtitle: up to the Rename button left of the count stepper. */
+	private int titleMaxWidth() {
+		int studioX = headerActionsX();
+		int countMinusX = studioX - 16 - 6 - 28 - 16;
+		return Math.max(60, countMinusX - RENAME_BTN_W - 6 - (panelX + 12 + 26) - 8);
 	}
 
 	private void buildAddPicker() {
@@ -373,7 +508,9 @@ public class ItemComponentInspectorScreen extends Screen {
 				refreshComponentRows();
 				updateDirtyButtons();
 			},
-			msg -> showToast(msg, false)
+			msg -> showToast(msg, false),
+			this::rebuild,
+			() -> workingStack
 		);
 		activeModule.build(activeModuleCtx, editorBodyX, editorBodyY, editorBodyW, editorBodyH);
 	}
@@ -409,17 +546,33 @@ public class ItemComponentInspectorScreen extends Screen {
 
 	private void buildFooter() {
 		int fy = panelY + panelH - footerH + 7;
+		boolean dirty = hasUnsavedChanges();
+		int applyW;
+		if (nestedSave != null) {
+			canApplySync = true;
+			applyW = 0;
+			applyBtn = new StyledButton(applyX(), fy, APPLY_W, 20, Component.literal("Save to parent"), () -> {
+				nestedSave.accept(workingStack.copy());
+				this.minecraft.gui.setScreen(this.parent);
+			}, COL_ACCENT_GREEN).withTooltipText("Write this item back into " + nestedLabel + " (the outer item still has to be applied there)");
+			applyBtn.active = dirty;
+			this.addRenderableWidget(applyBtn);
+		} else {
+			applyW = buildSyncApplyButton(fy, dirty);
+		}
+		buildFooterRest(fy, dirty, applyW);
+	}
+
+	private int buildSyncApplyButton(int fy, boolean dirty) {
 		SyncHandler.SyncStatus status = SyncHandler.resolveStatus(this.minecraft, slotTarget);
 		canApplySync = status.canApply();
-		boolean dirty = hasUnsavedChanges();
-
-		int applyW = Math.min(185, Math.max(140, this.font.width(status.applyButtonText()) + 20));
+		int applyW = 0;
 		applyBtn = new StyledButton(
-			panelX + 8,
+			applyX(),
 			fy,
-			applyW,
+			APPLY_W,
 			20,
-			Component.literal(status.applyButtonText()),
+			Component.literal(status.canApply() ? "Apply" : "Read-only"),
 			() -> {
 				HolderLookup.Provider registries = getRegistries();
 				if (registries == null) {
@@ -428,16 +581,25 @@ public class ItemComponentInspectorScreen extends Screen {
 				}
 				SyncHandler.ApplyResult res = SyncHandler.apply(this.minecraft, slotTarget, originalStack, workingStack, registries);
 				showToast(res.message(), !res.success());
-				if (res.success() && ModConfig.get().closeAfterApply) {
-					this.onClose();
+				if (res.success()) {
+					// The applied state is the new baseline: Apply/Reset turn inactive and closing no longer warns.
+					originalStack = workingStack.copy();
+					confirmCloseUntilMs = 0L;
+					updateDirtyButtons();
+					if (ModConfig.get().closeAfterApply) {
+						this.onClose();
+					}
 				}
 			},
 			status.canApply() ? COL_ACCENT_GREEN : 0
-		).withTooltipText(status.reasonTooltip());
+		).withTooltipText(status.applyButtonText() + "\n" + status.reasonTooltip());
 		applyBtn.active = canApplySync && dirty;
 		this.addRenderableWidget(applyBtn);
+		return applyW;
+	}
 
-		int bx = panelX + 8 + applyW + 6;
+	private void buildFooterRest(int fy, boolean dirty, int applyW) {
+		int bx = panelX + 8;
 		resetBtn = new StyledButton(bx, fy, 80, 20, Component.translatable("ici.button.reset_all"), () -> {
 			workingStack = originalStack.copy();
 			showToast(Component.translatable("ici.toast.reverted").getString(), false);
@@ -465,7 +627,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		String copyBtnTip = multiCount > 1
 			? "Copy the " + multiCount + " selected components (Ctrl+Click / Shift+Click in left list)"
 			: "Copy all custom components (tip: use Ctrl+Click or Shift+Click in left list to pick specific ones)";
-		if (bx + 58 <= panelX + panelW - 82) {
+		if (bx + 58 <= applyX() - 6) {
 			this.addRenderableWidget(
 				new StyledButton(bx, fy, 56, 20, Component.literal(copyBtnLabel), () -> {
 					DataComponentPatch patch = multiCount > 1
@@ -483,7 +645,7 @@ public class ItemComponentInspectorScreen extends Screen {
 			bx += 60;
 		}
 
-		if (copiedComponentsPatch != null && !copiedComponentsPatch.isEmpty() && bx + 62 <= panelX + panelW - 82) {
+		if (copiedComponentsPatch != null && !copiedComponentsPatch.isEmpty() && bx + 62 <= applyX() - 6) {
 			int n = copiedComponentsPatch.size();
 			this.addRenderableWidget(
 				new StyledButton(bx, fy, 62, 20, Component.literal("Paste (" + n + ")"), () -> {
@@ -495,7 +657,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		}
 
 		this.addRenderableWidget(
-			new StyledButton(panelX + panelW - 78, fy, 70, 20, Component.translatable("ici.button.close"), this::onClose)
+			new StyledButton(panelX + panelW - 8 - CLOSE_W, fy, CLOSE_W, 20, Component.translatable("ici.button.close"), this::onClose)
 				.withTooltipComponent(Component.translatable("ici.button.close.tooltip"))
 		);
 	}
@@ -705,20 +867,21 @@ public class ItemComponentInspectorScreen extends Screen {
 		int py = panelY + 13;
 
 		// Unified Count Stepper center box [-  ×N  +]
-		int studioX = panelX + panelW - 74 - 10;
+		int studioX = headerActionsX();
 		int countBoxW = 28;
 		int stepBtnW = 16;
 		int countPlusX = studioX - stepBtnW - 6;
 		int countBoxX = countPlusX - countBoxW;
 		int countMinusX = countBoxX - stepBtnW;
-		drawPanel(graphics, countBoxX, py, countBoxW, 18, 0xFF0B1120, COL_BORDER);
-		graphics.centeredText(this.font, "×" + workingStack.getCount(), countBoxX + countBoxW / 2, py + 5, COL_TEXT_PRIMARY);
 
 		// Truncate title & subtitle cleanly before the count stepper so long IDs never overlap
-		int maxTextW = Math.max(60, countMinusX - (ix + 26) - 10);
+		int maxTextW = titleMaxWidth();
 		Identifier itemId = BuiltInRegistries.ITEM.getKey(workingStack.getItem());
 		String titleStr = trimText(workingStack.getHoverName().getString(), maxTextW);
 		graphics.text(this.font, titleStr, ix + 26, panelY + 10, COL_TEXT_PRIMARY);
+		if (isOverTitle(mouseX, mouseY)) {
+			graphics.setTooltipForNextFrame(this.font, Component.literal("Right-click to rename"), mouseX, mouseY);
+		}
 		String sub = trimText(itemId + "  •  " + slotTarget.displayLabel(), maxTextW);
 		graphics.text(this.font, sub, ix + 26, panelY + 24, COL_TEXT_MUTED);
 	}
@@ -849,6 +1012,11 @@ public class ItemComponentInspectorScreen extends Screen {
 		ensureInitialized();
 		double mouseX = event.x();
 		double mouseY = event.y();
+
+		if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && isOverTitle(mouseX, mouseY)) {
+			openRename();
+			return true;
+		}
 
 		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			// Click inside left component list

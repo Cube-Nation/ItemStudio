@@ -21,7 +21,7 @@ public class StyledButton extends AbstractButton {
 	private static final int BORDER_DISABLED = 0xFF334155;
 
 	private final Runnable onPressAction;
-	private final int accentColor;
+	private int accentColor;
 	private boolean highlighted = false;
 
 	public StyledButton(int x, int y, int width, int height, Component label, Runnable onPress) {
@@ -41,6 +41,44 @@ public class StyledButton extends AbstractButton {
 
 	public StyledButton withTooltipComponent(Component text) {
 		this.setTooltip(Tooltip.create(text));
+		return this;
+	}
+
+	private java.util.function.IntConsumer wheelHandler;
+
+	/** Mouse wheel over the button calls {@code handler} with -1 (wheel up) or +1 (wheel down). */
+	public StyledButton onWheel(java.util.function.IntConsumer handler) {
+		this.wheelHandler = handler;
+		return this;
+	}
+
+	public boolean hasWheel() {
+		return wheelHandler != null;
+	}
+
+	@Override
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		if (wheelHandler != null && this.active && this.visible && scrollY != 0 && this.isMouseOver(mouseX, mouseY)) {
+			wheelHandler.accept(scrollY > 0 ? -1 : 1);
+			return true;
+		}
+		return false;
+	}
+
+	/** Changes the accent (border) color, e.g. amber for a capability warning. */
+	public StyledButton withAccent(int accentColor) {
+		this.accentColor = accentColor;
+		return this;
+	}
+
+	private String rawLabel;
+
+	/**
+	 * Draws the label exactly as written. Normal text rendering treats the section sign as a formatting code and
+	 * swallows it together with the next character, so labels that must show it literally use this.
+	 */
+	public StyledButton withRawLabel(String label) {
+		this.rawLabel = label;
 		return this;
 	}
 
@@ -88,7 +126,12 @@ public class StyledButton extends AbstractButton {
 		Font font = Minecraft.getInstance().font;
 		int textColor = this.active ? 0xFFF8FAFC : 0xFF64748B;
 		int textY = y + (h - 8) / 2;
-		graphics.centeredText(font, this.getMessage(), x + w / 2, textY, textColor);
+		if (rawLabel != null) {
+			net.minecraft.util.FormattedCharSequence seq = net.minecraft.util.FormattedCharSequence.forward(rawLabel, net.minecraft.network.chat.Style.EMPTY);
+			graphics.text(font, seq, x + (w - font.width(seq)) / 2, textY, textColor);
+		} else {
+			graphics.centeredText(font, this.getMessage(), x + w / 2, textY, textColor);
+		}
 	}
 
 	@Override

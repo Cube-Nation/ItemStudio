@@ -78,6 +78,69 @@ public final class ComponentCatalog {
 		register(DataComponents.CONSUMABLE, "ici.cat.food", "ici.desc.consumable", "Makes the item consumable (time, animation, particles)", "{consume_seconds:1.6f,animation:\"eat\"}");
 		register(DataComponents.POTION_CONTENTS, "ici.cat.food", "ici.desc.potion_contents", "Base potion, custom color, and custom mob effects", "{potion:\"minecraft:swiftness\"}");
 		register(DataComponents.CUSTOM_DATA, "ici.cat.data", "ici.desc.custom_data", "{}");
+
+		// Templates for every other item component, so "add" yields a valid value (and the matching editor)
+		// instead of an empty SNBT fallback.
+		template(DataComponents.USE_EFFECTS, "ici.cat.gameplay", "Movement speed, sprinting and vibrations while using the item", "{can_sprint:false,interact_vibrations:true,speed_multiplier:0.2f}");
+		template(DataComponents.USE_REMAINDER, "ici.cat.food", "Item left behind after use (e.g. bowl after stew)", "{id:\"minecraft:bowl\"}");
+		template(DataComponents.MINIMUM_ATTACK_CHARGE, "ici.cat.combat", "Attack charge needed before the item can attack", "0.9f");
+		template(DataComponents.DAMAGE_TYPE, "ici.cat.combat", "Damage type dealt by this item", "\"minecraft:player_attack\"");
+		template(DataComponents.DAMAGE_RESISTANT, "ici.cat.gameplay", "Item entity is immune to these damage types (e.g. fire)", "{types:\"#minecraft:is_fire\"}");
+		template(DataComponents.TOOL, "ici.cat.gameplay", "Mining rules, speeds and durability cost per block", "{rules:[],default_mining_speed:1.0f,damage_per_block:1}");
+		template(DataComponents.REPAIRABLE, "ici.cat.gameplay", "Items that repair this one in an anvil", "{items:\"minecraft:diamond\"}");
+		template(DataComponents.BLOCKS_ATTACKS, "ici.cat.combat", "Shield-like blocking behaviour", "{}");
+		template(DataComponents.PIERCING_WEAPON, "ici.cat.combat", "Spear-like piercing attack", "{}");
+		template(DataComponents.KINETIC_WEAPON, "ici.cat.combat", "Charged spear attack based on movement speed", "{}");
+		template(DataComponents.ATTACK_ANIMATION, "ici.cat.visual", "Arm animation when attacking", "{type:\"whack\",duration:6}");
+		template(DataComponents.INTERACT_ANIMATION, "ici.cat.visual", "Arm animation when interacting", "{type:\"whack\",duration:6}");
+		template(DataComponents.ADDITIONAL_TRADE_COST, "ici.cat.gameplay", "Extra emerald cost when traded to villagers", "1");
+		template(DataComponents.CREATIVE_SLOT_LOCK, "ici.cat.other", "Locks the item in its creative inventory slot", "{}");
+		template(DataComponents.INTANGIBLE_PROJECTILE, "ici.cat.combat", "Projectile cannot be picked up", "{}");
+		template(DataComponents.DYE, "ici.cat.visual", "Dye colour this item provides", "\"white\"");
+		template(DataComponents.MAP_ID, "ici.cat.other", "Map number", "0");
+		template(DataComponents.CHARGED_PROJECTILES, "ici.cat.combat", "Projectiles loaded in a crossbow", "[]");
+		template(DataComponents.BUNDLE_CONTENTS, "ici.cat.data", "Items stored in a bundle", "[]");
+		template(DataComponents.POTION_DURATION_SCALE, "ici.cat.food", "Multiplier for potion effect durations", "1.0f");
+		template(DataComponents.SUSPICIOUS_STEW_EFFECTS, "ici.cat.food", "Effects of suspicious stew", "[{id:\"minecraft:night_vision\",duration:160}]");
+		template(DataComponents.WRITABLE_BOOK_CONTENT, "ici.cat.text", "Pages of a book and quill", "{pages:[]}");
+		template(DataComponents.WRITTEN_BOOK_CONTENT, "ici.cat.text", "Title, author and pages of a written book", "{title:\"Book\",author:\"Author\",pages:[]}");
+		template(DataComponents.ENTITY_DATA, "ici.cat.data", "Entity spawned by this item (spawn eggs, armor stands)", "{id:\"minecraft:pig\"}");
+		template(DataComponents.BLOCK_ENTITY_DATA, "ici.cat.data", "Block entity data applied when placed", "{id:\"minecraft:chest\"}");
+		template(DataComponents.BUCKET_ENTITY_DATA, "ici.cat.data", "Mob data stored in a bucket", "{}");
+		template(DataComponents.INSTRUMENT, "ici.cat.other", "Goat horn sound", "\"minecraft:ponder_goat_horn\"");
+		template(DataComponents.PROVIDES_TRIM_MATERIAL, "ici.cat.visual", "Trim material this item provides at the smithing table", "\"minecraft:gold\"");
+		template(DataComponents.OMINOUS_BOTTLE_AMPLIFIER, "ici.cat.food", "Bad Omen level of an ominous bottle (0-4)", "0");
+		template(DataComponents.JUKEBOX_PLAYABLE, "ici.cat.other", "Music disc song", "\"minecraft:cat\"");
+		template(DataComponents.PROVIDES_BANNER_PATTERNS, "ici.cat.visual", "Banner patterns this item unlocks in the loom", "\"#minecraft:pattern_item/flower\"");
+		template(DataComponents.RECIPES, "ici.cat.other", "Recipes unlocked by a knowledge book", "[]");
+		template(DataComponents.LODESTONE_TRACKER, "ici.cat.other", "Lodestone compass target", "{}");
+		template(DataComponents.FIREWORK_EXPLOSION, "ici.cat.visual", "Firework star explosion", "{shape:\"small_ball\",colors:[I;16711680]}");
+		template(DataComponents.FIREWORKS, "ici.cat.visual", "Firework rocket flight and explosions", "{flight_duration:1,explosions:[]}");
+		template(DataComponents.NOTE_BLOCK_SOUND, "ici.cat.other", "Sound a player head plays on a note block", "\"minecraft:block.note_block.harp\"");
+		template(DataComponents.BANNER_PATTERNS, "ici.cat.visual", "Banner pattern layers", "[]");
+		template(DataComponents.BASE_COLOR, "ici.cat.visual", "Shield / banner base colour", "\"white\"");
+		template(DataComponents.POT_DECORATIONS, "ici.cat.visual", "Decorated pot sherds", "[]");
+		template(DataComponents.CONTAINER, "ici.cat.data", "Items inside a container item (shulker box, chest)", "[]");
+		template(DataComponents.BLOCK_STATE, "ici.cat.data", "Block state properties when placed", "{}");
+		template(DataComponents.BEES, "ici.cat.data", "Bees inside a beehive / nest", "[]");
+		template(DataComponents.CONTAINER_LOOT, "ici.cat.data", "Loot table of a container item", "{loot_table:\"minecraft:chests/simple_dungeon\"}");
+		template(DataComponents.BREAK_SOUND, "ici.cat.other", "Sound when the item breaks", "\"minecraft:entity.item.break\"");
+		template(DataComponents.PROVIDES_POTTERY_PATTERN, "ici.cat.visual", "Pottery pattern this sherd provides", "\"minecraft:blade\"");
+		template(DataComponents.COMPOSTABLE, "ici.cat.gameplay", "Item can be put into a composter", "{layers:1}");
+		template(DataComponents.COOKING_FUEL, "ici.cat.gameplay", "Item can fuel furnaces (burn time, speed)", "{burn_time:200,speed_multiplier:1.0f}");
+		template(DataComponents.BREWING_FUEL, "ici.cat.gameplay", "Item can fuel brewing stands", "{uses:20,speed_multiplier:1.0f}");
+		template(DataComponents.VILLAGER_FOOD, "ici.cat.food", "Villagers pick up and eat this item", "{nutrition:1}");
+		template(DataComponents.SULFUR_CUBE_CONTENT, "ici.cat.data", "Block item absorbed by a sulfur cube", "{id:\"minecraft:stone\"}");
+		template(DataComponents.MOB_VISIBILITY, "ici.cat.gameplay", "Changes how visible the wearer is to certain mobs", "{targeting_entity_types:[],visibility:0.5f}");
+		template(DataComponents.BLOCK_TRANSFORMER, "ici.cat.gameplay", "Right-click converts blocks (axe stripping, shovel paths, hoe tilling)", "\"minecraft:axe\"");
+		template(DataComponents.WAXED, "ici.cat.other", "Marks the item as waxed", "{}");
+	}
+
+	private static void template(DataComponentType<?> type, String categoryKey, String description, String defaultSnbt) {
+		String id = ComponentCodecHelper.getComponentId(type);
+		String shortId = ComponentCodecHelper.getShortComponentId(type);
+		FEATURED.put(type, new Entry(type, id, shortId, categoryKey, "ici.desc." + shortId, defaultSnbt, false));
+		DESCRIPTION_FALLBACKS.put(type, description);
 	}
 
 	private static void register(DataComponentType<?> type, String categoryKey, String descriptionKey, String defaultSnbt) {

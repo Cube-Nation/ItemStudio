@@ -58,7 +58,13 @@ public final class EditorModules {
 	private static final List<ComponentEditorModule> SPECIALIZED = buildSpecialized();
 
 	private static List<ComponentEditorModule> buildSpecialized() {
-		List<ComponentEditorModule> list = new ArrayList<>(List.of(
+		List<ComponentEditorModule> list = new ArrayList<>(StudioModules.primary());
+		list.addAll(EffectsAndVisualModules.all());
+		list.addAll(ToolModules.all());
+		list.addAll(MiscStudioModules.all());
+		list.addAll(NewComponentModules.all());
+		list.addAll(ItemStackModules.all());
+		list.addAll(List.of(
 			new UnitModule(),
 			new BooleanModule(),
 			new IntegerModule(),
@@ -67,18 +73,14 @@ public final class EditorModules {
 			new LoreModule(),
 			new AttributeModifiersModule(),
 			new EnchantmentsModule(),
-			new TooltipDisplayModule(),
 			new DyedColorModule(),
-			new FoodModule(),
-			new ConsumableModule(),
-			new EquippableModule(),
-			new UseCooldownModule(),
 			new IdentifierModule(),
 			new EnchantableModule(),
 			new DyeColorModule(),
 			new PotionContentsModule()
 		));
 		list.addAll(ExtraEditorModules.all());
+		list.addAll(StudioModules.generic());
 		return List.copyOf(list);
 	}
 
@@ -196,9 +198,10 @@ public final class EditorModules {
 		}
 	}
 
-	// --- Integer (damage, max_damage, max_stack_size, repair_cost) ---
+	// --- Integer components (damage, max_damage, max_stack_size, repair_cost, map_id, ...) ---
 	private static final class IntegerModule implements ComponentEditorModule {
-		private String errorText = null;
+		private record Spec(String label, String tooltip, int min, int max, int step) {
+		}
 
 		@Override
 		public boolean supports(DataComponentType<?> type, Object currentValue) {
@@ -209,61 +212,22 @@ public final class EditorModules {
 				|| type == DataComponents.REPAIR_COST;
 		}
 
-		@Override
-		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			errorText = null;
-			int current = ctx.currentValue() instanceof Integer i ? i : 0;
-
-			EditBox box = new EditBox(ctx.font(), x, y, Math.min(160, width), 20, Component.literal("Value"));
-			box.setValue(Integer.toString(current));
-			box.setResponder(text -> {
-				try {
-					int parsed = Integer.parseInt(text.trim());
-					if (ctx.type() == DataComponents.MAX_STACK_SIZE && (parsed < 1 || parsed > 99)) {
-						errorText = "1 .. 99";
-						return;
-					}
-					if (parsed < 0) {
-						errorText = ">= 0";
-						return;
-					}
-					errorText = null;
-					ctx.onValueChanged().accept(parsed);
-				} catch (NumberFormatException e) {
-					errorText = "Invalid integer";
-				}
-			});
-			ctx.addWidget().accept(box);
-
-			int btnY = y + 26;
-			int[] deltas = {-10, -1, 1, 10};
-			int bx = x;
-			for (int d : deltas) {
-				String label = d > 0 ? "+" + d : Integer.toString(d);
-				int accent = d > 0 ? 0xFF4ADE80 : 0xFFF87171;
-				ctx.addWidget().accept(
-					new StyledButton(bx, btnY, 38, 20, Component.literal(label), () -> {
-						int base = 0;
-						try {
-							base = Integer.parseInt(box.getValue().trim());
-						} catch (NumberFormatException ignored) {
-						}
-						int next = Math.max(ctx.type() == DataComponents.MAX_STACK_SIZE ? 1 : 0, base + d);
-						if (ctx.type() == DataComponents.MAX_STACK_SIZE) {
-							next = Math.min(99, next);
-						}
-						box.setValue(Integer.toString(next));
-					}, accent).withTooltipText("Adjust value by " + label)
-				);
-				bx += 42;
-			}
+		private static Spec spec(DataComponentType<?> type) {
+			if (type == DataComponents.DAMAGE) return new Spec("Damage taken", "Durability already used. The item breaks when this reaches max_damage.", 0, Integer.MAX_VALUE, 10);
+			if (type == DataComponents.MAX_DAMAGE) return new Spec("Max durability", "Total durability. Diamond sword: 1561, netherite: 2031. Not combinable with max_stack_size > 1.", 1, Integer.MAX_VALUE, 50);
+			if (type == DataComponents.MAX_STACK_SIZE) return new Spec("Max stack size", "How many items fit in one slot (1 – 99). Not combinable with durability.", 1, 99, 1);
+			if (type == DataComponents.REPAIR_COST) return new Spec("Repair cost (levels)", "Extra XP levels added to anvil operations. Grows with every anvil use.", 0, Integer.MAX_VALUE, 1);
+			if (type == DataComponents.ADDITIONAL_TRADE_COST) return new Spec("Extra trade cost", "Additional emeralds villagers charge for this item.", -1000, 1000, 1);
+			return new Spec("Value", null, Integer.MIN_VALUE, Integer.MAX_VALUE, 1);
 		}
 
 		@Override
-		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
-			if (errorText != null) {
-				graphics.text(ctx.font(), errorText, x, y + 52, 0xFFF87171);
-			}
+		public void build(EditorContext ctx, int x, int y, int width, int height) {
+			Spec spec = spec(ctx.type());
+			int current = ctx.currentValue() instanceof Integer i ? i : Math.max(0, spec.min());
+			com.cneditclient.ui.FormBuilder form = new com.cneditclient.ui.FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
+			form.number(spec.label(), spec.tooltip(), current, spec.min(), spec.max(), spec.step(), true,
+				v -> ctx.onValueChanged().accept((int) v));
 		}
 	}
 
@@ -351,10 +315,12 @@ public final class EditorModules {
 			ctx.addWidget().accept(
 				new StyledButton(x, btnY, studioW, 20, Component.literal("✦ Open in Text Studio…"), () -> {
 					Minecraft mc = Minecraft.getInstance();
-					mc.gui.setScreen(new TextStudioScreen(mc.gui.screen(), box.getValue(), updated -> {
+					@SuppressWarnings("unchecked")
+					DataComponentType<Component> textType = (DataComponentType<Component>) ctx.type();
+					mc.gui.setScreen(new TextStudioScreen(mc.gui.screen(), box.getValue(), com.cneditclient.ui.TextCapabilities.ITEM_NAME, updated -> {
 						preview = updated;
 						ctx.onValueChanged().accept(updated);
-					}));
+					}).withPreview(com.cneditclient.ui.TextPreview.itemComponent(ctx.stack().get(), textType)));
 				}, 0xFF38BDF8).withTooltipText("Edit colors, gradients, shadows, sprites, hover & click in Text Studio")
 			);
 			if (x + studioW + 6 + 108 <= x + width) {
@@ -459,23 +425,34 @@ public final class EditorModules {
 							previewLines = updated.lines();
 							ctx.onValueChanged().accept(updated);
 						}
+					).withPreviewBase(ctx.stack().get()
 					));
-				}, 0xFF38BDF8).withTooltipText("Open Lore Studio to add, reorder, and edit lines in Text Studio")
+				}, 0xFF38BDF8).withTooltipText("Open Lore Studio to add, insert, reorder, duplicate, remove and edit lines (max " + ItemLore.MAX_LINES + ")")
 			);
 		}
 
 		@Override
 		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
 			int py = y + 26;
-			graphics.text(ctx.font(), "Lore Preview (" + previewLines.size() + " lines):", x, py, 0xFF94A3B8);
+			graphics.text(ctx.font(), "Lore preview (" + previewLines.size() + " / " + ItemLore.MAX_LINES + " lines):", x, py, 0xFF94A3B8);
 			py += 14;
 			if (previewLines.isEmpty()) {
 				graphics.text(ctx.font(), "No lore lines yet.", x + 4, py, 0xFF64748B);
 				return;
 			}
-			for (int i = 0; i < previewLines.size() && py + 12 < y + height; i++) {
-				graphics.text(ctx.font(), previewLines.get(i), x + 4, py, 0xFFE2E8F0);
+			net.minecraft.network.chat.Style loreStyle = net.minecraft.network.chat.Style.EMPTY.withColor(ChatFormatting.DARK_PURPLE).withItalic(true);
+			int shown = 0;
+			for (int i = 0; i < previewLines.size() && py + 24 < y + height; i++) {
+				Component styled = Component.empty().withStyle(loreStyle).append(previewLines.get(i));
+				var parts = ctx.font().split(styled, Math.max(20, width - 8));
+				if (!parts.isEmpty()) {
+					graphics.text(ctx.font(), parts.getFirst(), x + 4, py, 0xFFFFFFFF);
+				}
 				py += 12;
+				shown++;
+			}
+			if (shown < previewLines.size()) {
+				graphics.text(ctx.font(), "… " + (previewLines.size() - shown) + " more line(s)", x + 4, py, 0xFF64748B);
 			}
 		}
 	}
@@ -503,8 +480,8 @@ public final class EditorModules {
 							entries = updated.modifiers();
 							ctx.onValueChanged().accept(updated);
 						}
-					));
-				}, 0xFF38BDF8).withTooltipText("Open Attribute Studio to edit modifiers, fuzzy-search attributes & toggle slots")
+					).withPreviewBase(ctx.stack().get()));
+				}, 0xFF38BDF8).withTooltipText("Edit attribute, id, amount, operation, slot and tooltip display of every modifier")
 			);
 		}
 
@@ -517,25 +494,22 @@ public final class EditorModules {
 				graphics.text(ctx.font(), "No attribute modifiers yet.", x + 4, py, 0xFF64748B);
 				return;
 			}
-			for (ItemAttributeModifiers.Entry e : entries) {
-				if (py + 14 > y + height) break;
-				String name = holderShortName(e.attribute());
-				String amt = formatAmount(e.modifier().amount(), e.modifier().operation());
-				String line = name + "  " + amt + "  [" + e.slot().getSerializedName() + "]";
+			for (int i = 0; i < entries.size(); i++) {
+				ItemAttributeModifiers.Entry e = entries.get(i);
+				if (py + 14 > y + height) {
+					graphics.text(ctx.font(), "… +" + (entries.size() - i) + " more", x + 4, py, 0xFF64748B);
+					break;
+				}
+				String line = com.cneditclient.ui.AttributeStudioScreen.effectText(e) + "  [" + e.slot().getSerializedName() + "]"
+					+ switch (e.display().type()) {
+						case DEFAULT -> "";
+						case HIDDEN -> "  (hidden)";
+						case OVERRIDE -> "  (custom text)";
+					};
 				graphics.fill(x, py - 1, x + width, py + 12, 0x331E293B);
 				graphics.text(ctx.font(), ctx.font().plainSubstrByWidth(line, width - 8), x + 4, py + 2, 0xFFE2E8F0);
 				py += 15;
 			}
-		}
-
-		private static String formatAmount(double amt, AttributeModifier.Operation op) {
-			String sign = amt >= 0 ? "+" : "";
-			String num = (amt == (long) amt) ? String.valueOf((long) amt) : String.format(Locale.ROOT, "%.2f", amt);
-			return switch (op) {
-				case ADD_VALUE -> sign + num;
-				case ADD_MULTIPLIED_BASE -> sign + Math.round(amt * 100) + "% base";
-				case ADD_MULTIPLIED_TOTAL -> sign + Math.round(amt * 100) + "% tot";
-			};
 		}
 	}
 
@@ -555,7 +529,9 @@ public final class EditorModules {
 			ItemEnchantments current = ctx.currentValue() instanceof ItemEnchantments e ? e : ItemEnchantments.EMPTY;
 			List<String> rows = new ArrayList<>();
 			for (var e : current.entrySet()) {
-				rows.add(e.getKey().value().description().getString() + "  Lv " + e.getIntValue());
+				int max = e.getKey().value().getMaxLevel();
+				rows.add(e.getKey().value().description().getString() + " " + com.cneditclient.ui.EnchantmentStudioScreen.roman(e.getIntValue())
+					+ (e.getIntValue() > max ? "  (above vanilla max " + max + ")" : ""));
 			}
 			previewRows = rows;
 			ctx.addWidget().accept(
@@ -567,7 +543,7 @@ public final class EditorModules {
 						current,
 						updated -> ctx.onValueChanged().accept(updated)
 					));
-				}, 0xFFA855F7).withTooltipText("Open Enchantment Studio with fuzzy search & level presets")
+				}, 0xFFA855F7).withTooltipText("Add, remove and level enchantments (searchable list, level presets, max-level and conflict hints)")
 			);
 		}
 
@@ -586,86 +562,6 @@ public final class EditorModules {
 				graphics.text(ctx.font(), ctx.font().plainSubstrByWidth(row, width - 8), x + 4, py + 2, 0xFFE2E8F0);
 				py += 15;
 			}
-		}
-	}
-
-	// --- Tooltip Display ---
-	private static final class TooltipDisplayModule implements ComponentEditorModule {
-		private record HiddenOption(DataComponentType<?> type, String label) {
-		}
-
-		private static final List<HiddenOption> COMMON_HIDDEN = List.of(
-			new HiddenOption(DataComponents.ATTRIBUTE_MODIFIERS, "attribute_modifiers"),
-			new HiddenOption(DataComponents.ENCHANTMENTS, "enchantments"),
-			new HiddenOption(DataComponents.UNBREAKABLE, "unbreakable"),
-			new HiddenOption(DataComponents.DYED_COLOR, "dyed_color"),
-			new HiddenOption(DataComponents.STORED_ENCHANTMENTS, "stored_enchantments"),
-			new HiddenOption(DataComponents.TRIM, "trim"),
-			new HiddenOption(DataComponents.CAN_BREAK, "can_break"),
-			new HiddenOption(DataComponents.CAN_PLACE_ON, "can_place_on")
-		);
-
-		private TooltipDisplay current = TooltipDisplay.DEFAULT;
-
-		@Override
-		public boolean supports(DataComponentType<?> type, Object currentValue) {
-			return type == DataComponents.TOOLTIP_DISPLAY || currentValue instanceof TooltipDisplay;
-		}
-
-		@Override
-		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			current = ctx.currentValue() instanceof TooltipDisplay td ? td : TooltipDisplay.DEFAULT;
-
-			StyledButton[] hideAllHolder = new StyledButton[1];
-			hideAllHolder[0] = new StyledButton(x, y, Math.min(220, width), 20, hideAllLabel(current.hideTooltip()), () -> {
-				SequencedSet<DataComponentType<?>> hiddenCopy = new LinkedHashSet<>(current.hiddenComponents());
-				current = new TooltipDisplay(!current.hideTooltip(), hiddenCopy);
-				hideAllHolder[0].setMessage(hideAllLabel(current.hideTooltip()));
-				hideAllHolder[0].setHighlighted(current.hideTooltip());
-				ctx.onValueChanged().accept(current);
-			}, 0xFFF87171)
-				.setHighlighted(current.hideTooltip())
-				.withTooltipText("Completely hides the item tooltip when enabled");
-			ctx.addWidget().accept(hideAllHolder[0]);
-
-			int cols = 2;
-			int bw = Math.max(80, (width - 6) / cols);
-			int startY = y + 36;
-			for (int i = 0; i < COMMON_HIDDEN.size(); i++) {
-				HiddenOption opt = COMMON_HIDDEN.get(i);
-				int col = i % cols;
-				int row = i / cols;
-				int bx = x + col * (bw + 6);
-				int by = startY + row * 22;
-
-				boolean hidden = current.hiddenComponents().contains(opt.type());
-				StyledButton[] pillHolder = new StyledButton[1];
-				pillHolder[0] = new StyledButton(bx, by, bw, 18, pillLabel(opt.label(), hidden), () -> {
-					boolean nowHidden = !current.hiddenComponents().contains(opt.type());
-					current = current.withHidden(opt.type(), nowHidden);
-					pillHolder[0].setMessage(pillLabel(opt.label(), nowHidden));
-					pillHolder[0].setHighlighted(nowHidden);
-					ctx.onValueChanged().accept(current);
-				}, 0xFF38BDF8)
-					.setHighlighted(hidden)
-					.withTooltipText("Toggle hiding '" + opt.label() + "' in tooltip");
-				ctx.addWidget().accept(pillHolder[0]);
-			}
-		}
-
-		private static Component hideAllLabel(boolean hide) {
-			return Component.literal("Hide Entire Tooltip: ")
-				.append(Component.literal(hide ? "ON" : "OFF").withStyle(hide ? ChatFormatting.RED : ChatFormatting.GREEN));
-		}
-
-		private static Component pillLabel(String name, boolean hidden) {
-			return Component.literal((hidden ? "✓ " : "") + name)
-				.withStyle(hidden ? ChatFormatting.AQUA : ChatFormatting.GRAY);
-		}
-
-		@Override
-		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
-			graphics.text(ctx.font(), "Hidden Tooltip Sections (highlighted = hidden):", x, y + 25, 0xFF94A3B8);
 		}
 	}
 
@@ -766,439 +662,6 @@ public final class EditorModules {
 		}
 	}
 
-	// --- Food Properties ---
-	private static final class FoodModule implements ComponentEditorModule {
-		private int nutrition = 4;
-		private float saturation = 2.4f;
-		private boolean canAlwaysEat = false;
-		private String errorText = null;
-
-		@Override
-		public boolean supports(DataComponentType<?> type, Object currentValue) {
-			return type == DataComponents.FOOD || currentValue instanceof FoodProperties;
-		}
-
-		@Override
-		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			FoodProperties current = ctx.currentValue() instanceof FoodProperties f ? f : new FoodProperties(4, 2.4f, false);
-			nutrition = current.nutrition();
-			saturation = current.saturation();
-			canAlwaysEat = current.canAlwaysEat();
-			errorText = null;
-
-			EditBox nutBox = new EditBox(ctx.font(), x, y + 12, 80, 18, Component.literal("Nutrition"));
-			nutBox.setValue(Integer.toString(nutrition));
-			nutBox.setResponder(t -> {
-				try {
-					int val = Integer.parseInt(t.trim());
-					if (val < 0) {
-						errorText = "Nutrition >= 0";
-						return;
-					}
-					nutrition = val;
-					errorText = null;
-					emit(ctx);
-				} catch (NumberFormatException e) {
-					errorText = "Invalid nutrition";
-				}
-			});
-			ctx.addWidget().accept(nutBox);
-
-			ctx.addWidget().accept(
-				new StyledButton(x + 84, y + 12, 24, 18, Component.literal("-1"), () -> {
-					nutrition = Math.max(0, nutrition - 1);
-					nutBox.setValue(Integer.toString(nutrition));
-				}, 0xFFF87171).withTooltipText("Decrease nutrition by 1")
-			);
-			ctx.addWidget().accept(
-				new StyledButton(x + 111, y + 12, 24, 18, Component.literal("+1"), () -> {
-					nutrition = Math.min(200, nutrition + 1);
-					nutBox.setValue(Integer.toString(nutrition));
-				}, 0xFF4ADE80).withTooltipText("Increase nutrition by 1")
-			);
-
-			EditBox satBox = new EditBox(ctx.font(), x, y + 46, 80, 18, Component.literal("Saturation"));
-			satBox.setValue(formatNumber(saturation));
-			satBox.setResponder(t -> {
-				try {
-					float val = Float.parseFloat(t.trim());
-					if (val < 0f || Float.isNaN(val) || Float.isInfinite(val)) {
-						errorText = "Saturation >= 0";
-						return;
-					}
-					saturation = val;
-					errorText = null;
-					emit(ctx);
-				} catch (NumberFormatException e) {
-					errorText = "Invalid saturation";
-				}
-			});
-			ctx.addWidget().accept(satBox);
-
-			ctx.addWidget().accept(
-				new StyledButton(x + 84, y + 46, 30, 18, Component.literal("-0.5"), () -> {
-					saturation = Math.max(0f, Math.round((saturation - 0.5f) * 10f) / 10f);
-					satBox.setValue(formatNumber(saturation));
-				}, 0xFFF87171).withTooltipText("Decrease saturation by 0.5")
-			);
-			ctx.addWidget().accept(
-				new StyledButton(x + 117, y + 46, 30, 18, Component.literal("+0.5"), () -> {
-					saturation = Math.round((saturation + 0.5f) * 10f) / 10f;
-					satBox.setValue(formatNumber(saturation));
-				}, 0xFF4ADE80).withTooltipText("Increase saturation by 0.5")
-			);
-
-			StyledButton[] toggleHolder = new StyledButton[1];
-			toggleHolder[0] = new StyledButton(x, y + 74, Math.min(200, width), 20, alwaysEatLabel(canAlwaysEat), () -> {
-				canAlwaysEat = !canAlwaysEat;
-				toggleHolder[0].setMessage(alwaysEatLabel(canAlwaysEat));
-				toggleHolder[0].setHighlighted(canAlwaysEat);
-				emit(ctx);
-			}, 0xFF4ADE80)
-				.setHighlighted(canAlwaysEat)
-				.withTooltipText("Allow eating even when hunger bar is full");
-			ctx.addWidget().accept(toggleHolder[0]);
-		}
-
-		private void emit(EditorContext ctx) {
-			ctx.onValueChanged().accept(new FoodProperties(nutrition, saturation, canAlwaysEat));
-		}
-
-		private static Component alwaysEatLabel(boolean val) {
-			return Component.literal("Can Always Eat: ")
-				.append(Component.literal(val ? "ON" : "OFF").withStyle(val ? ChatFormatting.GREEN : ChatFormatting.RED));
-		}
-
-		@Override
-		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
-			graphics.text(ctx.font(), "Nutrition (hunger points):", x, y, 0xFF94A3B8);
-			graphics.text(ctx.font(), "Saturation (float):", x, y + 34, 0xFF94A3B8);
-			if (errorText != null) {
-				graphics.text(ctx.font(), "✗ " + errorText, x, y + 100, 0xFFF87171);
-			}
-		}
-	}
-
-	// --- Consumable ---
-	private static final class ConsumableModule implements ComponentEditorModule {
-		private Consumable current;
-		private float seconds = Consumable.DEFAULT_CONSUME_SECONDS;
-		private int animIndex = 1;
-		private boolean particles = true;
-		private String errorText = null;
-
-		@Override
-		public boolean supports(DataComponentType<?> type, Object currentValue) {
-			return type == DataComponents.CONSUMABLE || currentValue instanceof Consumable;
-		}
-
-		@Override
-		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			current = ctx.currentValue() instanceof Consumable c
-				? c
-				: new Consumable(Consumable.DEFAULT_CONSUME_SECONDS, ItemUseAnimation.EAT, SoundEvents.GENERIC_EAT, true, List.of());
-			seconds = current.consumeSeconds();
-			particles = current.hasConsumeParticles();
-			ItemUseAnimation[] anims = ItemUseAnimation.values();
-			animIndex = 0;
-			for (int i = 0; i < anims.length; i++) {
-				if (anims[i] == current.animation()) {
-					animIndex = i;
-					break;
-				}
-			}
-			errorText = null;
-
-			EditBox secBox = new EditBox(ctx.font(), x, y + 12, 80, 18, Component.literal("Seconds"));
-			secBox.setValue(formatNumber(seconds));
-			secBox.setResponder(t -> {
-				try {
-					float val = Float.parseFloat(t.trim());
-					if (val < 0f || Float.isNaN(val) || Float.isInfinite(val)) {
-						errorText = "Seconds >= 0";
-						return;
-					}
-					seconds = val;
-					errorText = null;
-					emit(ctx);
-				} catch (NumberFormatException e) {
-					errorText = "Invalid float";
-				}
-			});
-			ctx.addWidget().accept(secBox);
-
-			ctx.addWidget().accept(
-				new StyledButton(x + 84, y + 12, 30, 18, Component.literal("-0.2"), () -> {
-					seconds = Math.max(0f, Math.round((seconds - 0.2f) * 10f) / 10f);
-					secBox.setValue(formatNumber(seconds));
-				}, 0xFFF87171).withTooltipText("Decrease consume time by 0.2s")
-			);
-			ctx.addWidget().accept(
-				new StyledButton(x + 117, y + 12, 30, 18, Component.literal("+0.2"), () -> {
-					seconds = Math.round((seconds + 0.2f) * 10f) / 10f;
-					secBox.setValue(formatNumber(seconds));
-				}, 0xFF4ADE80).withTooltipText("Increase consume time by 0.2s")
-			);
-
-			StyledButton[] partHolder = new StyledButton[1];
-			int partX = x + 152;
-			int partW = Math.max(76, Math.min(110, x + width - partX));
-			if (partX + 70 <= x + width) {
-				partHolder[0] = new StyledButton(partX, y + 12, partW, 18, particlesLabel(particles), () -> {
-					particles = !particles;
-					partHolder[0].setMessage(particlesLabel(particles));
-					partHolder[0].setHighlighted(particles);
-					emit(ctx);
-				}, 0xFF4ADE80)
-					.setHighlighted(particles)
-					.withTooltipText("Toggle eating/drinking particle effects");
-				ctx.addWidget().accept(partHolder[0]);
-			}
-
-			ctx.addWidget().accept(
-				new StyledButton(x, y + height - 20, width, 18, Component.literal("✦ Open Consumable Studio (Effects)…"), () -> {
-					Minecraft mc = Minecraft.getInstance();
-					mc.gui.setScreen(new com.cneditclient.ui.ConsumableStudioScreen(
-						mc.gui.screen(),
-						current,
-						updated -> {
-							current = updated;
-							ctx.onValueChanged().accept(updated);
-						}
-					));
-				}, 0xFF38BDF8).withTooltipText("Edit on-consume status effects, milk clear, random teleport & animation")
-			);
-
-			// Scrollable Animation Picker (replaces cycling through 11 animations!)
-			List<RegistrySearchList.Entry> animEntries = new ArrayList<>();
-			for (ItemUseAnimation a : anims) {
-				animEntries.add(RegistrySearchList.Entry.of(a.getSerializedName(), a.getSerializedName()));
-			}
-			int listY = y + 46;
-			int listH = Math.max(40, height - 74);
-			RegistrySearchList animList = new RegistrySearchList(ctx.font(), x, listY, width, listH, animEntries, entry -> {
-				for (int i = 0; i < anims.length; i++) {
-					if (anims[i].getSerializedName().equals(entry.id())) {
-						animIndex = i;
-						emit(ctx);
-						break;
-					}
-				}
-			}).withSelectedId(anims[animIndex].getSerializedName());
-			ctx.addWidget().accept(animList);
-		}
-
-		private void emit(EditorContext ctx) {
-			ItemUseAnimation anim = ItemUseAnimation.values()[animIndex];
-			current = new Consumable(seconds, anim, current.sound(), particles, current.onConsumeEffects());
-			ctx.onValueChanged().accept(current);
-		}
-
-		private static Component animLabel(ItemUseAnimation anim) {
-			return Component.literal("Animation: ")
-				.append(Component.literal(anim.getSerializedName()).withStyle(ChatFormatting.AQUA));
-		}
-
-		private static Component particlesLabel(boolean val) {
-			return Component.literal("Particles: ")
-				.append(Component.literal(val ? "ON" : "OFF").withStyle(val ? ChatFormatting.GREEN : ChatFormatting.RED));
-		}
-
-		@Override
-		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
-			graphics.text(ctx.font(), "Consume Seconds & Particles:", x, y, 0xFF94A3B8);
-			graphics.text(ctx.font(), "Use Animation (click to select):", x, y + 34, 0xFF94A3B8);
-			if (errorText != null) {
-				graphics.text(ctx.font(), "✗ " + errorText, x, y + 98, 0xFFF87171);
-			}
-		}
-	}
-
-	// --- Equippable ---
-	private static final class EquippableModule implements ComponentEditorModule {
-		private Equippable current;
-		private int slotIndex = 0;
-
-		@Override
-		public boolean supports(DataComponentType<?> type, Object currentValue) {
-			return type == DataComponents.EQUIPPABLE || currentValue instanceof Equippable;
-		}
-
-		@Override
-		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			current = ctx.currentValue() instanceof Equippable eq ? eq : Equippable.builder(EquipmentSlot.HEAD).build();
-			EquipmentSlot[] slots = EquipmentSlot.values();
-			slotIndex = 0;
-			for (int i = 0; i < slots.length; i++) {
-				if (slots[i] == current.slot()) {
-					slotIndex = i;
-					break;
-				}
-			}
-
-			int bw = Math.min(210, width);
-			StyledButton[] slotHolder = new StyledButton[1];
-			slotHolder[0] = new StyledButton(x, y + 12, bw, 20, slotLabel(slots[slotIndex]), () -> {
-				slotIndex = (slotIndex + 1) % slots.length;
-				slotHolder[0].setMessage(slotLabel(slots[slotIndex]));
-				emit(ctx, slots[slotIndex], current.dispensable(), current.swappable(), current.damageOnHurt());
-			}, 0xFF38BDF8).withTooltipText("Cycle target equipment slot");
-			ctx.addWidget().accept(slotHolder[0]);
-
-			StyledButton[] swapHolder = new StyledButton[1];
-			swapHolder[0] = new StyledButton(x, y + 38, bw, 20, toggleLabel("Swappable", current.swappable()), () -> {
-				boolean next = !current.swappable();
-				swapHolder[0].setMessage(toggleLabel("Swappable", next));
-				swapHolder[0].setHighlighted(next);
-				emit(ctx, current.slot(), current.dispensable(), next, current.damageOnHurt());
-			}, 0xFF4ADE80)
-				.setHighlighted(current.swappable())
-				.withTooltipText("Allow swapping by right-clicking");
-			ctx.addWidget().accept(swapHolder[0]);
-
-			StyledButton[] dispHolder = new StyledButton[1];
-			dispHolder[0] = new StyledButton(x, y + 62, bw, 20, toggleLabel("Dispensable", current.dispensable()), () -> {
-				boolean next = !current.dispensable();
-				dispHolder[0].setMessage(toggleLabel("Dispensable", next));
-				dispHolder[0].setHighlighted(next);
-				emit(ctx, current.slot(), next, current.swappable(), current.damageOnHurt());
-			}, 0xFF4ADE80)
-				.setHighlighted(current.dispensable())
-				.withTooltipText("Allow dispensers to equip this item");
-			ctx.addWidget().accept(dispHolder[0]);
-
-			StyledButton[] dmgHolder = new StyledButton[1];
-			dmgHolder[0] = new StyledButton(x, y + 86, bw, 20, toggleLabel("Damage on Hurt", current.damageOnHurt()), () -> {
-				boolean next = !current.damageOnHurt();
-				dmgHolder[0].setMessage(toggleLabel("Damage on Hurt", next));
-				dmgHolder[0].setHighlighted(next);
-				emit(ctx, current.slot(), current.dispensable(), current.swappable(), next);
-			}, 0xFFF59E0B)
-				.setHighlighted(current.damageOnHurt())
-				.withTooltipText("Lose durability when the wearer takes damage");
-			ctx.addWidget().accept(dmgHolder[0]);
-		}
-
-		private void emit(EditorContext ctx, EquipmentSlot slot, boolean dispensable, boolean swappable, boolean damageOnHurt) {
-			current = new Equippable(
-				slot,
-				current.equipSound(),
-				current.assetId(),
-				current.cameraOverlay(),
-				current.allowedEntities(),
-				dispensable,
-				swappable,
-				damageOnHurt,
-				current.equipOnInteract(),
-				current.canBeSheared(),
-				current.shearingSound()
-			);
-			ctx.onValueChanged().accept(current);
-		}
-
-		private static Component slotLabel(EquipmentSlot slot) {
-			return Component.literal("Slot: ")
-				.append(Component.literal(slot.getSerializedName()).withStyle(ChatFormatting.AQUA));
-		}
-
-		private static Component toggleLabel(String name, boolean val) {
-			return Component.literal(name + ": ")
-				.append(Component.literal(val ? "ON" : "OFF").withStyle(val ? ChatFormatting.GREEN : ChatFormatting.RED));
-		}
-
-		@Override
-		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
-			graphics.text(ctx.font(), "Equipment Slot & Behavior:", x, y, 0xFF94A3B8);
-		}
-	}
-
-	// --- Use Cooldown ---
-	private static final class UseCooldownModule implements ComponentEditorModule {
-		private float seconds = 1.0f;
-		private Identifier groupId = null;
-		private String errorText = null;
-
-		@Override
-		public boolean supports(DataComponentType<?> type, Object currentValue) {
-			return type == DataComponents.USE_COOLDOWN || currentValue instanceof UseCooldown;
-		}
-
-		@Override
-		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			UseCooldown current = ctx.currentValue() instanceof UseCooldown uc ? uc : new UseCooldown(1.0f);
-			seconds = current.seconds();
-			groupId = current.cooldownGroup().orElse(null);
-			errorText = null;
-
-			EditBox secBox = new EditBox(ctx.font(), x, y + 12, 80, 18, Component.literal("Seconds"));
-			secBox.setValue(formatNumber(seconds));
-			secBox.setResponder(t -> {
-				try {
-					float val = Float.parseFloat(t.trim());
-					if (val <= 0f || Float.isNaN(val) || Float.isInfinite(val)) {
-						errorText = "Seconds must be > 0";
-						return;
-					}
-					seconds = val;
-					errorText = null;
-					emit(ctx);
-				} catch (NumberFormatException e) {
-					errorText = "Invalid seconds";
-				}
-			});
-			ctx.addWidget().accept(secBox);
-
-			ctx.addWidget().accept(
-				new StyledButton(x + 84, y + 12, 30, 18, Component.literal("-0.5"), () -> {
-					seconds = Math.max(0.1f, Math.round((seconds - 0.5f) * 10f) / 10f);
-					secBox.setValue(formatNumber(seconds));
-				}, 0xFFF87171).withTooltipText("Decrease cooldown by 0.5s")
-			);
-			ctx.addWidget().accept(
-				new StyledButton(x + 117, y + 12, 30, 18, Component.literal("+0.5"), () -> {
-					seconds = Math.round((seconds + 0.5f) * 10f) / 10f;
-					secBox.setValue(formatNumber(seconds));
-				}, 0xFF4ADE80).withTooltipText("Increase cooldown by 0.5s")
-			);
-
-			EditBox groupBox = new EditBox(ctx.font(), x, y + 48, Math.min(240, width), 18, Component.literal("Cooldown Group"));
-			groupBox.setMaxLength(128);
-			groupBox.setHint(Component.literal("optional, e.g. minecraft:ender_pearl"));
-			groupBox.setValue(groupId != null ? groupId.toString() : "");
-			groupBox.setResponder(t -> {
-				String trimmed = t.trim();
-				if (trimmed.isEmpty()) {
-					groupId = null;
-					errorText = null;
-					emit(ctx);
-					return;
-				}
-				Identifier parsed = Identifier.tryParse(trimmed);
-				if (parsed == null) {
-					errorText = "Invalid Identifier (namespace:path)";
-					return;
-				}
-				groupId = parsed;
-				errorText = null;
-				emit(ctx);
-			});
-			ctx.addWidget().accept(groupBox);
-		}
-
-		private void emit(EditorContext ctx) {
-			ctx.onValueChanged().accept(new UseCooldown(seconds, Optional.ofNullable(groupId)));
-		}
-
-		@Override
-		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
-			graphics.text(ctx.font(), "Cooldown Seconds (> 0):", x, y, 0xFF94A3B8);
-			graphics.text(ctx.font(), "Cooldown Group (optional Identifier):", x, y + 36, 0xFF94A3B8);
-			if (errorText != null) {
-				graphics.text(ctx.font(), "✗ " + errorText, x, y + 72, 0xFFF87171);
-			}
-		}
-	}
-
 	// --- Identifier (item_model, tooltip_style) ---
 	private static final class IdentifierModule implements ComponentEditorModule {
 		private boolean valid = true;
@@ -1281,8 +744,6 @@ public final class EditorModules {
 
 	// --- Enchantable ---
 	private static final class EnchantableModule implements ComponentEditorModule {
-		private String errorText = null;
-
 		@Override
 		public boolean supports(DataComponentType<?> type, Object currentValue) {
 			return type == DataComponents.ENCHANTABLE || currentValue instanceof Enchantable;
@@ -1290,53 +751,11 @@ public final class EditorModules {
 
 		@Override
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			errorText = null;
 			int current = ctx.currentValue() instanceof Enchantable e ? e.value() : 15;
-
-			EditBox box = new EditBox(ctx.font(), x, y + 12, Math.min(160, width), 20, Component.literal("Enchantability"));
-			box.setValue(Integer.toString(current));
-			box.setResponder(text -> {
-				try {
-					int parsed = Integer.parseInt(text.trim());
-					if (parsed < 1) {
-						errorText = "Must be >= 1";
-						return;
-					}
-					errorText = null;
-					ctx.onValueChanged().accept(new Enchantable(parsed));
-				} catch (NumberFormatException e) {
-					errorText = "Invalid integer";
-				}
-			});
-			ctx.addWidget().accept(box);
-
-			int btnY = y + 38;
-			int[] deltas = {-5, -1, 1, 5};
-			int bx = x;
-			for (int d : deltas) {
-				String label = d > 0 ? "+" + d : Integer.toString(d);
-				int accent = d > 0 ? 0xFF4ADE80 : 0xFFF87171;
-				ctx.addWidget().accept(
-					new StyledButton(bx, btnY, 38, 20, Component.literal(label), () -> {
-						int base = 1;
-						try {
-							base = Integer.parseInt(box.getValue().trim());
-						} catch (NumberFormatException ignored) {
-						}
-						int next = Math.max(1, base + d);
-						box.setValue(Integer.toString(next));
-					}, accent).withTooltipText("Adjust enchantability by " + label)
-				);
-				bx += 42;
-			}
-		}
-
-		@Override
-		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
-			graphics.text(ctx.font(), "Enchantability Value (>= 1):", x, y, 0xFF94A3B8);
-			if (errorText != null) {
-				graphics.text(ctx.font(), "✗ " + errorText, x, y + 64, 0xFFF87171);
-			}
+			com.cneditclient.ui.FormBuilder form = new com.cneditclient.ui.FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
+			form.number("Enchantability", "Higher values give better enchanting table results. Gold: 22 / 25, iron: 9 / 14, diamond: 10, netherite: 15, books: 1.",
+				current, 1, Integer.MAX_VALUE, 1, true, v -> ctx.onValueChanged().accept(new Enchantable((int) v)));
+			form.note("Which enchantments are offered depends on the item's tags; this value only affects their quality.");
 		}
 	}
 
@@ -1427,19 +846,25 @@ public final class EditorModules {
 							ctx.onValueChanged().accept(updated);
 						}
 					));
-				}, 0xFF38BDF8).withTooltipText("Open Potion & Effects Studio with fuzzy search & effect editing")
+				}, 0xFF38BDF8).withTooltipText("Edit the base potion, colour, custom name and custom effects")
 			);
 		}
 
 		@Override
 		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
 			int py = y + 26;
-			String colorStr = currentVal.customColor().map(c -> String.format("#%06X", c & 0xFFFFFF)).orElse("Default");
-			graphics.text(ctx.font(), "Custom Color: " + colorStr, x, py, 0xFF94A3B8);
-			if (currentVal.customColor().isPresent()) {
-				graphics.fill(x + width - 16, py, x + width - 4, py + 9, 0xFF000000 | currentVal.customColor().get());
+			String base = currentVal.potion().map(h -> h.unwrapKey().map(k -> k.identifier().getPath()).orElse("custom")).orElse("none");
+			graphics.text(ctx.font(), "Base potion: " + base, x, py, 0xFF94A3B8);
+			py += 12;
+			String colorStr = currentVal.customColor().map(c -> String.format("#%06X", c & 0xFFFFFF)).orElse("default (from effects)");
+			graphics.text(ctx.font(), "Colour: " + colorStr, x, py, 0xFF94A3B8);
+			graphics.fill(x + width - 16, py, x + width - 4, py + 9, 0xFF000000 | currentVal.getColor());
+			py += 12;
+			if (currentVal.customName().isPresent()) {
+				graphics.text(ctx.font(), ctx.font().plainSubstrByWidth("Name key: …potion.effect." + currentVal.customName().get(), width), x, py, 0xFF94A3B8);
+				py += 12;
 			}
-			py += 14;
+			py += 2;
 			List<MobEffectInstance> effs = currentVal.customEffects();
 			graphics.text(ctx.font(), "Custom Effects (" + effs.size() + "):", x, py, 0xFF94A3B8);
 			py += 14;

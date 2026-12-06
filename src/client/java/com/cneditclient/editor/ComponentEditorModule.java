@@ -26,7 +26,15 @@ public interface ComponentEditorModule {
 		Object currentValue,
 		Consumer<AbstractWidget> addWidget,
 		Consumer<Object> onValueChanged,
-		Consumer<String> setStatusMessage
+		Consumer<String> setStatusMessage,
+		Runnable requestRebuild,
+		/** The item being edited (live working copy), e.g. for "preview at destination" in Text Studio. */
+		java.util.function.Supplier<net.minecraft.world.item.ItemStack> stack
 	) {
+		/** Stores a new value and rebuilds the editor so every widget reflects it. */
+		public void commitAndRebuild(Object value) {
+			onValueChanged.accept(value);
+			requestRebuild.run();
+		}
 	}
 }

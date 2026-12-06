@@ -2,303 +2,411 @@ package com.cneditclient.ui;
 
 import com.cneditclient.editor.RegistrySearchList;
 import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
 
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.function.Consumer;
 
 /**
- * Full-screen Enchantment Studio:
- * - Left pane: Active enchantments with click-to-select, level stepper, quick presets (Max/10/255), and delete.
- * - Right pane: Fuzzy-searchable list of all registered Enchantments.
+ * Full-screen studio for {@code enchantments} / {@code stored_enchantments}.
+ * <p>
+ * Left: enchantments on the item (click a row to select it, × to remove it), "+ Add enchantment" searchable dropdown.
+ * Right: editor for the selected enchantment: type (dropdown), level 1–255 (typed, with I–V / max / 10 / 255 presets),
+ * plus hints for the vanilla max level, supported items and incompatibilities.
  */
 public class EnchantmentStudioScreen extends Screen {
 	private static final int COL_BG_OUTER = 0xEE0F172A;
 	private static final int COL_BG_PANE = 0xDD111827;
 	private static final int COL_BORDER = 0xFF334155;
-	private static final int COL_TEXT_PRIMARY = 0xFFF1F5F9;
-	private static final int COL_TEXT_MUTED = 0xFF94A3B8;
-	private static final int COL_ACCENT_BLUE = 0xFF3B82F6;
-	private static final int COL_ACCENT_GREEN = 0xFF22C55E;
-	private static final int COL_ACCENT_RED = 0xFFEF4444;
-	private static final int COL_ACCENT_PURPLE = 0xFFA855F7;
-	private static final int LIST_ROW_H = 22;
+	private static final int COL_TEXT = 0xFFF1F5F9;
+	private static final int COL_MUTED = 0xFF94A3B8;
+	private static final int COL_GREEN = 0xFF22C55E;
+	private static final int COL_RED = 0xFFEF4444;
+	private static final int COL_PURPLE = 0xFFA855F7;
+	private static final int COL_WARN = 0xFFFBBF24;
+	private static final int ROW_H = 20;
+	private static final int X_W = 14;
+	private static final int MAX_LEVEL = 255;
+
+	private static final class Row {
+		Holder<Enchantment> holder;
+		int level;
+
+		Row(Holder<Enchantment> holder, int level) {
+			this.holder = holder;
+			this.level = level;
+		}
+	}
 
 	private final Screen parent;
 	private final HolderLookup.Provider registries;
 	private final Consumer<ItemEnchantments> onSave;
-	private final Map<Holder<Enchantment>, Integer> activeMap = new LinkedHashMap<>();
+	private final List<Row> rows = new ArrayList<>();
 
-	private List<Holder<Enchantment>> activeKeys = new ArrayList<>();
-	private Holder<Enchantment> selectedHolder = null;
-	private int draftLevel = 1;
-	private String draftSearch = "";
+	private int selected;
 	private double listScroll = 0;
 
 	private int panelX, panelY, panelW, panelH;
 	private int leftX, leftY, leftW, leftH;
 	private int rightX, rightY, rightW, rightH;
-	private int listY, listH;
+	private int listX, listY, listW, listH;
 
 	public EnchantmentStudioScreen(Screen parent, HolderLookup.Provider registries, ItemEnchantments initial, Consumer<ItemEnchantments> onSave) {
 		super(Component.literal("Enchantment Studio"));
 		this.parent = parent;
-		this.registries = registries;
+		HolderLookup.Provider reg = registries;
+		if (reg == null && Minecraft.getInstance().level != null) {
+			reg = Minecraft.getInstance().level.registryAccess();
+		}
+		this.registries = reg;
 		this.onSave = onSave;
 		if (initial != null) {
 			for (var entry : initial.entrySet()) {
-				activeMap.put(entry.getKey(), entry.getIntValue());
+				rows.add(new Row(entry.getKey(), entry.getIntValue()));
 			}
 		}
-		refreshKeys();
-		if (!activeKeys.isEmpty()) {
-			selectedHolder = activeKeys.getFirst();
-			draftLevel = activeMap.getOrDefault(selectedHolder, 1);
-		}
+		this.selected = rows.isEmpty() ? -1 : 0;
 	}
 
-	private void refreshKeys() {
-		activeKeys = new ArrayList<>(activeMap.keySet());
-	}
+	// ---------------------------------------------------------------- model helpers
 
 	private List<Holder.Reference<Enchantment>> allEnchantments() {
 		if (registries == null) return List.of();
 		return registries.lookup(Registries.ENCHANTMENT)
 			.map(lookup -> lookup.listElements()
-				.sorted(Comparator.comparing(h -> h.key().identifier().getPath()))
+				.sorted(Comparator.comparing(h -> h.value().description().getString()))
 				.toList())
 			.orElse(List.of());
 	}
 
+	private Holder<Enchantment> holder(String id) {
+		for (var h : allEnchantments()) {
+			if (h.key().identifier().toString().equals(id)) return h;
+		}
+		return null;
+	}
+
+	private int indexOf(String id) {
+		for (int i = 0; i < rows.size(); i++) {
+			if (Choices.id(rows.get(i).holder).equals(id)) return i;
+		}
+		return -1;
+	}
+
+	private boolean hasSelection() {
+		return selected >= 0 && selected < rows.size();
+	}
+
+	private static String name(Holder<Enchantment> h) {
+		return h.value().description().getString();
+	}
+
+	public static String roman(int level) {
+		String[] r = {"", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"};
+		return level >= 1 && level <= 10 ? r[level] : String.valueOf(level);
+	}
+
+	/** Names of enchantments currently on the item that cannot normally be combined with {@code h}. */
+	private List<String> conflictsOnItem(Holder<Enchantment> h) {
+		List<String> out = new ArrayList<>();
+		String id = Choices.id(h);
+		for (Row r : rows) {
+			if (Choices.id(r.holder).equals(id)) continue;
+			try {
+				if (!Enchantment.areCompatible(h, r.holder)) out.add(name(r.holder));
+			} catch (RuntimeException ignored) {
+				// unbound tag in exclusive set — treat as compatible
+			}
+		}
+		return out;
+	}
+
+	private static List<String> exclusiveNames(Holder<Enchantment> h) {
+		List<String> out = new ArrayList<>();
+		try {
+			var set = h.value().exclusiveSet();
+			set.stream().forEach(o -> {
+				if (!Choices.id(o).equals(Choices.id(h))) out.add(o.value().description().getString());
+			});
+			if (out.isEmpty() && set.unwrapKey().isPresent()) {
+				out.add("#" + set.unwrapKey().get().location());
+			}
+		} catch (RuntimeException ignored) {
+		}
+		return out;
+	}
+
+	private static String supportedItems(Holder<Enchantment> h) {
+		var set = h.value().getSupportedItems();
+		return set.unwrapKey().map(k -> "#" + Choices.shortId(k.location().toString()))
+			.orElse(set.size() + " item" + (set.size() == 1 ? "" : "s"));
+	}
+
 	private ItemEnchantments buildResult() {
 		ItemEnchantments.Mutable mut = new ItemEnchantments.Mutable(ItemEnchantments.EMPTY);
-		for (var e : activeMap.entrySet()) {
-			mut.set(e.getKey(), Math.max(1, Math.min(255, e.getValue())));
+		for (Row r : rows) {
+			mut.set(r.holder, Math.max(1, Math.min(MAX_LEVEL, r.level)));
 		}
 		return mut.toImmutable();
 	}
 
+	private List<RegistrySearchList.Entry> pickerEntries(String forReplacingId) {
+		List<RegistrySearchList.Entry> out = new ArrayList<>();
+		for (var h : allEnchantments()) {
+			String id = h.key().identifier().toString();
+			String label = name(h) + "  (max " + roman(h.value().getMaxLevel()) + ")";
+			if (indexOf(id) >= 0 && !id.equals(forReplacingId)) {
+				label += "  ✓ on item";
+			} else {
+				List<String> c = conflictsOnItem(h);
+				if (forReplacingId != null) {
+					c.removeIf(n -> hasSelection() && n.equals(name(rows.get(selected).holder)));
+				}
+				if (!c.isEmpty()) label += "  ⚠ conflicts with " + String.join(", ", c);
+			}
+			out.add(RegistrySearchList.Entry.of(id, label));
+		}
+		return out;
+	}
+
+	// ---------------------------------------------------------------- layout
+
 	@Override
 	protected void init() {
 		this.clearWidgets();
-		refreshKeys();
-
-		int marginX = Math.max(12, Math.min(36, this.width / 14));
-		int marginY = Math.max(10, Math.min(24, this.height / 16));
+		int marginX = Math.max(8, Math.min(30, this.width / 16));
+		int marginY = Math.max(8, Math.min(20, this.height / 18));
 		panelX = marginX;
 		panelY = marginY;
 		panelW = this.width - marginX * 2;
 		panelH = this.height - marginY * 2;
 
-		int headerH = 30;
-		int contentY = panelY + headerH + 4;
-		int contentH = panelH - headerH - 12;
-
-		leftW = Math.max(165, Math.min(240, (int) (panelW * 0.38)));
+		int contentY = panelY + 34;
+		int contentH = panelH - 42;
+		leftW = Math.max(170, Math.min(260, (int) (panelW * 0.38)));
 		leftX = panelX + 8;
 		leftY = contentY;
 		leftH = contentH;
-
 		rightX = leftX + leftW + 8;
 		rightY = contentY;
 		rightW = panelX + panelW - rightX - 8;
 		rightH = contentH;
 
-		// Header buttons
-		int cancelW = 62;
-		int saveW = 92;
-		this.addRenderableWidget(
-			new StyledButton(panelX + panelW - cancelW - 8, panelY + 6, cancelW, 18, Component.literal("Cancel"), this::onClose)
-		);
-		this.addRenderableWidget(
-			new StyledButton(panelX + panelW - cancelW - saveW - 14, panelY + 6, saveW, 18, Component.literal("Save & Close"), () -> {
-				if (onSave != null) onSave.accept(buildResult());
-				this.onClose();
-			}, COL_ACCENT_GREEN).withTooltipText("Apply enchantments back to the item")
-		);
+		this.addRenderableWidget(new StyledButton(panelX + panelW - 70, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose)
+			.withTooltipText("Discard all changes made in this studio"));
+		this.addRenderableWidget(new StyledButton(panelX + panelW - 70 - 98, panelY + 8, 92, 18, Component.literal("Save & Close"), () -> {
+			if (onSave != null) onSave.accept(buildResult());
+			onClose();
+		}, COL_GREEN).withTooltipText("Write the enchantments back to the item"));
 
-		listY = leftY + 20;
-		listH = Math.max(40, leftH - 26);
+		buildLeftPane();
+		buildRightPane();
+	}
 
-		// Right pane: Fuzzy Search + Level controls
-		int rx = rightX + 8;
-		int rw = rightW - 16;
-		int cy = rightY + 20;
+	private void buildLeftPane() {
+		int x = leftX + 8;
+		int w = leftW - 16;
+		this.addRenderableWidget(new TextLabel(x, leftY + 6, w, 12, Component.literal("Enchantments (" + rows.size() + ")"), FormBuilder.COL_HEADING));
+		listX = x;
+		listY = leftY + 22;
+		listW = w;
+		listH = Math.max(ROW_H * 2, leftY + leftH - listY - 30);
 
-		RegistrySearchList.SearchEditBox searchBox = new RegistrySearchList.SearchEditBox(this.font, rx, cy, rw, 18, Component.literal("Search"));
-		searchBox.setHint(Component.literal("Search enchantment (e.g. sharp, prot, mend)…"));
-		searchBox.setValue(draftSearch);
+		int by = listY + listH + 6;
+		int clearW = 64;
+		StyledButton add = FormBuilder.actionDropdown(this.font, x, by, w - clearW - 4, "enchantment to add", pickerEntries(null),
+			"+ Add enchantment", false, pick -> {
+				int existing = indexOf(pick.id());
+				if (existing >= 0) {
+					selected = existing;
+					return;
+				}
+				Holder<Enchantment> h = holder(pick.id());
+				if (h == null) return;
+				rows.add(new Row(h, Math.max(1, h.value().getMaxLevel())));
+				selected = rows.size() - 1;
+				listScroll = Double.MAX_VALUE;
+			});
+		add.withTooltipText("Pick an enchantment to add. It is added at its vanilla max level; change the level on the right.\n"
+			+ "Picking one that is already on the item selects it.");
+		add.active = registries != null;
+		this.addRenderableWidget(add);
+		StyledButton clear = new StyledButton(x + w - clearW, by, clearW, 18, Component.literal("Clear all"), () -> {
+			rows.clear();
+			selected = -1;
+			this.init();
+		}, COL_RED).withTooltipText("Remove every enchantment from the list (Cancel still discards this)");
+		clear.active = !rows.isEmpty();
+		this.addRenderableWidget(clear);
+	}
 
-		List<RegistrySearchList.Entry> entries = new ArrayList<>();
-		Map<String, Holder<Enchantment>> byId = new LinkedHashMap<>();
-		for (var h : allEnchantments()) {
-			String id = h.key().identifier().toString();
-			String name = h.value().description().getString();
-			byId.put(id, h);
-			entries.add(RegistrySearchList.Entry.of(id, name));
+	private int rightScroll = 0;
+	private int rightScrollFor = -1;
+	private ScrollPane rightPane;
+	private java.util.function.Consumer<net.minecraft.client.gui.components.AbstractWidget> rightAdd = this::addRenderableWidget;
+
+	private void buildRightPane() {
+		if (rightScrollFor != selected) {
+			rightScroll = 0;
+			rightScrollFor = selected;
 		}
-
-		int controlsH = 74;
-		int listHeight = Math.max(50, rightH - 44 - controlsH);
-		String selId = selectedHolder != null ? selectedHolder.unwrapKey().map(k -> k.identifier().toString()).orElse("") : "";
-		RegistrySearchList list = new RegistrySearchList(this.font, rx, cy + 21, rw, listHeight, entries, entry -> {
-			Holder<Enchantment> h = byId.get(entry.id());
-			if (h != null) {
-				selectedHolder = h;
-				draftLevel = activeMap.getOrDefault(h, Math.max(1, draftLevel));
-				this.init();
-			}
-		}).withSelectedId(selId);
-		list.setFilter(draftSearch);
-		searchBox.linkList(list);
-		searchBox.setResponder(q -> {
-			draftSearch = q;
-			list.setFilter(q);
-		});
-		this.addRenderableWidget(searchBox);
-		this.addRenderableWidget(list);
-
-		cy += 21 + listHeight + 8;
-
-		// Level stepper + quick presets
-		int stepW = 18;
-		int lvlBoxW = 42;
-		this.addRenderableWidget(
-			new StyledButton(rx, cy, stepW, 18, Component.literal("-"), () -> {
-				draftLevel = Math.max(1, draftLevel - 1);
-				if (selectedHolder != null && activeMap.containsKey(selectedHolder)) {
-					activeMap.put(selectedHolder, draftLevel);
-				}
-				this.init();
-			})
-		);
-		EditBox lvlBox = new EditBox(this.font, rx + stepW + 2, cy, lvlBoxW, 18, Component.literal("Lv"));
-		lvlBox.setValue(String.valueOf(draftLevel));
-		lvlBox.setResponder(t -> {
-			try {
-				int v = Integer.parseInt(t.trim());
-				if (v >= 1 && v <= 255) {
-					draftLevel = v;
-				}
-			} catch (NumberFormatException ignored) {}
-		});
-		this.addRenderableWidget(lvlBox);
-		this.addRenderableWidget(
-			new StyledButton(rx + stepW + 4 + lvlBoxW, cy, stepW, 18, Component.literal("+"), () -> {
-				draftLevel = Math.min(255, draftLevel + 1);
-				if (selectedHolder != null && activeMap.containsKey(selectedHolder)) {
-					activeMap.put(selectedHolder, draftLevel);
-				}
-				this.init();
-			})
-		);
-
-		int px = rx + stepW * 2 + lvlBoxW + 10;
-		int maxVanilla = selectedHolder != null ? selectedHolder.value().getMaxLevel() : 5;
-		this.addRenderableWidget(
-			new StyledButton(px, cy, 46, 18, Component.literal("Max(" + maxVanilla + ")"), () -> {
-				draftLevel = maxVanilla;
-				if (selectedHolder != null) activeMap.put(selectedHolder, draftLevel);
-				this.init();
-			}).withTooltipText("Set to Vanilla max level")
-		);
-		px += 49;
-		if (px + 34 <= rx + rw) {
-			this.addRenderableWidget(
-				new StyledButton(px, cy, 34, 18, Component.literal("Lv10"), () -> {
-					draftLevel = 10;
-					if (selectedHolder != null) activeMap.put(selectedHolder, draftLevel);
-					this.init();
-				})
-			);
-			px += 37;
-		}
-		if (px + 40 <= rx + rw) {
-			this.addRenderableWidget(
-				new StyledButton(px, cy, 40, 18, Component.literal("Lv255"), () -> {
-					draftLevel = 255;
-					if (selectedHolder != null) activeMap.put(selectedHolder, draftLevel);
-					this.init();
-				}, COL_ACCENT_PURPLE)
-			);
-		}
-
-		cy += 24;
-		boolean alreadyActive = selectedHolder != null && activeMap.containsKey(selectedHolder);
-		this.addRenderableWidget(
-			new StyledButton(rx, cy, Math.min(130, rw - 70), 20, Component.literal(alreadyActive ? "Update Level" : "+ Add Enchantment"), () -> {
-				if (selectedHolder != null) {
-					activeMap.put(selectedHolder, Math.max(1, Math.min(255, draftLevel)));
-					this.init();
-				}
-			}, alreadyActive ? COL_ACCENT_BLUE : COL_ACCENT_GREEN)
-		);
-		if (alreadyActive) {
-			this.addRenderableWidget(
-				new StyledButton(rx + Math.min(130, rw - 70) + 6, cy, 62, 20, Component.literal("Remove"), () -> {
-					activeMap.remove(selectedHolder);
-					this.init();
-				}, COL_ACCENT_RED)
-			);
+		rightPane = new ScrollPane(rightX, rightY, rightW, rightH);
+		rightAdd = rightPane.adder(this::addRenderableWidget);
+		int bottom = buildRightPaneContent();
+		int clamped = rightPane.finish(bottom, rightScroll, v -> { rightScroll = v; this.init(); });
+		if (clamped != rightScroll) {
+			rightScroll = clamped;
+			this.init();
 		}
 	}
+
+	/** @return the y where the content ended */
+	private int buildRightPaneContent() {
+		int x = rightX + 8;
+		int w = rightW - 16;
+		FormBuilder form = new FormBuilder(this.font, rightAdd, x, rightY + 8 - rightScroll, w, Math.min(100, w * 2 / 5));
+		if (registries == null) {
+			form.heading("Enchantments unavailable");
+			form.note("No registry access (not in a world). Enchantments are data-driven and can only be listed while connected to a world.");
+			return form.y();
+		}
+		if (!hasSelection()) return form.y();
+		Row row = rows.get(selected);
+		Holder<Enchantment> h = row.holder;
+		Enchantment ench = h.value();
+		int max = ench.getMaxLevel();
+
+		form.heading(name(h) + "   (" + Choices.id(h) + ")");
+
+		form.dropdown("Enchantment", "Which enchantment this entry is. Switching keeps the level.", pickerEntries(Choices.id(h)),
+			Choices.id(h), name(h), false, pick -> {
+				if (!hasSelection()) return;
+				int existing = indexOf(pick.id());
+				if (existing >= 0 && existing != selected) {
+					selected = existing; // already on the item: just jump to it
+					return;
+				}
+				Holder<Enchantment> nh = holder(pick.id());
+				if (nh != null) rows.get(selected).holder = nh;
+			});
+
+		form.number("Level", "Enchantment level, 1 – 255. Vanilla max for " + name(h) + " is " + max + " (" + roman(max) + ").",
+			row.level, 1, MAX_LEVEL, 1, true, v -> {
+				if (hasSelection()) rows.get(selected).level = (int) v;
+			});
+
+		// Presets: I..V, max, 10, 255
+		int[] presets = {1, 2, 3, 4, 5, max, 10, MAX_LEVEL};
+		String[] labels = {"I", "II", "III", "IV", "V", "Max " + roman(max), "10", "255"};
+		int gap = 3;
+		int py = form.y();
+		int px = x;
+		for (int i = 0; i < presets.length; i++) {
+			int lvl = presets[i];
+			int bw = Math.max(22, this.font.width(labels[i]) + 10);
+			if (px + bw > x + w) {
+				px = x;
+				py += 21;
+			}
+			String tip = i == 5 ? "Set to the vanilla max level (" + max + ")"
+				: lvl > max ? "Set level to " + lvl + " (above vanilla max " + max + ")" : "Set level to " + lvl;
+			rightAdd.accept(new StyledButton(px, py, bw, 18, Component.literal(labels[i]), () -> {
+				if (hasSelection()) rows.get(selected).level = lvl;
+				this.init();
+			}, lvl > max ? COL_PURPLE : 0).setHighlighted(row.level == lvl).withTooltipText(tip));
+			px += bw + gap;
+		}
+		form.gap(py - form.y() + 24);
+
+		form.dynamicNote(() -> {
+			if (!hasSelection()) return null;
+			int lvl = rows.get(selected).level;
+			int m = rows.get(selected).holder.value().getMaxLevel();
+			return lvl > m
+				? Component.literal("⚠ Level " + lvl + " is above the vanilla max of " + m + " — it works, but survival can't produce it.").withStyle(ChatFormatting.GOLD)
+				: Component.literal("Vanilla max level: " + m + " (" + roman(m) + ")").withStyle(ChatFormatting.GRAY);
+		});
+		form.note("Applies to: " + supportedItems(h) + " · min level " + ench.getMinLevel());
+		List<String> excl = exclusiveNames(h);
+		form.note("Incompatible with: " + (excl.isEmpty() ? "nothing" : String.join(", ", excl)));
+		List<String> conflicts = conflictsOnItem(h);
+		if (!conflicts.isEmpty()) {
+			rightAdd.accept(new TextLabel(x, form.y(), w, 10,
+				Component.literal("⚠ Conflicts with " + String.join(", ", conflicts) + " on this item (allowed via commands, impossible in survival)"),
+				COL_WARN));
+			return form.y() + 12;
+		}
+		return form.y();
+	}
+
+	// ---------------------------------------------------------------- rendering & input
 
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		graphics.fill(0, 0, this.width, this.height, 0x88000000);
-		drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER, COL_BORDER);
-		graphics.text(this.font, "Enchantment Studio  (" + activeMap.size() + ")", panelX + 10, panelY + 11, COL_TEXT_PRIMARY);
+		drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER);
+		graphics.text(this.font, "Enchantment Studio", panelX + 10, panelY + 13, COL_TEXT);
 		graphics.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
+		drawPanel(graphics, leftX, leftY, leftW, leftH, COL_BG_PANE);
+		drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANE);
 
-		drawPanel(graphics, leftX, leftY, leftW, leftH, COL_BG_PANE, COL_BORDER);
-		drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANE, COL_BORDER);
-
-		graphics.text(this.font, "Active Enchantments", leftX + 6, leftY + 6, COL_ACCENT_PURPLE);
-		String selName = selectedHolder != null ? selectedHolder.value().description().getString() : "Select an enchantment";
-		graphics.text(this.font, selName, rightX + 8, rightY + 6, COL_ACCENT_BLUE);
-
-		renderActiveList(graphics, mouseX, mouseY);
+		renderList(graphics, mouseX, mouseY);
+		if (registries != null && !hasSelection()) {
+			graphics.text(this.font, rows.isEmpty() ? "No enchantments yet." : "Select an enchantment on the left.", rightX + 10, rightY + 10, COL_MUTED);
+			graphics.text(this.font, "Use \"+ Add enchantment\" to add one.", rightX + 10, rightY + 24, COL_MUTED);
+		}
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+		if (rightPane != null) {
+			rightPane.renderScrollbar(graphics, rightScroll);
+		}
 	}
 
-	private void renderActiveList(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-		int lx = leftX + 4;
-		int lw = leftW - 8;
-		if (activeKeys.isEmpty()) {
-			graphics.text(this.font, "No enchantments yet.", lx + 6, listY + 10, COL_TEXT_MUTED);
+	private void renderList(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+		graphics.fill(listX, listY, listX + listW, listY + listH, 0x66000000);
+		graphics.outline(listX, listY, listW, listH, COL_BORDER);
+		if (rows.isEmpty()) {
+			graphics.text(this.font, "No enchantments on this item.", listX + 6, listY + 6, COL_MUTED);
 			return;
 		}
-		int maxScroll = Math.max(0, activeKeys.size() * LIST_ROW_H - listH);
+		int maxScroll = Math.max(0, rows.size() * ROW_H - (listH - 2));
 		listScroll = Math.max(0, Math.min(listScroll, maxScroll));
-		graphics.enableScissor(lx, listY, lx + lw, listY + listH);
-		for (int i = 0; i < activeKeys.size(); i++) {
-			int ry = listY + i * LIST_ROW_H - (int) listScroll;
-			if (ry + LIST_ROW_H < listY || ry > listY + listH) continue;
-			Holder<Enchantment> h = activeKeys.get(i);
-			int lvl = activeMap.getOrDefault(h, 1);
-			boolean sel = h.equals(selectedHolder);
-			boolean hov = mouseX >= lx && mouseX < lx + lw && mouseY >= Math.max(listY, ry) && mouseY < Math.min(listY + listH, ry + LIST_ROW_H);
-			graphics.fill(lx, ry, lx + lw, ry + LIST_ROW_H - 2, sel ? 0x662563EB : (hov ? 0x443B82F6 : 0x441E293B));
-			String name = h.value().description().getString();
-			String lvlStr = "Lv " + lvl;
-			int lvlW = this.font.width(lvlStr);
-			graphics.text(this.font, this.font.plainSubstrByWidth(name, lw - lvlW - 14), lx + 5, ry + 6, COL_TEXT_PRIMARY);
-			graphics.text(this.font, lvlStr, lx + lw - lvlW - 5, ry + 6, COL_ACCENT_PURPLE);
+		graphics.enableScissor(listX + 1, listY + 1, listX + listW - 1, listY + listH - 1);
+		boolean inList = mouseX >= listX && mouseX < listX + listW && mouseY >= listY && mouseY < listY + listH;
+		for (int i = 0; i < rows.size(); i++) {
+			int ry = listY + 1 + i * ROW_H - (int) listScroll;
+			if (ry + ROW_H < listY || ry > listY + listH) continue;
+			boolean hov = inList && mouseY >= ry && mouseY < ry + ROW_H;
+			int bg = i == selected ? 0x772563EB : hov ? 0x44334155 : 0;
+			if (bg != 0) graphics.fill(listX + 1, ry, listX + listW - 1, ry + ROW_H, bg);
+			Row r = rows.get(i);
+			boolean warn = r.level > r.holder.value().getMaxLevel() || !conflictsOnItem(r.holder).isEmpty();
+			String lvl = roman(r.level);
+			int lvlW = this.font.width(lvl);
+			int bx = listX + listW - X_W - 4;
+			int lvlX = bx - 6 - lvlW;
+			int nameX = listX + 5;
+			if (warn) {
+				graphics.text(this.font, "⚠", nameX, ry + 6, COL_WARN);
+				nameX += 10;
+			}
+			graphics.text(this.font, this.font.plainSubstrByWidth(name(r.holder), lvlX - nameX - 4), nameX, ry + 6, COL_TEXT);
+			graphics.text(this.font, lvl, lvlX, ry + 6, r.level > r.holder.value().getMaxLevel() ? COL_PURPLE : 0xFFC4B5FD);
+			int byy = ry + (ROW_H - X_W) / 2;
+			boolean xHov = hov && mouseX >= bx && mouseX < bx + X_W && mouseY >= byy && mouseY < byy + X_W;
+			graphics.fill(bx, byy, bx + X_W, byy + X_W, xHov ? 0xCCEF4444 : 0x66EF4444);
+			graphics.centeredText(this.font, "×", bx + X_W / 2, byy + 3, COL_TEXT);
 		}
 		graphics.disableScissor();
 	}
@@ -306,13 +414,21 @@ public class EnchantmentStudioScreen extends Screen {
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
-			int lx = leftX + 4;
-			int lw = leftW - 8;
-			if (event.x() >= lx && event.x() < lx + lw && event.y() >= listY && event.y() < listY + listH) {
-				int idx = (int) ((event.y() - listY + listScroll) / LIST_ROW_H);
-				if (idx >= 0 && idx < activeKeys.size()) {
-					selectedHolder = activeKeys.get(idx);
-					draftLevel = activeMap.getOrDefault(selectedHolder, 1);
+			double mx = event.x();
+			double my = event.y();
+			if (mx >= listX && mx < listX + listW && my >= listY && my < listY + listH) {
+				int idx = (int) ((my - listY - 1 + listScroll) / ROW_H);
+				if (idx >= 0 && idx < rows.size()) {
+					int ry = listY + 1 + idx * ROW_H - (int) listScroll;
+					int bx = listX + listW - X_W - 4;
+					int byy = ry + (ROW_H - X_W) / 2;
+					if (mx >= bx && mx < bx + X_W && my >= byy && my < byy + X_W) {
+						rows.remove(idx);
+						if (selected >= rows.size() || selected > idx) selected--;
+						if (selected < 0 && !rows.isEmpty()) selected = 0;
+					} else {
+						selected = idx;
+					}
 					this.init();
 					return true;
 				}
@@ -323,12 +439,18 @@ public class EnchantmentStudioScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		if (mouseX >= leftX && mouseX <= leftX + leftW && mouseY >= listY && mouseY <= listY + listH) {
-			int maxScroll = Math.max(0, activeKeys.size() * LIST_ROW_H - listH);
-			if (maxScroll > 0) {
-				listScroll = Math.max(0, Math.min(maxScroll, listScroll - scrollY * LIST_ROW_H));
-				return true;
+		if (mouseX >= listX && mouseX <= listX + listW && mouseY >= listY && mouseY <= listY + listH) {
+			int maxScroll = Math.max(0, rows.size() * ROW_H - (listH - 2));
+			listScroll = Math.max(0, Math.min(maxScroll, listScroll - scrollY * ROW_H));
+			return true;
+		}
+		if (rightPane != null && rightPane.contains(mouseX, mouseY) && rightPane.maxScroll() > 0) {
+			int next = rightPane.scrollBy(rightScroll, scrollY);
+			if (next != rightScroll) {
+				rightScroll = next;
+				this.init();
 			}
+			return true;
 		}
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 	}
@@ -338,11 +460,8 @@ public class EnchantmentStudioScreen extends Screen {
 		Minecraft.getInstance().gui.setScreen(parent);
 	}
 
-	private static void drawPanel(GuiGraphicsExtractor g, int x, int y, int w, int h, int bg, int border) {
+	private static void drawPanel(GuiGraphicsExtractor g, int x, int y, int w, int h, int bg) {
 		g.fill(x, y, x + w, y + h, bg);
-		g.fill(x, y, x + w, y + 1, border);
-		g.fill(x, y + h - 1, x + w, y + h, border);
-		g.fill(x, y, x + 1, y + h, border);
-		g.fill(x + w - 1, y, x + w, y + h, border);
+		g.outline(x, y, w, h, COL_BORDER);
 	}
 }

@@ -28,6 +28,7 @@ public class CNEditClient implements ClientModInitializer {
 	@Override
 	public void onInitializeClient() {
 		ModConfig.load();
+		com.cneditclient.ui.ChatStudioButton.register();
 
 		KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "general"));
 		inspectKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(

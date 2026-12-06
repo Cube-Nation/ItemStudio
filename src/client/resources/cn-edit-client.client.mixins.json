@@ -4,7 +4,8 @@
 	"compatibilityLevel": "JAVA_25",
 	"client": [
 		"AbstractContainerScreenMixin",
-		"TextureAtlasAccessor"
+		"TextureAtlasAccessor",
+		"ChatScreenAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 1

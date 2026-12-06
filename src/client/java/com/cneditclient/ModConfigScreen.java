@@ -57,6 +57,20 @@ public class ModConfigScreen extends Screen {
 			"ici.settings.close_after_apply.tooltip",
 			val -> cfg.closeAfterApply = val);
 
+		y = addToggle(x, y, buttonWidth, buttonHeight, step,
+			"ici.settings.chat_text_studio", cfg.chatTextStudioButton,
+			"ici.settings.chat_text_studio.tooltip",
+			val -> cfg.chatTextStudioButton = val);
+
+		this.addRenderableWidget(
+			Button.builder(Component.translatable("ici.settings.text_studio_outputs"),
+					button -> this.minecraft.gui.setScreen(new com.cneditclient.ui.TextStudioOutputsScreen(this)))
+				.bounds(x, y, buttonWidth, buttonHeight)
+				.tooltip(Tooltip.create(Component.translatable("ici.settings.text_studio_outputs.tooltip")))
+				.build()
+		);
+		y += step;
+
 		this.addRenderableWidget(
 			Button.builder(CommonComponents.GUI_DONE, button -> this.onClose())
 				.bounds(this.width / 2 - 100, Math.min(this.height - 28, y + 12), 200, 20)

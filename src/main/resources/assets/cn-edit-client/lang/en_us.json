@@ -15,6 +15,11 @@
   "ici.settings.command_fallback.tooltip": "Allows applying individual components via /item modify in Survival mode when you have OP permissions.",
   "ici.settings.close_after_apply": "Close After Apply",
   "ici.settings.close_after_apply.tooltip": "Automatically closes the inspector after changes are applied.",
+  "ici.settings.chat_text_studio": "Text Studio Button in Chat",
+  "ici.settings.chat_text_studio.tooltip": "Shows a small ✎ button in the open chat that opens Text Studio. Right-click the button to hide it.",
+  "ici.settings.text_studio_outputs": "Text Studio Outputs…",
+  "ici.settings.text_studio_outputs.tooltip": "Choose which export formats Text Studio shows (/tellraw, JSON, & codes, …).",
+  "ici.settings.text_studio_outputs.title": "Text Studio Outputs",
 
   "ici.search.components": "Filter components...",
   "ici.search.picker": "e.g. custom_name, unbreakable, lore, combat...",

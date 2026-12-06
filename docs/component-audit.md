@@ -1,0 +1,101 @@
+# Item-Komponenten-Audit (Minecraft 26.3)
+
+Stand: 2026-12-05. Grundlage: `DataComponents` aus der 26.3-JAR (per `javap`), Konstruktoren und Codecs der Wert-Klassen sowie der bisherige Editor-Code.
+
+Legende:
+
+- ✅ alle Werte über die UI bearbeitbar (beschriftet, Dropdowns statt Cycle-Buttons)
+- 📘 komplex: das Hauptfenster zeigt nur eine Übersicht, bearbeitet wird im eigenen Studio
+- 🟡 bearbeitbar, aber noch nicht alle Werte oder nicht komfortabel
+- 🔶 nur SNBT (Fallback-Editor)
+
+Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
+
+## Text & Darstellung
+
+| Komponente | Werte | Vorher | Jetzt |
+|---|---|---|---|
+| `custom_name`, `item_name` | Text-Komponente | ✅ Quick-Input + Text Studio | ✅ unverändert |
+| `lore` | Liste von Text-Komponenten | 📘 Lore Studio, Formatierung ging beim Öffnen verloren | 📘 Formatierung bleibt erhalten; 256-Zeilen-Limit, Einfügen/Duplizieren, ✎/× pro Zeile, Vorschau im Lore-Stil |
+| `rarity` | Enum (4) | ✅ | ✅ |
+| `enchantment_glint_override` | bool | ✅ | ✅ |
+| `item_model`, `tooltip_style` | Identifier | ✅ Suchliste (nur `item_model` mit Vorschlägen) | ✅ |
+| `tooltip_display` | `hide_tooltip` + Liste ausgeblendeter Komponenten | 🟡 nur 8 fest verdrahtete Komponenten | ✅ alle Komponenten durchsuch- und abhakbar |
+| `dyed_color` | RGB | ✅ | ✅ |
+| `trim` | Pattern + Material (Registries) | 🟡 Cycle-Buttons, Weiterschalten funktionierte nur einmal | ✅ Dropdowns |
+| `custom_model_data` | floats / flags / strings / colors | 🔶 | 📘 Studio mit 4 Tabs, Index pro Eintrag, Farb-Swatches |
+| `attack_animation`, `interact_animation` | Typ (Enum) + Dauer | 🔶 (neu in 26.x) | ✅ |
+| `provides_trim_material`, `provides_pottery_pattern`, `instrument`, `jukebox_playable`, `break_sound`, `damage_type`, `note_block_sound` | ein Registry-Eintrag | 🔶 (außer `note_block_sound`) | ✅ generisches Registry-Dropdown |
+| Entity-Varianten (`*_variant`, `*_color`, `*_collar`) | Registry-Eintrag bzw. Enum | 🟡 nur Farben | ✅ Registry-/Enum-Dropdown |
+
+## Gameplay
+
+| Komponente | Werte | Vorher | Jetzt |
+|---|---|---|---|
+| `damage`, `max_damage`, `max_stack_size`, `repair_cost`, `additional_trade_cost` | int | 🟡 unbeschriftet, ±-Buttons | ✅ beschriftet, Grenzen und Erklärung im Tooltip |
+| `unbreakable`, `glider`, `creative_slot_lock`, `intangible_projectile`, `waxed` | Unit | ✅ | ✅ |
+| `food` | nutrition, saturation, can_always_eat | 🟡 teilweise beschriftet | ✅ + Sättigungs-Presets, Verweis auf `consumable` |
+| `consumable` | Zeit, Animation, Sound, Partikel, Effektliste (5 Typen) | 🟡 Studio mit unbeschrifteten Feldern; Sound nicht editierbar; Effekte nur anlegen oder löschen; `remove_effects`/`play_sound` nicht anlegbar; Teleport-Partikel fehlten | 📘 neues Studio: alle Felder beschriftet, Effekte auswählen und bearbeiten, Reihenfolge, Duplizieren, alle 5 Typen, mehrere Statuseffekte pro Eintrag, Unendlich/Partikel/Ambient/Icon |
+| `death_protection` | Effektliste | 🟡 Cycle-Button, feste 30 s / Level 1 | 📘 gleiches Effekt-Studio wie `consumable` |
+| `use_cooldown` | Sekunden + Gruppe | ✅ | ✅ beschriftet |
+| `use_effects` | can_sprint, interact_vibrations, speed_multiplier | 🔶 (neu) | ✅ |
+| `use_remainder` | Item-Stack | 🔶 | ✅ inline: Item-Dropdown, Anzahl, „Edit components…“ (verschachtelter Inspector) |
+| `equippable` | 11 Felder | 🟡 4 von 11 Feldern, Slot als Cycle-Button | 📘 Equippable Studio mit allen 11 Feldern |
+| `can_break`, `can_place_on` | Block-Prädikate | 🟡 nur hinzufügen, keine Liste, kein Entfernen | ✅ Liste mit ×, Block- und Tag-Dropdown, Zusatzbedingungen bleiben erhalten |
+| `tool` | Regeln (Blöcke, Speed, Drops) + 3 Felder | 🔶 | 📘 Tool Studio (Regel-Presets, Blöcke per Tag oder Liste) |
+| `repairable`, `damage_resistant`, `mob_visibility` | HolderSet (Tag oder Liste) | 🔶 | ✅ HolderSet-Editor (Tag oder Liste) direkt im Hauptfenster |
+| `enchantable` | int | 🟡 | ✅ beschriftet mit Vanilla-Referenzwerten |
+| `compostable`, `cooking_fuel`, `brewing_fuel` | neu in 26.x, je Wert feste Zahl oder `context_*_provider`-Referenz | 🔶 | ✅ pro Feld „Fixed value“ oder Preset-Dropdown (Vanilla-IDs als Fallback, falls die Registry nicht zum Client synchronisiert wird) |
+| `villager_food` | neu in 26.x, int | 🔶 | ✅ beschriftet |
+| `block_transformer` | neu in 26.x, Registry-Eintrag | 🔶 | ✅ Registry-Dropdown |
+| `sulfur_cube_content` | neu in 26.x, Item-Stack | 🔶 | ✅ wie `use_remainder`, plus Vorlage |
+
+## Kampf
+
+| Komponente | Werte | Vorher | Jetzt |
+|---|---|---|---|
+| `attribute_modifiers` | Liste | 📘 Attribute Studio: Bearbeiten löschte die Tooltip-Anzeige, ID und Anzeige nicht editierbar, Toggle-Reihen, unbeschriftete Felder | 📘 überarbeitet: Liste mit ×/Hoch/Runter/Duplizieren, Formular mit Attribut-, Operations- und Slot-Dropdown, ID mit Validierung, Tooltip-Anzeige (Standard/Versteckt/eigener Text), sofortiges Übernehmen |
+| `enchantments`, `stored_enchantments` | Map | 📘 Enchantment Studio: ungültige Level wurden ignoriert, +/− griffen nur bei vorhandener Verzauberung | 📘 überarbeitet: Liste mit römischen Leveln, ⚠ bei Konflikt oder Level über Max, Level-Presets I–V/Max/10/255, Inkompatibilitäts-Hinweise |
+| `weapon` | 2 Werte | 🟡 kaum beschriftet | ✅ |
+| `attack_range` | 6 Werte | 🟡 3 von 6 Werten | ✅ alle 6, gruppiert nach Survival / Creative / Advanced |
+| `minimum_attack_charge` | float | 🔶 | ✅ |
+| `blocks_attacks` | 7 Felder inkl. Listen | 🔶 | 📘 Blocking Studio (Schadensreduktionen, Haltbarkeit, Sounds, Bypass) |
+| `piercing_weapon`, `kinetic_weapon` | 4 bzw. 9 Felder | 🔶 | ✅ / 📘 (Kinetic Studio mit 3 Bedingungs-Tabs) |
+| `charged_projectiles` | Item-Liste | 🔶 | 📘 Item-Listen-Studio (Pfeile/Feuerwerk oben in der Auswahl, Warnung bei anderen Items) |
+
+## Tränke & Essen
+
+| Komponente | Werte | Vorher | Jetzt |
+|---|---|---|---|
+| `potion_contents` | Potion, Farbe, Effekte, Name | 📘 Potion Studio, Basis-Trank und Name nicht editierbar | 📘 Basis-Trank-Dropdown, Farb-Presets + Hex, Custom Name mit Vorschau, Effekt-Editor wie Consumable |
+| `potion_duration_scale` | float | 🔶 | ✅ |
+| `suspicious_stew_effects` | Liste (Effekt + Dauer) | 🔶 | ✅ inline, Dauer in Sekunden |
+| `ominous_bottle_amplifier` | int 0–4 | 🔶 | ✅ Level I–V |
+
+## Daten, Container & Sonstiges
+
+| Komponente | Vorher | Jetzt |
+|---|---|---|
+| `custom_data`, `bucket_entity_data` | 📘 NBT Studio: nur 6 Typen, keine Umbenennung, Arrays nicht editierbar | 📘 alle 12 Typen, Umbenennen, Live-Validierung, Arrays, SNBT pro Eintrag, Suche zeigt Eltern |
+| `entity_data`, `block_entity_data` | 🔶 | 🔶 offen (NBT Studio müsste die `id` berücksichtigen) |
+| `profile` | 🟡 nur Name | 🟡 |
+| `written_book_content`, `writable_book_content` | 🔶 | 📘 Book Studio (Seitenliste, Seiten im Text Studio, Codec-Limits) |
+| `fireworks`, `firework_explosion`, `banner_patterns`, `base_color` | 🔶 (`base_color` 🟡) | 📘 Fireworks Studio / Banner Studio, `base_color` ✅ |
+| `container` | 🔶 | 📘 Studio mit Slot-Raster (bis 256 Slots, scrollbar), Tauschen, Kopieren, Leeren |
+| `bundle_contents` | 🔶 | 📘 Studio als Liste mit Füllstand x/64 und Warnung bei nicht erlaubten Items |
+| `container_loot`, `bees`, `block_state`, `lock`, `pot_decorations`, `lodestone_tracker`, `map_*`, `recipes`, `debug_stick_state`, `sign_text_*`, `provides_banner_patterns` | 🔶 | 🔶 offen |
+
+## Weitere Fixes aus dem Audit
+
+- Neue Komponenten ohne Vorlage landeten beim Hinzufügen leer im SNBT-Modus. Jetzt gibt es gültige Vorlagen für rund 50 weitere Komponenten.
+- Cycle-Buttons in `trim` und `death_protection` aktualisierten sich nicht, weil der Editor nach einer Änderung nicht neu aufgebaut wurde. Module können jetzt `commitAndRebuild` nutzen.
+- Der Item-Inspector hat einen verschachtelten Modus („Save to parent“), um Items in Containern, Bundles usw. komplett zu bearbeiten.
+- Neue gemeinsame Bausteine: `FormBuilder` (Beschriftung + Tooltip + Validierung je Feld), `PickerScreen`/Dropdown mit Suche, `Choices` (Enums, Registries, Tags).
+
+## Noch offen
+
+- `entity_data`, `block_entity_data`: NBT Studio mit Pflichtfeld `id`.
+- Die rechten Bereiche einiger Studios scrollen nicht (z. B. Attribute-Formular, ca. 230 px hoch).
+- `profile` (UUID / Skin-Textur), `container_loot`, `bees`, `block_state`, `lock`, `pot_decorations`, `lodestone_tracker`, `map_*`, `recipes`, `sign_text_*`, `provides_banner_patterns`.
+- Potion Studio: der versteckte Effekt (`hidden_effect`) einer `MobEffectInstance` geht beim Bearbeiten verloren (war vorher auch so).
+- Nichts davon wurde im Spiel getestet, nur kompiliert.

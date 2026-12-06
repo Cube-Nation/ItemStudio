@@ -8,7 +8,9 @@ import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
 import net.minecraft.network.chat.TextColor;
+import com.cneditclient.ui.RichTextDocument;
 import net.minecraft.network.chat.contents.objects.AtlasSprite;
+import net.minecraft.network.chat.contents.objects.PlayerSprite;
 import net.minecraft.resources.Identifier;
 
 import java.net.URI;
@@ -278,51 +280,95 @@ public final class MiniMessageParser {
 			}
 		}
 
-		// Insertion <insert:'text'>
+		// Insertion <insert:'text'> (shift-click inserts the text into the chat box)
 		if (lower.startsWith("insert:")) {
-			String arg = stripQuotes(rawTag.substring("insert:".length()).trim());
-			styleStack.push(current.withInsertion(arg));
+			List<String> args = splitArgs(rawTag.substring("insert:".length()));
+			styleStack.push(current.withInsertion(String.join(":", args)));
 			return true;
 		}
 
-		// Hover <hover:show_text:'...'>
-		if (lower.startsWith("hover:show_text:")) {
-			String arg = stripQuotes(rawTag.substring("hover:show_text:".length()).trim());
-			styleStack.push(current.withHoverEvent(new HoverEvent.ShowText(parse(arg))));
-			return true;
-		}
-
-		// Click <click:run_command:'...'> / suggest_command / open_url / copy_to_clipboard
-		if (lower.startsWith("click:")) {
-			String rest = rawTag.substring("click:".length());
-			int colon = rest.indexOf(':');
-			if (colon > 0) {
-				String action = rest.substring(0, colon).trim().toLowerCase(Locale.ROOT);
-				String arg = stripQuotes(rest.substring(colon + 1).trim());
-				ClickEvent ev = switch (action) {
-					case "run_command" -> new ClickEvent.RunCommand(arg);
-					case "suggest_command" -> new ClickEvent.SuggestCommand(arg);
-					case "copy_to_clipboard" -> new ClickEvent.CopyToClipboard(arg);
-					case "change_page" -> {
-						try {
-							yield new ClickEvent.ChangePage(Integer.parseInt(arg.trim()));
-						} catch (Exception e) {
-							yield null;
-						}
+		// Hover <hover:show_text:'...'>, <hover:show_item:'id[...] count'>, <hover:show_entity:type:uuid:'name'>
+		if (lower.startsWith("hover:")) {
+			List<String> args = splitArgs(rawTag.substring("hover:".length()));
+			if (args.size() >= 2) {
+				String action = args.get(0).toLowerCase(Locale.ROOT);
+				HoverEvent ev = switch (action) {
+					case "show_text" -> new HoverEvent.ShowText(parse(String.join(":", args.subList(1, args.size()))));
+					case "show_item" -> {
+						// unquoted ids are split at ':' -> re-join; a trailing number is the count
+						List<String> rest = new ArrayList<>(args.subList(1, args.size()));
+						String count = rest.size() > 1 && rest.get(rest.size() - 1).matches("[0-9]+") ? rest.remove(rest.size() - 1) : null;
+						String item = String.join(":", rest);
+						yield RichTextDocument.buildHoverEvent("item", count != null ? item + " " + count : item);
 					}
-					case "open_url" -> {
-						try {
-							yield new ClickEvent.OpenUrl(URI.create(arg));
-						} catch (Exception e) {
-							yield null;
+					case "show_entity" -> {
+						List<String> rest = new ArrayList<>(args.subList(1, args.size()));
+						if (rest.size() > 1 && !rest.get(0).contains(":") && rest.get(1).length() != 36) {
+							rest.set(0, rest.get(0) + ":" + rest.remove(1)); // unquoted minecraft:zombie
 						}
+						yield RichTextDocument.buildHoverEvent("entity", String.join("|", rest));
 					}
 					default -> null;
 				};
 				if (ev != null) {
+					styleStack.push(current.withHoverEvent(ev));
+					return true;
+				}
+			}
+		}
+
+		// Click <click:run_command:'...'> / suggest_command / open_url / copy_to_clipboard / change_page /
+		// show_dialog:'id' / custom:'id':'payload'
+		if (lower.startsWith("click:")) {
+			List<String> args = splitArgs(rawTag.substring("click:".length()));
+			if (args.size() >= 2) {
+				String action = args.get(0).toLowerCase(Locale.ROOT);
+				String value;
+				if ("custom".equals(action)) {
+					// <click:custom:'ns:id':'payload'>; an unquoted id arrives split at ':' and is re-joined
+					List<String> rest = new ArrayList<>(args.subList(1, args.size()));
+					if (rest.size() >= 2 && !rest.get(0).contains(":")) {
+						rest.set(0, rest.get(0) + ":" + rest.remove(1));
+					}
+					value = rest.get(0) + (rest.size() > 1 ? "|" + String.join(":", rest.subList(1, rest.size())) : "");
+				} else {
+					// unquoted values such as https://example.com contain ':'
+					value = String.join(":", args.subList(1, args.size()));
+				}
+				ClickEvent ev = RichTextDocument.buildClickEvent(action, value);
+				if (ev != null) {
 					styleStack.push(current.withClickEvent(ev));
 					return true;
 				}
+			}
+		}
+
+		// Player head <head:Name> / <head:uuid> / <head:Name:false> (without hat layer)
+		if (lower.startsWith("head:")) {
+			List<String> args = splitArgs(rawTag.substring("head:".length()));
+			if (!args.isEmpty() && !args.get(0).isBlank()) {
+				boolean hat = args.size() < 2 || !"false".equalsIgnoreCase(args.get(1));
+				root.append(Component.object(new PlayerSprite(RichTextDocument.headProfile(args.get(0)), hat)).withStyle(current));
+				return true;
+			}
+		}
+
+		// Translation <lang:key:'arg1':'arg2'> / <lang_or:key:'fallback':'arg1'> (also tr:/translate:)
+		if (lower.startsWith("lang:") || lower.startsWith("tr:") || lower.startsWith("translate:")
+			|| lower.startsWith("lang_or:") || lower.startsWith("tr_or:") || lower.startsWith("translate_or:")) {
+			boolean withFallback = lower.substring(0, lower.indexOf(':')).endsWith("_or");
+			List<String> args = splitArgs(rawTag.substring(rawTag.indexOf(':') + 1));
+			if (!args.isEmpty() && !args.get(0).isBlank()) {
+				String key = args.get(0);
+				int argStart = withFallback ? 2 : 1;
+				Object[] parsed = args.size() > argStart
+					? args.subList(argStart, args.size()).stream().map(x -> (Object) parse(x)).toArray()
+					: new Object[0];
+				MutableComponent tr = withFallback && args.size() > 1
+					? Component.translatableWithFallback(key, args.get(1), parsed)
+					: Component.translatable(key, parsed);
+				root.append(tr.withStyle(current));
+				return true;
 			}
 		}
 
@@ -367,6 +413,40 @@ public final class MiniMessageParser {
 		} catch (NumberFormatException ignored) {
 		}
 		return null;
+	}
+
+	/**
+	 * Splits tag arguments on ':' outside of quotes. Quoted arguments ('...' or "...") are unquoted and
+	 * backslash escapes inside them are resolved, so namespaced ids stay one argument when quoted.
+	 */
+	static List<String> splitArgs(String raw) {
+		List<String> out = new ArrayList<>();
+		StringBuilder cur = new StringBuilder();
+		char quote = 0;
+		boolean wasQuoted = false;
+		for (int i = 0; i < raw.length(); i++) {
+			char c = raw.charAt(i);
+			if (quote != 0) {
+				if (c == '\\' && i + 1 < raw.length()) {
+					cur.append(raw.charAt(++i));
+				} else if (c == quote) {
+					quote = 0;
+				} else {
+					cur.append(c);
+				}
+			} else if ((c == '\'' || c == '"') && cur.isEmpty() && !wasQuoted) {
+				quote = c;
+				wasQuoted = true;
+			} else if (c == ':') {
+				out.add(cur.toString());
+				cur.setLength(0);
+				wasQuoted = false;
+			} else {
+				cur.append(c);
+			}
+		}
+		out.add(cur.toString());
+		return out;
 	}
 
 	private static String stripQuotes(String s) {

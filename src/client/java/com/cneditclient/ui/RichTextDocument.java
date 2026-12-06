@@ -70,6 +70,10 @@ public final class RichTextDocument {
 		"Default", "Uniform", "Alt", "Illager"
 	};
 
+	/**
+	 * Style of one token. {@code hoverMode} says how {@code hoverText} is read: "text" (MiniMessage),
+	 * "item" (item string like {@code minecraft:diamond[...] 5}) or "entity" ({@code type|uuid|name}).
+	 */
 	public record TokenStyle(
 		boolean bold,
 		boolean italic,
@@ -83,12 +87,14 @@ public final class RichTextDocument {
 		String shadowHex,
 		String hoverText,
 		String clickAction,
-		String clickValue
+		String clickValue,
+		String hoverMode,
+		String insertion
 	) {
 		public static final TokenStyle DEFAULT = new TokenStyle(
-			false, false, true, false, false, false,
+			false, false, false, false, false, false,
 			"minecraft:default", null, "default", "#FF000000",
-			"", "none", ""
+			"", "none", "", "text", ""
 		);
 
 		public TokenStyle {
@@ -98,50 +104,75 @@ public final class RichTextDocument {
 			hoverText = hoverText == null ? "" : hoverText;
 			clickAction = (clickAction == null || clickAction.isBlank()) ? "none" : clickAction;
 			clickValue = clickValue == null ? "" : clickValue;
+			hoverMode = (hoverMode == null || hoverMode.isBlank()) ? "text" : hoverMode;
+			insertion = insertion == null ? "" : insertion;
 		}
 
 		public TokenStyle withBold(boolean v) {
-			return new TokenStyle(v, italic, noItalic, underlined, strikethrough, obfuscated, fontId, colorRgb, shadowMode, shadowHex, hoverText, clickAction, clickValue);
+			return new TokenStyle(v, italic, noItalic, underlined, strikethrough, obfuscated, fontId, colorRgb, shadowMode, shadowHex, hoverText, clickAction, clickValue, hoverMode, insertion);
 		}
 
 		public TokenStyle withItalic(boolean v) {
-			return new TokenStyle(bold, v, v ? false : noItalic, underlined, strikethrough, obfuscated, fontId, colorRgb, shadowMode, shadowHex, hoverText, clickAction, clickValue);
+			return new TokenStyle(bold, v, v ? false : noItalic, underlined, strikethrough, obfuscated, fontId, colorRgb, shadowMode, shadowHex, hoverText, clickAction, clickValue, hoverMode, insertion);
 		}
 
 		public TokenStyle withNoItalic(boolean v) {
-			return new TokenStyle(bold, v ? false : italic, v, underlined, strikethrough, obfuscated, fontId, colorRgb, shadowMode, shadowHex, hoverText, clickAction, clickValue);
+			return new TokenStyle(bold, v ? false : italic, v, underlined, strikethrough, obfuscated, fontId, colorRgb, shadowMode, shadowHex, hoverText, clickAction, clickValue, hoverMode, insertion);
 		}
 
 		public TokenStyle withUnderlined(boolean v) {
-			return new TokenStyle(bold, italic, noItalic, v, strikethrough, obfuscated, fontId, colorRgb, shadowMode, shadowHex, hoverText, clickAction, clickValue);
+			return new TokenStyle(bold, italic, noItalic, v, strikethrough, obfuscated, fontId, colorRgb, shadowMode, shadowHex, hoverText, clickAction, clickValue, hoverMode, insertion);
 		}
 
 		public TokenStyle withStrikethrough(boolean v) {
-			return new TokenStyle(bold, italic, noItalic, underlined, v, obfuscated, fontId, colorRgb, shadowMode, shadowHex, hoverText, clickAction, clickValue);
+			return new TokenStyle(bold, italic, noItalic, underlined, v, obfuscated, fontId, colorRgb, shadowMode, shadowHex, hoverText, clickAction, clickValue, hoverMode, insertion);
 		}
 
 		public TokenStyle withObfuscated(boolean v) {
-			return new TokenStyle(bold, italic, noItalic, underlined, strikethrough, v, fontId, colorRgb, shadowMode, shadowHex, hoverText, clickAction, clickValue);
+			return new TokenStyle(bold, italic, noItalic, underlined, strikethrough, v, fontId, colorRgb, shadowMode, shadowHex, hoverText, clickAction, clickValue, hoverMode, insertion);
 		}
 
 		public TokenStyle withFontId(String v) {
-			return new TokenStyle(bold, italic, noItalic, underlined, strikethrough, obfuscated, v, colorRgb, shadowMode, shadowHex, hoverText, clickAction, clickValue);
+			return new TokenStyle(bold, italic, noItalic, underlined, strikethrough, obfuscated, v, colorRgb, shadowMode, shadowHex, hoverText, clickAction, clickValue, hoverMode, insertion);
 		}
 
 		public TokenStyle withColorRgb(Integer v) {
-			return new TokenStyle(bold, italic, noItalic, underlined, strikethrough, obfuscated, fontId, v == null ? null : (v & 0xFFFFFF), shadowMode, shadowHex, hoverText, clickAction, clickValue);
+			return new TokenStyle(bold, italic, noItalic, underlined, strikethrough, obfuscated, fontId, v == null ? null : (v & 0xFFFFFF), shadowMode, shadowHex, hoverText, clickAction, clickValue, hoverMode, insertion);
 		}
 
 		public TokenStyle withShadow(String mode, String hex) {
-			return new TokenStyle(bold, italic, noItalic, underlined, strikethrough, obfuscated, fontId, colorRgb, mode, hex, hoverText, clickAction, clickValue);
+			return new TokenStyle(bold, italic, noItalic, underlined, strikethrough, obfuscated, fontId, colorRgb, mode, hex, hoverText, clickAction, clickValue, hoverMode, insertion);
 		}
 
 		public TokenStyle withHoverText(String text) {
-			return new TokenStyle(bold, italic, noItalic, underlined, strikethrough, obfuscated, fontId, colorRgb, shadowMode, shadowHex, text == null ? "" : text, clickAction, clickValue);
+			return new TokenStyle(bold, italic, noItalic, underlined, strikethrough, obfuscated, fontId, colorRgb, shadowMode, shadowHex, text == null ? "" : text, clickAction, clickValue, "text", insertion);
+		}
+
+		public TokenStyle withHover(String mode, String value) {
+			return new TokenStyle(bold, italic, noItalic, underlined, strikethrough, obfuscated, fontId, colorRgb, shadowMode, shadowHex, value == null ? "" : value, clickAction, clickValue, mode, insertion);
 		}
 
 		public TokenStyle withClick(String action, String value) {
-			return new TokenStyle(bold, italic, noItalic, underlined, strikethrough, obfuscated, fontId, colorRgb, shadowMode, shadowHex, hoverText, action == null ? "none" : action, value == null ? "" : value);
+			return new TokenStyle(bold, italic, noItalic, underlined, strikethrough, obfuscated, fontId, colorRgb, shadowMode, shadowHex, hoverText, action == null ? "none" : action, value == null ? "" : value, hoverMode, insertion);
+		}
+
+		public TokenStyle withInsertion(String v) {
+			return new TokenStyle(bold, italic, noItalic, underlined, strikethrough, obfuscated, fontId, colorRgb, shadowMode, shadowHex, hoverText, clickAction, clickValue, hoverMode, v == null ? "" : v);
+		}
+
+		/** Removes all visual formatting but keeps hover/click/insertion. */
+		public TokenStyle clearedFormatting() {
+			return new TokenStyle(false, false, false, false, false, false, "minecraft:default", null, "default", "#FF000000",
+				hoverText, clickAction, clickValue, hoverMode, insertion);
+		}
+
+		/** Only the visual formatting (no hover/click/insertion). */
+		public TokenStyle visualOnly() {
+			return new TokenStyle(bold, italic, noItalic, underlined, strikethrough, obfuscated, fontId, colorRgb, shadowMode, shadowHex, "", "none", "", "text", "");
+		}
+
+		public boolean hasInsertion() {
+			return insertion != null && !insertion.isEmpty();
 		}
 
 		public boolean hasHover() {
@@ -181,7 +212,13 @@ public final class RichTextDocument {
 				}
 			}
 			if (hasHover()) {
-				s = s.withHoverEvent(new HoverEvent.ShowText(MiniMessageParser.parse(hoverText)));
+				HoverEvent he = buildHoverEvent(hoverMode, hoverText);
+				if (he != null) {
+					s = s.withHoverEvent(he);
+				}
+			}
+			if (hasInsertion()) {
+				s = s.withInsertion(insertion);
 			}
 			if (hasClick()) {
 				ClickEvent ev = buildClickEvent(clickAction, clickValue);
@@ -200,7 +237,9 @@ public final class RichTextDocument {
 			KEYBIND,
 			SCORE,
 			SELECTOR,
-			TRANSLATABLE
+			TRANSLATABLE,
+			/** Player head object: keybind = player name or UUID, extraParam = "false" hides the hat layer. */
+			HEAD
 		}
 
 		public final Kind kind;
@@ -208,6 +247,8 @@ public final class RichTextDocument {
 		public String spriteTag;
 		public String keybind;
 		public String extraParam;
+		/** Translation arguments as MiniMessage strings (TRANSLATABLE only). extraParam holds the fallback. */
+		public List<String> args = List.of();
 		public TokenStyle style;
 
 		private DocToken(Kind kind, char ch, String spriteTag, String keybind, String extraParam, TokenStyle style) {
@@ -243,8 +284,24 @@ public final class RichTextDocument {
 			return new DocToken(Kind.TRANSLATABLE, '\0', null, key, null, style);
 		}
 
+		public static DocToken ofTranslatable(String key, String fallback, List<String> args, TokenStyle style) {
+			DocToken t = new DocToken(Kind.TRANSLATABLE, '\0', null, key, fallback == null || fallback.isEmpty() ? null : fallback, style);
+			t.args = args == null ? List.of() : List.copyOf(args);
+			return t;
+		}
+
+		public static DocToken ofHead(String player, boolean hat, TokenStyle style) {
+			return new DocToken(Kind.HEAD, '\0', null, player, hat ? null : "false", style);
+		}
+
+		public boolean headHat() {
+			return !"false".equals(extraParam);
+		}
+
 		public DocToken copy() {
-			return new DocToken(kind, ch, spriteTag, keybind, extraParam, style);
+			DocToken t = new DocToken(kind, ch, spriteTag, keybind, extraParam, style);
+			t.args = args;
+			return t;
 		}
 
 		public MutableComponent toSingleComponent() {
@@ -263,7 +320,14 @@ public final class RichTextDocument {
 						? Component.selector(parsed.get(), java.util.Optional.empty()).withStyle(vanilla)
 						: Component.literal("[" + sel + "]").withStyle(vanilla);
 				}
-				case TRANSLATABLE -> Component.translatable(keybind == null ? "item.minecraft.diamond" : keybind).withStyle(vanilla);
+				case TRANSLATABLE -> {
+					String key = keybind == null ? "item.minecraft.diamond" : keybind;
+					Object[] parsedArgs = args.stream().map(a -> (Object) MiniMessageParser.parse(a)).toArray();
+					yield (extraParam != null
+						? Component.translatableWithFallback(key, extraParam, parsedArgs)
+						: Component.translatable(key, parsedArgs)).withStyle(vanilla);
+				}
+				case HEAD -> Component.object(new net.minecraft.network.chat.contents.objects.PlayerSprite(headProfile(keybind), headHat())).withStyle(vanilla);
 			};
 		}
 
@@ -556,6 +620,51 @@ public final class RichTextDocument {
 		cursor++;
 	}
 
+	public void insertTranslatable(String key, String fallback, List<String> args) {
+		if (key == null || key.isBlank()) return;
+		pushUndo();
+		deleteSelectionInternal();
+		tokens.add(cursor, DocToken.ofTranslatable(key.trim(), fallback, args, getActiveStyle()));
+		cursor++;
+	}
+
+	public void insertHead(String player, boolean hat) {
+		if (player == null || player.isBlank()) return;
+		pushUndo();
+		deleteSelectionInternal();
+		tokens.add(cursor, DocToken.ofHead(player.trim(), hat, getActiveStyle()));
+		cursor++;
+	}
+
+	/** Replaces a non-text token in place (used by "Edit…" on heads and translations). */
+	public void replaceToken(int idx, DocToken replacement) {
+		if (idx < 0 || idx >= tokens.size() || replacement == null) return;
+		pushUndo();
+		replacement.style = tokens.get(idx).style;
+		tokens.set(idx, replacement);
+	}
+
+	/** Inserts MiniMessage at the cursor (templates). */
+	public void insertMiniMessage(String mini) {
+		if (mini == null || mini.isEmpty()) return;
+		pushUndo();
+		deleteSelectionInternal();
+		List<DocToken> parsed = parseMiniMessageToTokens(mini);
+		tokens.addAll(cursor, parsed);
+		cursor += parsed.size();
+		syncActiveStyleFromCursor();
+	}
+
+	/** Replaces the whole document with MiniMessage (undoable). */
+	public void loadMiniMessage(String mini) {
+		pushUndo();
+		tokens.clear();
+		tokens.addAll(parseMiniMessageToTokens(mini == null ? "" : mini));
+		cursor = tokens.size();
+		selectionAnchor = -1;
+		syncActiveStyleFromCursor();
+	}
+
 	public void insertTranslatable(String key) {
 		if (key == null || key.isBlank()) return;
 		pushUndo();
@@ -647,6 +756,11 @@ public final class RichTextDocument {
 	 * Returns true if applied to a selection, false if there was no selection.
 	 */
 	public boolean applyGradientToSelection(int[] palette, boolean rainbow) {
+		return applyGradientToSelection(palette, rainbow, false);
+	}
+
+	/** @param oklab interpolate in OKLab (perceptually even) instead of RGB */
+	public boolean applyGradientToSelection(int[] palette, boolean rainbow, boolean oklab) {
 		if (!hasSelection()) {
 			if (rainbow) {
 				activeStyle = getActiveStyle().withColorRgb(hsvToRgb(0f, 0.85f, 1.0f));
@@ -671,7 +785,7 @@ public final class RichTextDocument {
 			float frac = n <= 1 ? 0f : (float) i / (float) (n - 1);
 			int rgb = rainbow
 				? hsvToRgb(frac, 0.85f, 1.0f)
-				: sampleGradient(palette, frac);
+				: ColorMath.sampleGradient(palette, frac, oklab);
 			charTokens.get(i).style = charTokens.get(i).style.withColorRgb(rgb);
 		}
 		activeStyle = charTokens.get(n - 1).style;
@@ -682,6 +796,10 @@ public final class RichTextDocument {
 	 * Applies an interpolated per-character ARGB shadow_color gradient (or rainbow) across the selected range.
 	 */
 	public boolean applyShadowGradientToSelection(int[] palette, boolean rainbow) {
+		return applyShadowGradientToSelection(palette, rainbow, false);
+	}
+
+	public boolean applyShadowGradientToSelection(int[] palette, boolean rainbow, boolean oklab) {
 		if (!hasSelection()) {
 			int rgb = rainbow ? hsvToRgb(0f, 0.85f, 1.0f) : (palette != null && palette.length > 0 ? palette[0] : 0x000000);
 			activeStyle = getActiveStyle().withShadow("custom", String.format("#FF%06X", rgb & 0xFFFFFF));
@@ -701,7 +819,7 @@ public final class RichTextDocument {
 		if (n == 0) return false;
 		for (int i = 0; i < n; i++) {
 			float frac = n <= 1 ? 0f : (float) i / (float) (n - 1);
-			int rgb = rainbow ? hsvToRgb(frac, 0.85f, 1.0f) : sampleGradient(palette, frac);
+			int rgb = rainbow ? hsvToRgb(frac, 0.85f, 1.0f) : ColorMath.sampleGradient(palette, frac, oklab);
 			String argbHex = String.format("#FF%06X", rgb & 0xFFFFFF);
 			charTokens.get(i).style = charTokens.get(i).style.withShadow("custom", argbHex);
 		}
@@ -753,6 +871,178 @@ public final class RichTextDocument {
 	/**
 	 * Run-merges adjacent character tokens with identical {@link TokenStyle} into a minimal MiniMessage string.
 	 */
+	// ---------------------------------------------------------------- legacy § strings (plain text fields)
+
+	/** The 16 legacy chat colors: code char and RGB (ChatFormatting no longer exposes them in 26.x). */
+	private static final char[] LEGACY_CODES = "0123456789abcdef".toCharArray();
+	private static final int[] LEGACY_RGB = {
+		0x000000, 0x0000AA, 0x00AA00, 0x00AAAA, 0xAA0000, 0xAA00AA, 0xFFAA00, 0xAAAAAA,
+		0x555555, 0x5555FF, 0x55FF55, 0x55FFFF, 0xFF5555, 0xFF55FF, 0xFFFF55, 0xFFFFFF};
+
+	/** Legacy color code char with exactly this RGB, or null. */
+	public static Character exactLegacyColor(int rgb) {
+		for (int i = 0; i < LEGACY_RGB.length; i++) {
+			if (LEGACY_RGB[i] == (rgb & 0xFFFFFF)) return LEGACY_CODES[i];
+		}
+		return null;
+	}
+
+	/** Code char of the nearest of the 16 legacy chat colors (RGB distance). */
+	public static char nearestLegacyColor(int rgb) {
+		int best = 15;
+		long bestD = Long.MAX_VALUE;
+		for (int i = 0; i < LEGACY_RGB.length; i++) {
+			int c = LEGACY_RGB[i];
+			long dr = ((c >> 16) & 0xFF) - ((rgb >> 16) & 0xFF);
+			long dg = ((c >> 8) & 0xFF) - ((rgb >> 8) & 0xFF);
+			long db = (c & 0xFF) - (rgb & 0xFF);
+			long d = dr * dr + dg * dg + db * db;
+			if (d < bestD) {
+				bestD = d;
+				best = i;
+			}
+		}
+		return LEGACY_CODES[best];
+	}
+
+	/**
+	 * Serializes the document as a plain string with legacy § codes (colors rounded to the 16 chat colors,
+	 * bold/italic/underline/strikethrough/obfuscated kept). Non-text tokens are written as their current display text.
+	 */
+	public String toLegacyString() {
+		return toLegacyString('\u00a7', false);
+	}
+
+	/**
+	 * Legacy formatting codes with the given prefix ({@code §} for vanilla plain strings, {@code &} for chat plugins).
+	 * With {@code hex}, colors that are not one of the 16 chat colors are written as {@code <prefix>#RRGGBB}
+	 * (the common plugin format, e.g. EssentialsX/Paper); otherwise they are rounded to the nearest chat color.
+	 */
+	public String toLegacyString(char prefix, boolean hex) {
+		StringBuilder sb = new StringBuilder();
+		String active = "";
+		for (DocToken t : tokens) {
+			TokenStyle st = t.style;
+			StringBuilder codes = new StringBuilder();
+			if (st.colorRgb() != null) {
+				Character exact = exactLegacyColor(st.colorRgb());
+				if (exact != null || !hex) {
+					codes.append(prefix).append(exact != null ? exact : nearestLegacyColor(st.colorRgb()));
+				} else {
+					codes.append(prefix).append(String.format("#%06X", st.colorRgb() & 0xFFFFFF));
+				}
+			}
+			if (st.obfuscated()) codes.append(prefix).append('k');
+			if (st.bold()) codes.append(prefix).append('l');
+			if (st.strikethrough()) codes.append(prefix).append('m');
+			if (st.underlined()) codes.append(prefix).append('n');
+			if (st.italic()) codes.append(prefix).append('o');
+			String want = codes.toString();
+			if (!want.equals(active)) {
+				// A color code resets formatting, so restart from a reset (or a color) whenever the style changes
+				sb.append(st.colorRgb() != null ? want : prefix + "r" + want);
+				active = want;
+			}
+			if (t.kind == DocToken.Kind.CHAR) {
+				sb.append(t.ch);
+			} else if (t.kind != DocToken.Kind.SPRITE && t.kind != DocToken.Kind.HEAD) {
+				sb.append(t.toSingleComponent().getString());
+			}
+		}
+		String out = sb.toString();
+		String reset = prefix + "r";
+		return out.startsWith(reset) ? out.substring(2) : out;
+	}
+
+	/** True if the text contains at least one valid legacy code with § or & (incl. hex forms). */
+	public static boolean looksLikeLegacy(String raw) {
+		if (raw == null) return false;
+		for (int i = 0; i + 1 < raw.length(); i++) {
+			char c = raw.charAt(i);
+			if ((c == '\u00a7' || c == '&') && legacyCodeLength(raw, i) > 0) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/**
+	 * Length of the legacy code starting at {@code i} (prefix included), or 0 if there is none:
+	 * {@code &a} (2), {@code &#RRGGBB} (8), Bungee {@code &x&R&R&G&G&B&B} (14).
+	 */
+	private static int legacyCodeLength(String raw, int i) {
+		char prefix = raw.charAt(i);
+		if (i + 1 >= raw.length()) return 0;
+		char code = Character.toLowerCase(raw.charAt(i + 1));
+		if (code == '#' && i + 8 <= raw.length() && isHex(raw.substring(i + 2, i + 8))) {
+			return 8;
+		}
+		if (code == 'x' && i + 14 <= raw.length()) {
+			boolean ok = true;
+			for (int k = 0; k < 6 && ok; k++) {
+				ok = raw.charAt(i + 2 + k * 2) == prefix && isHex(String.valueOf(raw.charAt(i + 3 + k * 2)));
+			}
+			if (ok) return 14;
+		}
+		return "0123456789abcdefklmnor".indexOf(code) >= 0 ? 2 : 0;
+	}
+
+	private static boolean isHex(String s) {
+		for (int i = 0; i < s.length(); i++) {
+			if (Character.digit(s.charAt(i), 16) < 0) return false;
+		}
+		return !s.isEmpty();
+	}
+
+	/** Parses a string with legacy § or & codes into tokens. Text that is not a valid code stays literal. */
+	public static List<DocToken> parseLegacyToTokens(String raw) {
+		List<DocToken> out = new ArrayList<>();
+		if (raw == null) return out;
+		TokenStyle st = TokenStyle.DEFAULT;
+		int i = 0;
+		while (i < raw.length()) {
+			char c = raw.charAt(i);
+			int len = (c == '\u00a7' || c == '&') ? legacyCodeLength(raw, i) : 0;
+			if (len == 8) {
+				st = TokenStyle.DEFAULT.withColorRgb(Integer.parseInt(raw.substring(i + 2, i + 8), 16));
+			} else if (len == 14) {
+				StringBuilder hexDigits = new StringBuilder();
+				for (int k = 0; k < 6; k++) hexDigits.append(raw.charAt(i + 3 + k * 2));
+				st = TokenStyle.DEFAULT.withColorRgb(Integer.parseInt(hexDigits.toString(), 16));
+			} else if (len == 2) {
+				char code = Character.toLowerCase(raw.charAt(i + 1));
+				int colorIdx = new String(LEGACY_CODES).indexOf(code);
+				if (colorIdx >= 0) {
+					st = TokenStyle.DEFAULT.withColorRgb(LEGACY_RGB[colorIdx]);
+				} else {
+					st = switch (code) {
+						case 'r' -> TokenStyle.DEFAULT;
+						case 'l' -> st.withBold(true);
+						case 'o' -> st.withItalic(true);
+						case 'n' -> st.withUnderlined(true);
+						case 'm' -> st.withStrikethrough(true);
+						case 'k' -> st.withObfuscated(true);
+						default -> st;
+					};
+				}
+			} else {
+				if (c != '\r') out.add(DocToken.ofChar(c, st));
+				i++;
+				continue;
+			}
+			i += len;
+		}
+		return out;
+	}
+
+	/** Replaces the document with a plain string that may contain legacy § or & codes. */
+	public void importLegacyString(String raw) {
+		tokens.clear();
+		tokens.addAll(parseLegacyToTokens(raw));
+		cursor = tokens.size();
+		selectionAnchor = -1;
+	}
+
 	public String toMiniMessage() {
 		return toMiniMessageRange(0, tokens.size());
 	}
@@ -760,7 +1050,7 @@ public final class RichTextDocument {
 	public String toMiniMessageRange(int start, int end) {
 		int s = Math.max(0, Math.min(start, tokens.size()));
 		int e = Math.max(s, Math.min(end, tokens.size()));
-		StringBuilder out = new StringBuilder();
+		NoItalicWriter out = new NoItalicWriter();
 		StringBuilder runText = new StringBuilder();
 		TokenStyle runStyle = null;
 
@@ -768,14 +1058,14 @@ public final class RichTextDocument {
 			DocToken tok = tokens.get(i);
 			if (tok.kind == DocToken.Kind.CHAR) {
 				if (runStyle != null && !Objects.equals(runStyle, tok.style)) {
-					out.append(formatStyledMiniMessage(escapeMiniMessage(runText.toString()), runStyle));
+					out.append(escapeMiniMessage(runText.toString()), runStyle);
 					runText.setLength(0);
 				}
 				runStyle = tok.style;
 				runText.append(tok.ch);
 			} else {
 				if (!runText.isEmpty() && runStyle != null) {
-					out.append(formatStyledMiniMessage(escapeMiniMessage(runText.toString()), runStyle));
+					out.append(escapeMiniMessage(runText.toString()), runStyle);
 					runText.setLength(0);
 					runStyle = null;
 				}
@@ -784,16 +1074,42 @@ public final class RichTextDocument {
 					case KEYBIND -> "<key:" + (tok.keybind == null ? "key.jump" : tok.keybind) + ">";
 					case SCORE -> "<score:" + (tok.keybind == null ? "@s" : tok.keybind) + ":" + (tok.extraParam == null ? "kills" : tok.extraParam) + ">";
 					case SELECTOR -> "<selector:" + (tok.keybind == null ? "@p" : tok.keybind) + ">";
-					case TRANSLATABLE -> "<lang:" + (tok.keybind == null ? "item.minecraft.diamond" : tok.keybind) + ">";
+					case TRANSLATABLE -> translatableTag(tok);
+					case HEAD -> "<head:" + (tok.keybind == null ? "Steve" : tok.keybind) + (tok.headHat() ? "" : ":false") + ">";
 					default -> "";
 				};
-				out.append(formatStyledMiniMessage(inner, tok.style));
+				out.append(inner, tok.style);
 			}
 		}
 		if (!runText.isEmpty() && runStyle != null) {
-			out.append(formatStyledMiniMessage(escapeMiniMessage(runText.toString()), runStyle));
+			out.append(escapeMiniMessage(runText.toString()), runStyle);
 		}
-		return out.toString();
+		return out.finish();
+	}
+
+	/**
+	 * Groups consecutive segments that need {@code <!i>} under a single shared tag instead of wrapping each
+	 * segment individually. The trailing {@code </!i>} is omitted because MiniMessage auto-closes at the end.
+	 */
+	private static final class NoItalicWriter {
+		private final StringBuilder sb = new StringBuilder();
+		private boolean inNoItalic;
+
+		void append(String inner, TokenStyle st) {
+			boolean wantNoItalic = st.noItalic() && !st.italic();
+			if (wantNoItalic && !inNoItalic) {
+				sb.append("<!i>");
+				inNoItalic = true;
+			} else if (!wantNoItalic && inNoItalic) {
+				sb.append("</!i>");
+				inNoItalic = false;
+			}
+			sb.append(formatStyledMiniMessage(inner, st, false));
+		}
+
+		String finish() {
+			return sb.toString();
+		}
 	}
 
 	public String getSelectedMiniMessage() {
@@ -804,6 +1120,13 @@ public final class RichTextDocument {
 	public void pasteFromClipboard(String clip) {
 		if (clip == null || clip.isEmpty()) return;
 		deleteSelection();
+		if (looksLikeLegacy(clip) && !(clip.contains("<") && clip.contains(">"))) {
+			List<DocToken> parsed = parseLegacyToTokens(clip);
+			tokens.addAll(cursor, parsed);
+			cursor += parsed.size();
+			syncActiveStyleFromCursor();
+			return;
+		}
 		if (clip.contains("<") && clip.contains(">")) {
 			List<DocToken> parsed = parseMiniMessageToTokens(clip);
 			if (!parsed.isEmpty()) {
@@ -827,8 +1150,13 @@ public final class RichTextDocument {
 			if (p.length == 4) trimmed = p[3];
 		}
 		tokens.clear();
-		if (trimmed.contains("<") && trimmed.contains(">")) {
+		List<DocToken> json = parseJsonToTokens(trimmed);
+		if (json != null) {
+			tokens.addAll(json);
+		} else if (trimmed.contains("<") && trimmed.contains(">")) {
 			tokens.addAll(parseMiniMessageToTokens(trimmed));
+		} else if (looksLikeLegacy(trimmed)) {
+			tokens.addAll(parseLegacyToTokens(trimmed));
 		} else {
 			for (int i = 0; i < trimmed.length(); i++) {
 				char c = trimmed.charAt(i);
@@ -840,6 +1168,40 @@ public final class RichTextDocument {
 		cursor = tokens.size();
 		selectionAnchor = -1;
 		syncActiveStyleFromCursor();
+	}
+
+	/**
+	 * Serializes item text (custom_name / lore line) to MiniMessage while keeping colors and formatting.
+	 * Explicit italic:false is dropped because "Apply to Item" re-adds it once at the root.
+	 */
+	public static String itemComponentToMiniMessage(Component comp) {
+		if (comp == null) return "";
+		RichTextDocument doc = new RichTextDocument();
+		doc.tokens.clear(); // the constructor loads the welcome sample text
+		flattenComponent(comp, Style.EMPTY, doc.tokens);
+		for (DocToken tok : doc.tokens) {
+			if (tok.style.noItalic()) {
+				tok.style = tok.style.withNoItalic(false);
+			}
+		}
+		return doc.toMiniMessage();
+	}
+
+	/** Parses a JSON text component ({...}, [...] or "...") if the input is one; null otherwise. */
+	private static List<DocToken> parseJsonToTokens(String input) {
+		if (input.isEmpty() || "{[\"".indexOf(input.charAt(0)) < 0) return null;
+		try {
+			var json = com.google.gson.JsonParser.parseString(input);
+			var reg = registries();
+			var ops = reg != null ? reg.createSerializationContext(com.mojang.serialization.JsonOps.INSTANCE) : com.mojang.serialization.JsonOps.INSTANCE;
+			var parsed = net.minecraft.network.chat.ComponentSerialization.CODEC.parse(ops, json).result();
+			if (parsed.isEmpty()) return null;
+			List<DocToken> out = new ArrayList<>();
+			flattenComponent(parsed.get(), Style.EMPTY, out);
+			return out;
+		} catch (Exception e) {
+			return null;
+		}
 	}
 
 	private static List<DocToken> parseMiniMessageToTokens(String input) {
@@ -866,6 +1228,20 @@ public final class RichTextDocument {
 			out.add(DocToken.ofKeybind(kb.getName(), ts));
 		} else if (contents instanceof ObjectContents obj && obj.contents() instanceof AtlasSprite sprite) {
 			out.add(DocToken.ofSprite(buildSpriteTag(sprite.atlas(), sprite.sprite()), ts));
+		} else if (contents instanceof ObjectContents obj && obj.contents() instanceof net.minecraft.network.chat.contents.objects.PlayerSprite head) {
+			String who = head.player().name().orElseGet(() -> String.valueOf(head.player().partialProfile().id()));
+			out.add(DocToken.ofHead(who, head.hat(), ts));
+		} else if (contents instanceof net.minecraft.network.chat.contents.TranslatableContents tr) {
+			List<String> args = new ArrayList<>();
+			for (Object a : tr.getArgs()) {
+				args.add(a instanceof Component c ? itemComponentToMiniMessage(c) : escapeMiniMessage(String.valueOf(a)));
+			}
+			out.add(DocToken.ofTranslatable(tr.getKey(), tr.getFallback(), args, ts));
+		} else if (contents instanceof net.minecraft.network.chat.contents.ScoreContents sc) {
+			String name = sc.name().map(cs -> cs.source(), str -> str);
+			out.add(DocToken.ofScore(name, sc.objective(), ts));
+		} else if (contents instanceof net.minecraft.network.chat.contents.SelectorContents sel) {
+			out.add(DocToken.ofSelector(sel.selector().source(), ts));
 		}
 
 		for (Component sib : comp.getSiblings()) {
@@ -876,7 +1252,8 @@ public final class RichTextDocument {
 	private static TokenStyle fromVanillaStyle(Style s) {
 		boolean bold = s.isBold();
 		boolean italic = s.isItalic();
-		boolean noItalic = !italic;
+		// Only treat as "no italic" when the style explicitly sets italic:false (not merely unset).
+		boolean noItalic = !italic && !s.equals(s.withItalic(null));
 		boolean underlined = s.isUnderlined();
 		boolean strikethrough = s.isStrikethrough();
 		boolean obfuscated = s.isObfuscated();
@@ -902,9 +1279,18 @@ public final class RichTextDocument {
 		}
 
 		String hoverText = "";
+		String hoverMode = "text";
 		HoverEvent he = s.getHoverEvent();
 		if (he instanceof HoverEvent.ShowText showText) {
-			hoverText = showText.value().getString();
+			hoverText = itemComponentToMiniMessage(showText.value());
+		} else if (he instanceof HoverEvent.ShowItem showItem) {
+			hoverMode = "item";
+			hoverText = itemTemplateToString(showItem.item());
+		} else if (he instanceof HoverEvent.ShowEntity showEntity) {
+			hoverMode = "entity";
+			var info = showEntity.entity();
+			hoverText = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(info.type) + "|" + info.uuid
+				+ "|" + info.name.map(Component::getString).orElse("");
 		}
 
 		String clickAction = "none";
@@ -925,27 +1311,54 @@ public final class RichTextDocument {
 		} else if (ce instanceof ClickEvent.ChangePage cp) {
 			clickAction = "change_page";
 			clickValue = String.valueOf(cp.page());
+		} else if (ce instanceof ClickEvent.ShowDialog sd) {
+			clickAction = "show_dialog";
+			clickValue = sd.dialog().unwrapKey().map(k -> k.identifier().toString()).orElse("");
+		} else if (ce instanceof ClickEvent.Custom cu) {
+			clickAction = "custom";
+			clickValue = cu.id() + cu.payload().map(t -> "|" + t).orElse("");
 		}
 
 		return new TokenStyle(
 			bold, italic, noItalic, underlined, strikethrough, obfuscated,
-			fontId, colorRgb, shadowMode, shadowHex, hoverText, clickAction, clickValue
+			fontId, colorRgb, shadowMode, shadowHex, hoverText, clickAction, clickValue, hoverMode, s.getInsertion()
 		);
 	}
 
-	private static String formatStyledMiniMessage(String inner, TokenStyle st) {
+	private static String formatStyledMiniMessage(String inner, TokenStyle st, boolean includeNoItalic) {
 		StringBuilder open = new StringBuilder();
 		StringBuilder close = new StringBuilder();
 
 		if (st.hasClick()) {
-			open.append("<click:").append(st.clickAction()).append(":'").append(st.clickValue().replace("'", "")).append("'>");
+			if ("custom".equals(st.clickAction())) {
+				String[] c = st.clickValue().split("\\|", 2);
+				open.append("<click:custom:").append(quoteArg(c[0]));
+				if (c.length > 1) open.append(':').append(quoteArg(c[1]));
+				open.append(">");
+			} else {
+				open.append("<click:").append(st.clickAction()).append(":").append(quoteArg(st.clickValue())).append(">");
+			}
 			close.insert(0, "</click>");
 		}
 		if (st.hasHover()) {
-			open.append("<hover:show_text:'").append(st.hoverText().replace("'", "")).append("'>");
+			switch (st.hoverMode()) {
+				case "item" -> open.append("<hover:show_item:").append(quoteArg(st.hoverText())).append(">");
+				case "entity" -> {
+					String[] e = st.hoverText().split("\\|", 3);
+					open.append("<hover:show_entity:").append(quoteArg(e[0]));
+					if (e.length > 1) open.append(':').append(quoteArg(e[1]));
+					if (e.length > 2 && !e[2].isEmpty()) open.append(':').append(quoteArg(e[2]));
+					open.append(">");
+				}
+				default -> open.append("<hover:show_text:").append(quoteArg(st.hoverText())).append(">");
+			}
 			close.insert(0, "</hover>");
 		}
-		if (st.noItalic() && !st.italic()) {
+		if (st.hasInsertion()) {
+			open.append("<insert:").append(quoteArg(st.insertion())).append(">");
+			close.insert(0, "</insert>");
+		}
+		if (includeNoItalic && st.noItalic() && !st.italic()) {
 			open.append("<!i>");
 			close.insert(0, "</!i>");
 		}
@@ -1048,6 +1461,124 @@ public final class RichTextDocument {
 		return "<sprite:" + atlasId + ":" + spriteStr + ">";
 	}
 
+	/** Quotes a MiniMessage tag argument with ' (escaping ' and backslash inside). */
+	public static String quoteArg(String v) {
+		return "'" + v.replace("\\", "\\\\").replace("'", "\\'") + "'";
+	}
+
+	private static String translatableTag(DocToken tok) {
+		String key = tok.keybind == null ? "item.minecraft.diamond" : tok.keybind;
+		StringBuilder sb = new StringBuilder(tok.extraParam != null ? "<lang_or:" : "<lang:");
+		sb.append(key);
+		if (tok.extraParam != null) sb.append(':').append(quoteArg(tok.extraParam));
+		for (String a : tok.args) sb.append(':').append(quoteArg(a));
+		return sb.append('>').toString();
+	}
+
+	/** Profile for a player head object: a UUID string or a player name. */
+	public static net.minecraft.world.item.component.ResolvableProfile headProfile(String who) {
+		String w = who == null || who.isBlank() ? "Steve" : who.trim();
+		java.util.UUID uuid = parseFlexibleUuid(w);
+		return uuid != null
+			? net.minecraft.world.item.component.ResolvableProfile.createUnresolved(uuid)
+			: net.minecraft.world.item.component.ResolvableProfile.createUnresolved(w);
+	}
+
+	/** UUID with or without dashes (32 hex digits), or null. Player names are at most 16 chars, so this is unambiguous. */
+	public static java.util.UUID parseFlexibleUuid(String v) {
+		if (v == null) return null;
+		String t = v.trim();
+		if (t.length() == 32 && t.chars().allMatch(c -> Character.digit(c, 16) >= 0)) {
+			t = t.substring(0, 8) + "-" + t.substring(8, 12) + "-" + t.substring(12, 16) + "-" + t.substring(16, 20) + "-" + t.substring(20);
+		}
+		if (t.length() != 36) return null;
+		try {
+			return java.util.UUID.fromString(t);
+		} catch (IllegalArgumentException e) {
+			return null;
+		}
+	}
+
+	/** Registries of the current world, or null in menus. */
+	public static net.minecraft.core.HolderLookup.Provider registries() {
+		var mc = net.minecraft.client.Minecraft.getInstance();
+		return mc.level != null ? mc.level.registryAccess() : null;
+	}
+
+	/** Item string like {@code minecraft:diamond[custom_name='x'] 5} (the format of /give). */
+	public static String itemTemplateToString(net.minecraft.world.item.ItemStackTemplate template) {
+		var reg = registries();
+		var stack = template.create();
+		if (reg == null) {
+			String id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+			return template.count() > 1 ? id + " " + template.count() : id;
+		}
+		String give = com.cneditclient.ComponentCodecHelper.buildGiveCommand(stack, reg);
+		String body = give.startsWith("/give @s ") ? give.substring(9) : give;
+		return body.endsWith(" 1") ? body.substring(0, body.length() - 2) : body;
+	}
+
+	/** Parses {@code id[components] count}; null if the item is unknown. */
+	public static net.minecraft.world.item.ItemStackTemplate parseItemString(String value) {
+		if (value == null || value.isBlank()) return null;
+		String v = value.trim();
+		var reg = registries();
+		try {
+			var reader = new com.mojang.brigadier.StringReader(v);
+			net.minecraft.core.Holder<net.minecraft.world.item.Item> item;
+			net.minecraft.core.component.DataComponentPatch patch = net.minecraft.core.component.DataComponentPatch.EMPTY;
+			if (reg != null) {
+				var input = new net.minecraft.commands.arguments.item.ItemParser(reg).parse(reader);
+				item = input.item();
+				patch = input.components();
+			} else {
+				Identifier id = Identifier.read(reader);
+				var ref = net.minecraft.core.registries.BuiltInRegistries.ITEM.get(id);
+				if (ref.isEmpty()) return null;
+				item = ref.get();
+			}
+			int count = 1;
+			String rest = v.substring(reader.getCursor()).trim();
+			if (!rest.isEmpty()) {
+				count = Math.max(1, Math.min(99, Integer.parseInt(rest)));
+			}
+			return new net.minecraft.world.item.ItemStackTemplate(item, count, patch);
+		} catch (Exception e) {
+			return null;
+		}
+	}
+
+	/** Builds the hover event for a token style; null if the value is invalid. */
+	public static HoverEvent buildHoverEvent(String mode, String value) {
+		if (value == null || value.isBlank()) return null;
+		switch (mode == null ? "text" : mode) {
+			case "item" -> {
+				var t = parseItemString(value);
+				return t == null ? null : new HoverEvent.ShowItem(t);
+			}
+			case "entity" -> {
+				String[] p = value.split("\\|", 3);
+				Identifier typeId = Identifier.tryParse(p[0].trim());
+				if (typeId == null) return null;
+				var type = net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getOptional(typeId);
+				if (type.isEmpty()) return null;
+				java.util.UUID uuid;
+				if (p.length > 1 && !p[1].isBlank()) {
+					uuid = parseFlexibleUuid(p[1]);
+					if (uuid == null) return null;
+				} else {
+					uuid = new java.util.UUID(0L, 0L);
+				}
+				java.util.Optional<Component> name = p.length > 2 && !p[2].isBlank()
+					? java.util.Optional.of(MiniMessageParser.parse(p[2])) : java.util.Optional.empty();
+				return new HoverEvent.ShowEntity(new HoverEvent.EntityTooltipInfo(type.get(), uuid, name));
+			}
+			default -> {
+				return new HoverEvent.ShowText(MiniMessageParser.parse(value));
+			}
+		}
+	}
+
 	public static ClickEvent buildClickEvent(String action, String value) {
 		if (action == null || value == null || value.isBlank()) return null;
 		return switch (action.toLowerCase(Locale.ROOT)) {
@@ -1067,6 +1598,28 @@ public final class RichTextDocument {
 				} catch (Exception e) {
 					yield null;
 				}
+			}
+			case "show_dialog" -> {
+				Identifier id = Identifier.tryParse(value.trim());
+				var reg = registries();
+				if (id == null || reg == null) yield null;
+				var holder = reg.lookup(net.minecraft.core.registries.Registries.DIALOG)
+					.flatMap(l -> l.get(net.minecraft.resources.ResourceKey.create(net.minecraft.core.registries.Registries.DIALOG, id)));
+				yield holder.<ClickEvent>map(ClickEvent.ShowDialog::new).orElse(null);
+			}
+			case "custom" -> {
+				String[] p = value.split("\\|", 2);
+				Identifier id = Identifier.tryParse(p[0].trim());
+				if (id == null) yield null;
+				java.util.Optional<net.minecraft.nbt.Tag> payload = java.util.Optional.empty();
+				if (p.length > 1 && !p[1].isBlank()) {
+					try {
+						payload = java.util.Optional.ofNullable(net.minecraft.nbt.TagParser.parseCompoundFully("{v:" + p[1].trim() + "}").get("v"));
+					} catch (Exception e) {
+						yield null;
+					}
+				}
+				yield new ClickEvent.Custom(id, payload);
 			}
 			default -> null;
 		};
