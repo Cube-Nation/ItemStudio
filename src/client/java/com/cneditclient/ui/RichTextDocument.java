@@ -305,7 +305,11 @@ public final class RichTextDocument {
 		}
 
 		public MutableComponent toSingleComponent() {
-			Style vanilla = style.toVanillaStyle();
+			return toSingleComponent(style.toVanillaStyle());
+		}
+
+		/** This token's contents with the given style (used when a parent already carries part of the style). */
+		public MutableComponent toSingleComponent(Style vanilla) {
 			return switch (kind) {
 				case CHAR -> Component.literal(String.valueOf(ch)).withStyle(vanilla);
 				case SPRITE -> parseSpriteObject(spriteTag).withStyle(vanilla);
@@ -837,35 +841,162 @@ public final class RichTextDocument {
 	public MutableComponent toComponentRange(int start, int end) {
 		int s = Math.max(0, Math.min(start, tokens.size()));
 		int e = Math.max(s, Math.min(end, tokens.size()));
-		MutableComponent root = Component.empty();
+		// 1. Segments: runs of characters with the same style, and single non-text tokens
+		List<Segment> segs = new ArrayList<>();
 		StringBuilder runText = new StringBuilder();
 		TokenStyle runStyle = null;
-
 		for (int i = s; i < e; i++) {
 			DocToken tok = tokens.get(i);
 			if (tok.kind == DocToken.Kind.CHAR) {
 				if (runStyle != null && !Objects.equals(runStyle, tok.style)) {
-					flushRunComponent(root, runText, runStyle);
+					segs.add(new Segment(null, runText.toString(), runStyle));
+					runText.setLength(0);
 				}
 				runStyle = tok.style;
 				runText.append(tok.ch);
 			} else {
-				flushRunComponent(root, runText, runStyle);
+				if (!runText.isEmpty()) segs.add(new Segment(null, runText.toString(), runStyle));
+				runText.setLength(0);
 				runStyle = null;
-				root.append(tok.toSingleComponent());
+				segs.add(new Segment(tok, null, tok.style));
 			}
 		}
-		flushRunComponent(root, runText, runStyle);
-		return root;
+		if (!runText.isEmpty() && runStyle != null) segs.add(new Segment(null, runText.toString(), runStyle));
+
+		// 2. Neighbours that share formatting (e.g. bold + hover over a gradient) get one parent carrying it;
+		//    children inherit it, so JSON/SNBT write it once instead of in every part
+		List<MutableComponent> parts = new ArrayList<>();
+		int i = 0;
+		while (i < segs.size()) {
+			TokenStyle common = segs.get(i).style;
+			int j = i + 1;
+			while (j < segs.size()) {
+				TokenStyle next = StyleFactoring.common(common, segs.get(j).style);
+				if (StyleFactoring.isEmpty(next)) break;
+				// Keep the group while the shared part stays the same; a lone segment may narrow it
+				if (j - i >= 2 && !next.equals(common)) break;
+				common = next;
+				j++;
+			}
+			if (j - i >= 2) {
+				List<MutableComponent> children = new ArrayList<>();
+				for (int k = i; k < j; k++) {
+					children.add(segs.get(k).build(StyleFactoring.minus(segs.get(k).style, common)));
+				}
+				parts.add(join(Component.empty().withStyle(common.toVanillaStyle()), children));
+			} else {
+				parts.add(segs.get(i).build(segs.get(i).style));
+			}
+			i = j;
+		}
+		// 3. No empty wrapper around a single part: {"text":"Test","bold":true} instead of {"text":"","extra":[...]}
+		if (parts.size() == 1) {
+			return parts.get(0);
+		}
+		return join(Component.empty(), parts);
 	}
 
-	private static void flushRunComponent(MutableComponent root, StringBuilder buf, TokenStyle style) {
-		if (buf.isEmpty() || style == null) {
-			buf.setLength(0);
-			return;
+	/**
+	 * Appends the children to the (empty-text) parent. If the first child is plain text without own style or
+	 * children, its text becomes the parent's text, which saves one nesting level.
+	 */
+	private static MutableComponent join(MutableComponent parent, List<MutableComponent> children) {
+		int from = 0;
+		MutableComponent out = parent;
+		if (!children.isEmpty()) {
+			MutableComponent first = children.get(0);
+			if (first.getStyle().isEmpty() && first.getSiblings().isEmpty()
+				&& first.getContents() instanceof net.minecraft.network.chat.contents.PlainTextContents plain) {
+				out = Component.literal(plain.text()).withStyle(parent.getStyle());
+				from = 1;
+			}
 		}
-		root.append(Component.literal(buf.toString()).withStyle(style.toVanillaStyle()));
-		buf.setLength(0);
+		for (int k = from; k < children.size(); k++) {
+			out.append(children.get(k));
+		}
+		return out;
+	}
+
+	/** A run of equally styled characters (tok == null) or one non-text token. */
+	private record Segment(DocToken tok, String text, TokenStyle style) {
+		MutableComponent build(TokenStyle st) {
+			if (tok == null) {
+				return Component.literal(text).withStyle(st.toVanillaStyle());
+			}
+			return tok.toSingleComponent(st.toVanillaStyle());
+		}
+	}
+
+	/**
+	 * Splits a {@link TokenStyle} into the attributes that are actually set on a vanilla Style (italic state,
+	 * bold, underline, strikethrough, obfuscated, font, color, shadow, hover, click, insertion), so shared ones can
+	 * move to a parent component. Only attributes set to the same value everywhere are shared: an unset attribute
+	 * in a child would otherwise inherit the parent's value.
+	 */
+	static final class StyleFactoring {
+		private StyleFactoring() {
+		}
+
+		private static String italicState(TokenStyle s) {
+			return s.italic() ? "on" : s.noItalic() ? "off" : null;
+		}
+
+		private static String font(TokenStyle s) {
+			return "minecraft:default".equals(s.fontId()) ? null : s.fontId();
+		}
+
+		private static String shadow(TokenStyle s) {
+			return "default".equals(s.shadowMode()) ? null : s.shadowMode() + "|" + s.shadowHex();
+		}
+
+		private static String hover(TokenStyle s) {
+			return s.hasHover() ? s.hoverMode() + "|" + s.hoverText() : null;
+		}
+
+		private static String click(TokenStyle s) {
+			return s.hasClick() ? s.clickAction() + "|" + s.clickValue() : null;
+		}
+
+		/** Attributes set to the same value in both (everything else left at default). */
+		static TokenStyle common(TokenStyle a, TokenStyle b) {
+			TokenStyle c = TokenStyle.DEFAULT;
+			String it = italicState(a);
+			if (it != null && it.equals(italicState(b))) c = "on".equals(it) ? c.withItalic(true) : c.withNoItalic(true);
+			if (a.bold() && b.bold()) c = c.withBold(true);
+			if (a.underlined() && b.underlined()) c = c.withUnderlined(true);
+			if (a.strikethrough() && b.strikethrough()) c = c.withStrikethrough(true);
+			if (a.obfuscated() && b.obfuscated()) c = c.withObfuscated(true);
+			if (font(a) != null && font(a).equals(font(b))) c = c.withFontId(a.fontId());
+			if (a.colorRgb() != null && a.colorRgb().equals(b.colorRgb())) c = c.withColorRgb(a.colorRgb());
+			if (shadow(a) != null && shadow(a).equals(shadow(b))) c = c.withShadow(a.shadowMode(), a.shadowHex());
+			if (hover(a) != null && hover(a).equals(hover(b))) c = c.withHover(a.hoverMode(), a.hoverText());
+			if (click(a) != null && click(a).equals(click(b))) c = c.withClick(a.clickAction(), a.clickValue());
+			if (a.hasInsertion() && a.insertion().equals(b.insertion())) c = c.withInsertion(a.insertion());
+			return c;
+		}
+
+		static boolean isEmpty(TokenStyle c) {
+			return italicState(c) == null && !c.bold() && !c.underlined() && !c.strikethrough() && !c.obfuscated()
+				&& font(c) == null && c.colorRgb() == null && shadow(c) == null && hover(c) == null && click(c) == null
+				&& !c.hasInsertion();
+		}
+
+		/** {@code s} without the attributes the parent {@code c} already sets. */
+		static TokenStyle minus(TokenStyle s, TokenStyle c) {
+			TokenStyle r = s;
+			if (italicState(c) != null) r = r.withItalic(false).withNoItalic(false);
+			if (c.bold()) r = r.withBold(false);
+			if (c.underlined()) r = r.withUnderlined(false);
+			if (c.strikethrough()) r = r.withStrikethrough(false);
+			if (c.obfuscated()) r = r.withObfuscated(false);
+			if (font(c) != null) r = r.withFontId(null);
+			if (c.colorRgb() != null) r = r.withColorRgb(null);
+			if (shadow(c) != null) r = r.withShadow(null, null);
+			if (hover(c) != null) r = r.withHover(null, null);
+			if (click(c) != null) r = r.withClick(null, null);
+			if (c.hasInsertion()) r = r.withInsertion(null);
+			return r;
+		}
 	}
 
 	/**
@@ -1051,23 +1182,25 @@ public final class RichTextDocument {
 		int s = Math.max(0, Math.min(start, tokens.size()));
 		int e = Math.max(s, Math.min(end, tokens.size()));
 		NoItalicWriter out = new NoItalicWriter();
-		StringBuilder runText = new StringBuilder();
-		TokenStyle runStyle = null;
+		List<DocToken> run = new ArrayList<>();
+		TokenStyle runKey = null;
 
 		for (int i = s; i < e; i++) {
 			DocToken tok = tokens.get(i);
 			if (tok.kind == DocToken.Kind.CHAR) {
-				if (runStyle != null && !Objects.equals(runStyle, tok.style)) {
-					out.append(escapeMiniMessage(runText.toString()), runStyle);
-					runText.setLength(0);
+				// Runs share everything but the color, so per-character colors can become one <gradient>
+				TokenStyle key = tok.style.withColorRgb(null);
+				if (runKey != null && !Objects.equals(runKey, key)) {
+					writeCharRun(out, run);
+					run.clear();
 				}
-				runStyle = tok.style;
-				runText.append(tok.ch);
+				runKey = key;
+				run.add(tok);
 			} else {
-				if (!runText.isEmpty() && runStyle != null) {
-					out.append(escapeMiniMessage(runText.toString()), runStyle);
-					runText.setLength(0);
-					runStyle = null;
+				if (!run.isEmpty()) {
+					writeCharRun(out, run);
+					run.clear();
+					runKey = null;
 				}
 				String inner = switch (tok.kind) {
 					case SPRITE -> tok.spriteTag == null ? "<sprite:item/diamond>" : tok.spriteTag;
@@ -1081,10 +1214,140 @@ public final class RichTextDocument {
 				out.append(inner, tok.style);
 			}
 		}
-		if (!runText.isEmpty() && runStyle != null) {
-			out.append(escapeMiniMessage(runText.toString()), runStyle);
+		if (!run.isEmpty()) {
+			writeCharRun(out, run);
 		}
 		return out.finish();
+	}
+
+	/** Max difference per color channel for a {@code <gradient>} to count as identical to the stored colors. */
+	private static final int GRADIENT_TOLERANCE = 2;
+	private static final int GRADIENT_MAX_STOPS = 16;
+
+	/**
+	 * Writes characters that share all style except the color. Spans whose colors follow a gradient are written as
+	 * {@code <gradient:#a:#b:...>text</gradient>} (as few stops as reproduce the colors); everything else as
+	 * {@code <#RRGGBB>} runs.
+	 */
+	private static void writeCharRun(NoItalicWriter out, List<DocToken> run) {
+		if (run.isEmpty()) return;
+		int[] stops = fitGradient(run, 0, run.size());
+		if (stops != null) {
+			writeGradient(out, run, 0, run.size(), stops);
+			return;
+		}
+		// Not one gradient: split at blocks of 3+ equal colors and try the varying parts in between
+		int i = 0;
+		int n = run.size();
+		int varStart = -1;
+		while (i < n) {
+			int j = i + 1;
+			while (j < n && Objects.equals(run.get(j).style.colorRgb(), run.get(i).style.colorRgb())) j++;
+			if (j - i >= 3) {
+				if (varStart >= 0) {
+					writeVarying(out, run, varStart, i);
+					varStart = -1;
+				}
+				writePlain(out, run, i, j);
+			} else if (varStart < 0) {
+				varStart = i;
+			}
+			i = j;
+		}
+		if (varStart >= 0) {
+			writeVarying(out, run, varStart, n);
+		}
+	}
+
+	private static void writeVarying(NoItalicWriter out, List<DocToken> run, int from, int to) {
+		int[] stops = fitGradient(run, from, to);
+		if (stops != null) {
+			writeGradient(out, run, from, to, stops);
+		} else {
+			writePlain(out, run, from, to);
+		}
+	}
+
+	/** Same-color sub-runs as {@code <#RRGGBB>text</color>}. */
+	private static void writePlain(NoItalicWriter out, List<DocToken> run, int from, int to) {
+		StringBuilder text = new StringBuilder();
+		TokenStyle style = null;
+		for (int i = from; i < to; i++) {
+			DocToken t = run.get(i);
+			if (style != null && !Objects.equals(style, t.style)) {
+				out.append(escapeMiniMessage(text.toString()), style);
+				text.setLength(0);
+			}
+			style = t.style;
+			text.append(t.ch);
+		}
+		if (style != null) out.append(escapeMiniMessage(text.toString()), style);
+	}
+
+	private static void writeGradient(NoItalicWriter out, List<DocToken> run, int from, int to, int[] stops) {
+		StringBuilder text = new StringBuilder();
+		for (int i = from; i < to; i++) text.append(run.get(i).ch);
+		StringBuilder tag = new StringBuilder("<gradient");
+		for (int c : stops) tag.append(String.format(":#%06X", c & 0xFFFFFF));
+		tag.append('>');
+		out.append(tag + escapeMiniMessage(text.toString()) + "</gradient>", run.get(from).style.withColorRgb(null));
+	}
+
+	/**
+	 * Finds the fewest evenly spaced stops whose plain RGB interpolation (as MiniMessage draws {@code <gradient>})
+	 * reproduces the colors of run[from, to). Null if the span has no gradient (too short, uncolored, one color)
+	 * or none with up to {@value #GRADIENT_MAX_STOPS} stops matches.
+	 */
+	private static int[] fitGradient(List<DocToken> run, int from, int to) {
+		int len = to - from;
+		if (len < 3) return null;
+		int[] cols = new int[len];
+		boolean varies = false;
+		for (int i = 0; i < len; i++) {
+			Integer c = run.get(from + i).style.colorRgb();
+			if (c == null) return null;
+			cols[i] = c & 0xFFFFFF;
+			if (cols[i] != cols[0]) varies = true;
+		}
+		if (!varies) return null;
+		int maxStops = Math.min(GRADIENT_MAX_STOPS, len);
+		for (int n = 2; n <= maxStops; n++) {
+			int[] stops = new int[n];
+			for (int k = 0; k < n; k++) {
+				float pos = (float) k * (len - 1) / (n - 1);
+				int lo = (int) Math.floor(pos);
+				int hi = Math.min(len - 1, lo + 1);
+				stops[k] = lerpRgb(cols[lo], cols[hi], pos - lo);
+			}
+			boolean ok = true;
+			for (int i = 0; i < len && ok; i++) {
+				int c = sampleRgbGradient(stops, (float) i / (len - 1));
+				ok = channelDiff(c, cols[i]) <= GRADIENT_TOLERANCE;
+			}
+			if (ok) return stops;
+		}
+		return null;
+	}
+
+	/** Same interpolation as MiniMessageParser's gradient (truncating linear RGB). */
+	private static int sampleRgbGradient(int[] colors, float t) {
+		float scaled = t * (colors.length - 1);
+		int idx = Math.min(colors.length - 2, (int) scaled);
+		return lerpRgb(colors[idx], colors[idx + 1], scaled - idx);
+	}
+
+	private static int lerpRgb(int c1, int c2, float f) {
+		int r = (int) (((c1 >> 16) & 0xFF) * (1 - f) + ((c2 >> 16) & 0xFF) * f);
+		int g = (int) (((c1 >> 8) & 0xFF) * (1 - f) + ((c2 >> 8) & 0xFF) * f);
+		int b = (int) ((c1 & 0xFF) * (1 - f) + (c2 & 0xFF) * f);
+		return (r << 16) | (g << 8) | b;
+	}
+
+	private static int channelDiff(int a, int b) {
+		int dr = Math.abs(((a >> 16) & 0xFF) - ((b >> 16) & 0xFF));
+		int dg = Math.abs(((a >> 8) & 0xFF) - ((b >> 8) & 0xFF));
+		int db = Math.abs((a & 0xFF) - (b & 0xFF));
+		return Math.max(dr, Math.max(dg, db));
 	}
 
 	/**

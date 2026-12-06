@@ -5,7 +5,8 @@
 	"client": [
 		"AbstractContainerScreenMixin",
 		"TextureAtlasAccessor",
-		"ChatScreenAccessor"
+		"ChatScreenAccessor",
+		"KeyboardHandlerMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

@@ -72,6 +72,28 @@ public class StyledButton extends AbstractButton {
 	}
 
 	private String rawLabel;
+	private String[] pixelIcon;
+
+	/** Small pixel-art gear (11x11, eight teeth), crisper than the font's tiny gear glyph. */
+	public static final String[] ICON_GEAR = {
+		"....###....",
+		".##.###.##.",
+		".#########.",
+		"..#######..",
+		"####...####",
+		"####...####",
+		"####...####",
+		"..#######..",
+		".#########.",
+		".##.###.##.",
+		"....###....",
+	};
+
+	/** Draws the given pixel mask ('#' = pixel, one GUI pixel each) centered instead of the label. */
+	public StyledButton withPixelIcon(String[] rows) {
+		this.pixelIcon = rows;
+		return this;
+	}
 
 	/**
 	 * Draws the label exactly as written. Normal text rendering treats the section sign as a formatting code and
@@ -126,7 +148,23 @@ public class StyledButton extends AbstractButton {
 		Font font = Minecraft.getInstance().font;
 		int textColor = this.active ? 0xFFF8FAFC : 0xFF64748B;
 		int textY = y + (h - 8) / 2;
-		if (rawLabel != null) {
+		if (pixelIcon != null) {
+			int ih = pixelIcon.length;
+			int iw = pixelIcon[0].length();
+			int ix = x + (w - iw) / 2;
+			int iy = y + (h - ih) / 2;
+			int iconColor = this.active ? (this.isHoveredOrFocused() ? 0xFFFFFFFF : 0xFFCBD5E1) : 0xFF64748B;
+			for (int r = 0; r < ih; r++) {
+				String row = pixelIcon[r];
+				int c = 0;
+				while (c < row.length()) {
+					if (row.charAt(c) != '#') { c++; continue; }
+					int start = c;
+					while (c < row.length() && row.charAt(c) == '#') c++;
+					graphics.fill(ix + start, iy + r, ix + c, iy + r + 1, iconColor);
+				}
+			}
+		} else if (rawLabel != null) {
 			net.minecraft.util.FormattedCharSequence seq = net.minecraft.util.FormattedCharSequence.forward(rawLabel, net.minecraft.network.chat.Style.EMPTY);
 			graphics.text(font, seq, x + (w - font.width(seq)) / 2, textY, textColor);
 		} else {

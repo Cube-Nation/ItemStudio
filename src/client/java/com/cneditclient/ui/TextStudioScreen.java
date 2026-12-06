@@ -178,6 +178,13 @@ public class TextStudioScreen extends Screen {
 	}
 	private int exportPreviewHeight = 36;
 	private double exportScrollY = 0;
+	/** Mouse selection in the export box (character indices into the export text; -1 = none). */
+	private int exportSelAnchor = -1;
+	private int exportSelCursor = -1;
+	private boolean draggingExportSel = false;
+	/** Export text the selection belongs to; a different text (edit, other format) drops the selection. */
+	private String exportSelText = "";
+	private List<int[]> exportLines = new ArrayList<>();
 	private boolean draggingSplitter = false;
 	private boolean popoverForShadow = false;
 	private int shadowSwatchStartX = -1, shadowSwatchStartY = -1;
@@ -897,12 +904,14 @@ public class TextStudioScreen extends Screen {
 		cx += scopeW + 4;
 
 		int copyW = 54;
-		int rightX = x + width - copyW;
-		// Small gear next to Copy: choose which output formats are shown
-		this.addRenderableWidget(new StyledButton(rightX - 18, y, 16, h, Component.literal("\u2699"), () ->
+		int copyX = x + width - copyW;
+		// Small gear left of Copy: choose which output formats are shown
+		int gearW = h;
+		this.addRenderableWidget(new StyledButton(copyX - gearW - 3, y, gearW, h, Component.literal("Output settings"), () ->
 			this.minecraft.gui.setScreen(new TextStudioOutputsScreen(this)))
+			.withPixelIcon(StyledButton.ICON_GEAR)
 			.withTooltipText("Choose which output formats are shown"));
-		rightX -= 20;
+		int rightX = copyX - gearW - 3;
 
 		// Long labels if they fit, otherwise short ones
 		String[] formats = exportFormats();
@@ -946,7 +955,7 @@ public class TextStudioScreen extends Screen {
 		}
 
 		this.addRenderableWidget(
-			new StyledButton(rightX, y, copyW, h, Component.literal("Copy"), () -> {
+			new StyledButton(copyX, y, copyW, h, Component.literal("Copy"), () -> {
 				String out = computeCurrentExportString();
 				if (this.minecraft != null) {
 					this.minecraft.keyboardHandler.setClipboard(out);
@@ -2267,6 +2276,73 @@ public class TextStudioScreen extends Screen {
 		return idx == 6 ? "Section-sign codes" : exportFormats()[idx];
 	}
 
+	/** Line ranges [start, end) of the export text wrapped by width (section signs measured literally). */
+	private List<int[]> wrapRanges(String text, int maxW) {
+		List<int[]> out = new ArrayList<>();
+		int start = 0;
+		int lineW = 0;
+		for (int i = 0; i < text.length(); i++) {
+			char c = text.charAt(i);
+			if (c == '\n') {
+				out.add(new int[]{start, i});
+				start = i + 1;
+				lineW = 0;
+				continue;
+			}
+			int cw = rawWidth(String.valueOf(c));
+			if (lineW + cw > maxW && i > start) {
+				out.add(new int[]{start, i});
+				start = i;
+				lineW = 0;
+			}
+			lineW += cw;
+		}
+		out.add(new int[]{start, text.length()});
+		return out;
+	}
+
+	private int rawWidth(String s) {
+		return this.font.width(net.minecraft.util.FormattedCharSequence.forward(s, net.minecraft.network.chat.Style.EMPTY));
+	}
+
+	/** Export box (x, y, w, h). */
+	private int[] exportBox() {
+		return new int[]{panelX + 8, footerY + 24, panelW - 16, Math.max(20, effectiveExportH)};
+	}
+
+	private boolean inExportBox(double mx, double my) {
+		int[] b = exportBox();
+		return !previewTab && mx >= b[0] && mx < b[0] + b[2] - 5 && my >= b[1] && my < b[1] + b[3];
+	}
+
+	/** Character index in the export text under the mouse (uses the lines of the last frame). */
+	private int exportIndexAt(double mx, double my) {
+		if (exportLines.isEmpty()) return 0;
+		int[] b = exportBox();
+		int line = (int) Math.floor((my - (b[1] + 4) + exportScrollY) / 10.0);
+		if (line < 0) return exportLines.get(0)[0];
+		if (line >= exportLines.size()) return exportLines.get(exportLines.size() - 1)[1];
+		int[] r = exportLines.get(line);
+		double x = mx - (b[0] + 5);
+		int acc = 0;
+		for (int i = r[0]; i < r[1]; i++) {
+			int cw = rawWidth(String.valueOf(exportSelText.charAt(i)));
+			if (x < acc + cw / 2.0) return i;
+			acc += cw;
+		}
+		return r[1];
+	}
+
+	private boolean hasExportSelection() {
+		return exportSelAnchor >= 0 && exportSelCursor >= 0 && exportSelAnchor != exportSelCursor;
+	}
+
+	private void clearExportSelection() {
+		exportSelAnchor = -1;
+		exportSelCursor = -1;
+		draggingExportSel = false;
+	}
+
 	/** Wraps plain text by width without interpreting section-sign codes, so exports show them literally. */
 	private List<net.minecraft.util.FormattedCharSequence> wrapRaw(String text, int maxW) {
 		List<net.minecraft.util.FormattedCharSequence> out = new ArrayList<>();
@@ -2514,17 +2590,36 @@ public class TextStudioScreen extends Screen {
 		boolean overChatLimit = (exportFormatIdx == 0 || exportFormatIdx == 1) && exportText.length() > 256;
 		int badgeW = this.font.width(lenBadge) + 8;
 
-		List<net.minecraft.util.FormattedCharSequence> wrappedOut = wrapRaw(exportText, Math.max(40, outW - 14));
+		if (!exportText.equals(exportSelText)) {
+			clearExportSelection();
+			exportSelText = exportText;
+		}
+		exportLines = wrapRanges(exportText, Math.max(40, outW - 14));
 		int lineStep = 10;
-		int totalOutH = wrappedOut.size() * lineStep + 6;
+		// One extra line of space at the bottom so the last line can scroll clear of the char count
+		int totalOutH = exportLines.size() * lineStep + 6 + 11;
 		int maxOutScroll = Math.max(0, totalOutH - outH);
 		exportScrollY = Math.max(0, Math.min(exportScrollY, maxOutScroll));
 
 		graphics.enableScissor(outX + 2, outY + 2, outX + outW - 5, outY + outH - 2);
-		for (int i = 0; i < wrappedOut.size(); i++) {
+		int selA = Math.min(exportSelAnchor, exportSelCursor);
+		int selB = Math.max(exportSelAnchor, exportSelCursor);
+		boolean sel = hasExportSelection();
+		for (int i = 0; i < exportLines.size(); i++) {
 			int ly = outY + 4 + i * lineStep - (int) exportScrollY;
 			if (ly + lineStep >= outY && ly <= outY + outH) {
-				graphics.text(this.font, wrappedOut.get(i), outX + 5, ly, COL_TEXT_PRIMARY);
+				int[] r = exportLines.get(i);
+				String line = exportText.substring(r[0], r[1]);
+				if (sel && selA < Math.max(r[1], r[0] + 1) && selB > r[0]) {
+					int from = Math.max(selA, r[0]);
+					int to = Math.min(selB, r[1]);
+					int x1 = outX + 5 + rawWidth(exportText.substring(r[0], from));
+					int x2 = outX + 5 + rawWidth(exportText.substring(r[0], to));
+					if (selB > r[1] && i < exportLines.size() - 1) x2 += 3; // marks the line break
+					graphics.fill(x1, ly - 1, Math.max(x1 + 1, x2), ly + 9, 0x993B82F6);
+				}
+				graphics.text(this.font, net.minecraft.util.FormattedCharSequence.forward(line, net.minecraft.network.chat.Style.EMPTY),
+					outX + 5, ly, COL_TEXT_PRIMARY);
 			}
 		}
 		graphics.disableScissor();
@@ -2538,9 +2633,9 @@ public class TextStudioScreen extends Screen {
 			graphics.fill(sx, thumbY, sx + 2, thumbY + thumbH, 0xAA60A5FA);
 		}
 
-		// Char count badge in top-right of export box
-		int bx = outX + outW - badgeW - 4;
-		int by = outY + 2;
+		// Char count badge in the bottom-right corner of the export box
+		int bx = outX + outW - badgeW - 6;
+		int by = outY + outH - 13;
 		graphics.fill(bx - 2, by, bx + badgeW, by + 11, 0xDD090E1A);
 		graphics.text(this.font, lenBadge, bx + 2, by + 2, overChatLimit ? 0xFFFBBF24 : COL_TEXT_MUTED);
 		}
@@ -3006,6 +3101,29 @@ public class TextStudioScreen extends Screen {
 			return true;
 		}
 
+		// 2a. Text selection in the export box (Ctrl+C copies it)
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && inExportBox(mx, my)) {
+			this.clearFocus();
+			if (doubleClick) {
+				exportSelAnchor = 0;
+				exportSelCursor = exportSelText.length();
+				draggingExportSel = false;
+				return true;
+			}
+			int idx = exportIndexAt(mx, my);
+			if (event.hasShiftDown() && exportSelAnchor >= 0) {
+				exportSelCursor = idx;
+			} else {
+				exportSelAnchor = idx;
+				exportSelCursor = idx;
+			}
+			draggingExportSel = true;
+			return true;
+		}
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+			clearExportSelection();
+		}
+
 		// 2b. Splitter drag handle between canvas and export footer
 		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && mx >= panelX + 8 && mx <= panelX + panelW - 8
 			&& my >= footerY - 3 && my <= footerY + 3) {
@@ -3096,6 +3214,14 @@ public class TextStudioScreen extends Screen {
 			scrollTemplatesTo(event.y());
 			return true;
 		}
+		if (draggingExportSel && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+			int[] b = exportBox();
+			// Scroll while dragging past the top or bottom edge
+			if (event.y() < b[1]) exportScrollY = Math.max(0, exportScrollY - 6);
+			else if (event.y() > b[1] + b[3]) exportScrollY += 6;
+			exportSelCursor = exportIndexAt(event.x(), event.y());
+			return true;
+		}
 		if (draggingSplitter && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			int newFooterH = (int) ((panelY + panelH) - event.y());
 			int maxExportH = Math.max(36, panelH - toolbarH - 120);
@@ -3133,6 +3259,10 @@ public class TextStudioScreen extends Screen {
 		}
 		if (draggingSplitter && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			draggingSplitter = false;
+			return true;
+		}
+		if (draggingExportSel && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+			draggingExportSel = false;
 			return true;
 		}
 		if (draggingSelection && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
@@ -3190,6 +3320,26 @@ public class TextStudioScreen extends Screen {
 				return true;
 			}
 			return super.keyPressed(event);
+		}
+
+		if (hasExportSelection()) {
+			if (event.isCopy()) {
+				int a = Math.min(exportSelAnchor, exportSelCursor);
+				int b = Math.max(exportSelAnchor, exportSelCursor);
+				String part = exportSelText.substring(Math.max(0, a), Math.min(exportSelText.length(), b));
+				this.minecraft.keyboardHandler.setClipboard(part);
+				showToast("Copied " + part.length() + " selected chars of the output");
+				return true;
+			}
+			if (event.isSelectAll()) {
+				exportSelAnchor = 0;
+				exportSelCursor = exportSelText.length();
+				return true;
+			}
+			// Modifier keys alone (Shift/Ctrl/Alt/Super) keep the selection; anything else goes back to the editor
+			if (event.key() < InputConstants.KEY_LSHIFT || event.key() > 347 /* GLFW_KEY_RIGHT_SUPER */) {
+				clearExportSelection();
+			}
 		}
 
 		if (event.hasControlDownWithQuirk()) {
