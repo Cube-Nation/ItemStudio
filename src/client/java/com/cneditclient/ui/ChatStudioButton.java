@@ -121,7 +121,16 @@ public class ChatStudioButton extends AbstractWidget {
 
 	/** Clicks while the menu is open: pick an entry or close; never passed on to the chat. */
 	private boolean allowClick(MouseButtonEvent event) {
-		if (!menuOpen || !this.visible) return true;
+		if (!this.visible) return true;
+		if (!menuOpen) {
+			// Open the menu here instead of in onClick: the screen would otherwise move the focus from the
+			// chat input to this button, and typing would go nowhere
+			if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && isMouseOver(event.x(), event.y())) {
+				setMenuOpen(true);
+				return false;
+			}
+			return true;
+		}
 		int item = menuItemAt(event.x(), event.y());
 		if (item >= 0 && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			pick(item);
@@ -173,6 +182,15 @@ public class ChatStudioButton extends AbstractWidget {
 				});
 			}
 		});
+	}
+
+	/**
+	 * Mouse-only: ChatScreen passes arrow keys to focus navigation before the chat history, so a focusable button
+	 * would steal the focus (and show its tooltip) when pressing ↑ for the last message.
+	 */
+	@Override
+	public net.minecraft.client.gui.ComponentPath nextFocusPath(net.minecraft.client.gui.navigation.FocusNavigationEvent event) {
+		return null;
 	}
 
 	@Override
