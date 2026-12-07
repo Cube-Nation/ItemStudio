@@ -8,11 +8,8 @@ import net.minecraft.tags.ItemTags;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.core.BlockPos;
 import net.minecraft.world.RandomizableContainer;
-import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.SignBlock;
 import net.minecraft.world.level.block.entity.BaseContainerBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -22,10 +19,7 @@ import net.minecraft.world.level.block.entity.DecoratedPotBlockEntity;
 import net.minecraft.world.level.block.entity.ShelfBlockEntity;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import java.util.function.Predicate;
 
 /**
@@ -97,23 +91,12 @@ public final class ItemShortcuts {
 	/** Never matches by kind: the tile shows only when the item has the component (usually as a default). */
 	private static final Predicate<ItemStack> WHEN_PRESENT = s -> false;
 
-	/** A sample block entity per block item, to see which components the placed block reads. */
-	private static final Map<Item, Optional<BlockEntity>> SAMPLE_BE = new HashMap<>();
-
 	private static Block block(ItemStack s) {
-		return s.getItem() instanceof BlockItem bi ? bi.getBlock() : null;
+		return PlacedBlocks.block(s);
 	}
 
 	private static BlockEntity sampleBlockEntity(ItemStack s) {
-		return SAMPLE_BE.computeIfAbsent(s.getItem(), item -> {
-			Block b = block(s);
-			if (!(b instanceof EntityBlock eb)) return Optional.empty();
-			try {
-				return Optional.ofNullable(eb.newBlockEntity(BlockPos.ZERO, b.defaultBlockState()));
-			} catch (RuntimeException e) {
-				return Optional.empty();
-			}
-		}).orElse(null);
+		return PlacedBlocks.sampleBlockEntity(s);
 	}
 
 	/** Blocks whose block entity reads {@code container} when placed (checked against the game code). */

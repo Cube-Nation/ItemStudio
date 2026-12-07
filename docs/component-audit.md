@@ -25,7 +25,7 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 | `trim` | Pattern + Material (Registries) | 🟡 Cycle-Buttons, Weiterschalten funktionierte nur einmal | ✅ Dropdowns |
 | `custom_model_data` | floats / flags / strings / colors | 🔶 | 📘 Studio mit 4 Tabs, Index pro Eintrag, Farb-Swatches |
 | `attack_animation`, `interact_animation` | Typ (Enum) + Dauer | 🔶 (neu in 26.x) | ✅ |
-| `provides_trim_material`, `provides_pottery_pattern`, `instrument`, `jukebox_playable`, `break_sound`, `damage_type`, `note_block_sound` | ein Registry-Eintrag | 🔶 (außer `note_block_sound`) | ✅ generisches Registry-Dropdown |
+| `provides_trim_material`, `provides_pottery_pattern`, `instrument`, `jukebox_playable`, `break_sound`, `damage_type`, `note_block_sound` | ein Registry-Eintrag | 🔶 (außer `note_block_sound`) | ✅ generisches Registry-Dropdown; Sounds öffnen das Sound Studio (siehe unten) |
 | Entity-Varianten (`*_variant`, `*_color`, `*_collar`) | Registry-Eintrag bzw. Enum | 🟡 nur Farben | ✅ Registry-/Enum-Dropdown |
 
 ## Gameplay
@@ -81,7 +81,7 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 | `profile` | 🟡 nur Name | ✅ Besitzer als Name oder UUID (automatisch erkannt) bzw. Online-Spieler, Skin per Base64-Wert oder Skin-URL, Resource-Pack-Textur + Modell |
 | `written_book_content`, `writable_book_content` | 🔶 | 📘 Book Studio (Seitenliste, Seiten im Text Studio, Codec-Limits) |
 | `fireworks`, `firework_explosion`, `banner_patterns`, `base_color` | 🔶 (`base_color` 🟡) | 📘 Fireworks Studio / Banner Studio, `base_color` ✅ |
-| `container` | 🔶 | 📘 Studio mit Slot-Raster (bis 256 Slots, scrollbar), Tauschen, Kopieren, Leeren |
+| `container` | 🔶 | 📘 Studio mit Slot-Raster (bis 256 Slots, scrollbar), Tauschen, Kopieren, Leeren. Slotzahl kommt vom gesetzten Block (`Container.getContainerSize()`: Regal 3, Krug 1, Lagerfeuer 4, Truhe 27 …), Items darüber hinaus werden markiert. Steuerung wie im Inventar: Rechtsklick-Menü (Hälfte, Anzahl 1, Auffüllen, Duplizieren, ins Inventar kopieren, Komponenten bearbeiten, Leeren; bei leeren Slots „+ Item…“ / „+ From inventory…“), Q/Entf leert, Mittelklick füllt den Stapel, Mausrad ändert die Anzahl wie Count im Hauptmenü (`CountWheel`) |
 | `bundle_contents` | 🔶 | 📘 Studio als Liste mit Füllstand x/64 und Warnung bei nicht erlaubten Items |
 | `container_loot` | 🔶 | ✅ Loot-Tabellen-Dropdown (Truhen zuerst), Seed, Zufalls-Seed |
 | `recipes` | 🔶 | ✅ Liste mit ×, Hinzufügen per Item-ID oder eigener Rezept-ID |
@@ -136,6 +136,16 @@ Kacheln für häufige Ziele. Jede schreibt alle nötigen Komponenten auf einmal 
   - Spawn-Eier und Rüstungsständer fehlen absichtlich (bräuchten `entity_data`).
 - Unbekannte Konsum-Effekte (z. B. `play_sound`) bleiben beim Bearbeiten erhalten.
 - Weggelassen wurde „Unendliches Essen“ über `use_remainder`, weil die Vorlage sich selbst enthalten müsste.
+
+## Sound Studio (`ui/sound/SoundStudioScreen`)
+
+Ersetzt jede Sound-Auswahl (alle Listen aus `Choices.sounds()`, erkannt am Typ `Choices.SoundList`; dazu der Knopf „♪ Sound Studio…“ bei `note_block_sound`): `break_sound`, Verbrauchs- und Anlege-Sounds, Block-/Lanzen-Sounds, Quick Setup.
+
+- Links alle Sounds der Registry plus Sounds, die nur Ressourcenpakete definieren; „Use typed ID“ für beliebige IDs.
+- Rechts die Dateien des Sounds als Varianten (verschachtelte Event-Verweise aufgelöst, Accessor `WeighedSoundEventsAccessor`), mit Gewicht, Lautstärke und Tonhöhe aus der `sounds.json`.
+- Wellenform (Spitzen pro 1/200 s), Länge, Mono/Stereo, Abtastrate; Klicken oder Ziehen springt, Abspielmarke und Zeit unter dem Mauszeiger.
+- Wiedergabe direkt über OpenAL (`SoundPreviewPlayer`), weil die Sound-Engine nur von vorn abspielen kann: ⏮, −1 s, ▶/⏸, +1 s; Leertaste, ←/→ (Shift: 5 s), Pos1. Tonhöhe 0,5–2 nur als Vorschau, mit der Länge bei dieser Tonhöhe. Lautstärke: Wert aus der sounds.json mal „Master“.
+- Dekodieren im Hintergrund (`SoundClips`, Minecrafts `JOrbisAudioStream`), Cache bis ca. 40 Mio. Samples. Fehlt die Datei auf dem Client, kommt ein Hinweis statt Wellenform.
 
 ## Noch offen
 

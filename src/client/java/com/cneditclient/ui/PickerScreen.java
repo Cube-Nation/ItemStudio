@@ -45,6 +45,10 @@ public class PickerScreen extends Screen {
 	/** Opens a picker on top of the currently open screen. */
 	public static void open(String title, String hint, List<RegistrySearchList.Entry> entries, String selectedId,
 							boolean allowCustomId, Consumer<RegistrySearchList.Entry> onPick) {
+		if (entries instanceof Choices.SoundList) {
+			com.cneditclient.ui.sound.SoundStudioScreen.open(title, entries, selectedId, allowCustomId, onPick);
+			return;
+		}
 		Minecraft mc = Minecraft.getInstance();
 		mc.gui.setScreen(new PickerScreen(mc.gui.screen(), title, hint, entries, selectedId, allowCustomId, onPick));
 	}

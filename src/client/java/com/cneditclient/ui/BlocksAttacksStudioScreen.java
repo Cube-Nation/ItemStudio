@@ -215,7 +215,7 @@ public class BlocksAttacksStudioScreen extends Screen {
 	}
 
 	private static List<RegistrySearchList.Entry> soundOptions() {
-		List<RegistrySearchList.Entry> out = new ArrayList<>();
+		List<RegistrySearchList.Entry> out = new Choices.SoundList();
 		out.add(RegistrySearchList.Entry.of(NONE, "None (silent)"));
 		out.addAll(Choices.sounds());
 		return out;

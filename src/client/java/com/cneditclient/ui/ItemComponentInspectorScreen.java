@@ -468,11 +468,11 @@ public class ItemComponentInspectorScreen extends Screen {
 
 	private static final int RENAME_BTN_W = 58;
 	private EditBox headerCountBox;
-	private long lastCountScrollMs;
-	private int lastCountScrollDir;
 
 
 	/** Mouse wheel over the count stepper changes the stack count. */
+	private final CountWheel countWheel = new CountWheel();
+
 	private boolean scrollCount(double mouseX, double mouseY, double scrollY) {
 		int right = headerActionsX() - 6;
 		int left = right - 16 - 28 - 16;
@@ -480,27 +480,14 @@ public class ItemComponentInspectorScreen extends Screen {
 			return false;
 		}
 		int max = Math.max(1, workingStack.getMaxStackSize());
-		int dir = scrollY > 0 ? 1 : -1;
-		// Speed-based acceleration: the step depends only on the gap to the previous wheel step, so spinning fast
-		// takes big steps, slowing down is immediately precise again, and nothing continues after the wheel stops.
-		long now = System.currentTimeMillis();
-		long gap = dir == lastCountScrollDir ? now - lastCountScrollMs : Long.MAX_VALUE;
-		lastCountScrollMs = now;
-		lastCountScrollDir = dir;
-		int step = gap < 35 ? 8 : gap < 60 ? 4 : gap < 100 ? 2 : 1;
-		// Works on the shown value: going above the max only marks it pending (yellow); max_stack_size changes on
-		// Enter, right-click or Apply. A fast scroll stops at the max; a new wheel motion goes past it.
+		// going above the max only marks it pending (yellow); max_stack_size changes on Enter, right-click or Apply
 		int shown;
 		try {
 			shown = Integer.parseInt(headerCountBox.getValue().trim());
 		} catch (NumberFormatException e) {
 			shown = workingStack.getCount();
 		}
-		int next = shown + dir * step;
-		if (dir > 0 && shown < max && next > max) next = max;
-		if (dir > 0 && shown == max && gap < 300) return true;
-		if (dir > 0 && next > max && workingStack.has(DataComponents.MAX_DAMAGE)) next = max;
-		next = Math.max(1, Math.min(99, next));
+		int next = countWheel.step(shown, max, workingStack.has(DataComponents.MAX_DAMAGE), scrollY);
 		if (next != shown) headerCountBox.setValue(Integer.toString(next));
 		return true;
 	}

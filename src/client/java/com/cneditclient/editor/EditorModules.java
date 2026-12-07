@@ -680,7 +680,9 @@ public final class EditorModules {
 			Identifier current = ctx.currentValue() instanceof Identifier id ? id : Identifier.withDefaultNamespace("diamond");
 			valid = true;
 
-			RegistrySearchList.SearchEditBox box = new RegistrySearchList.SearchEditBox(ctx.font(), x, y + 14, width, 18, Component.literal("Identifier"));
+			boolean sound = ctx.type() == DataComponents.NOTE_BLOCK_SOUND;
+			int studioW = sound ? 104 : 0;
+			RegistrySearchList.SearchEditBox box = new RegistrySearchList.SearchEditBox(ctx.font(), x, y + 14, width - (sound ? studioW + 4 : 0), 18, Component.literal("Identifier"));
 			box.setMaxLength(256);
 			box.setHint(Component.literal("Search or type namespace:path (Tab = autocomplete)…"));
 			box.setValue(current.toString());
@@ -730,6 +732,13 @@ public final class EditorModules {
 			ctx.addWidget().accept(box);
 			if (list != null) {
 				ctx.addWidget().accept(list);
+			}
+			if (sound) {
+				ctx.addWidget().accept(new StyledButton(x + width - studioW, y + 14, studioW, 18, Component.literal("♪ Sound Studio…"), () ->
+					com.cneditclient.ui.sound.SoundStudioScreen.open("Note block sound", com.cneditclient.ui.Choices.sounds(), box.getValue().trim(), true, e -> {
+						Identifier parsed = Identifier.tryParse(e.id());
+						if (parsed != null) ctx.commitAndRebuild(parsed);
+					}), 0xFF38BDF8).withTooltipText("Browse sounds with waveform, length and preview"));
 			}
 		}
 

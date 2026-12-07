@@ -8,6 +8,7 @@
 		"TextureAtlasAccessor",
 		"ChatScreenAccessor",
 		"ClientLevelMapsAccessor",
+		"WeighedSoundEventsAccessor",
 		"KeyboardHandlerMixin"
 	],
 	"injectors": {

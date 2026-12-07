@@ -186,7 +186,7 @@ public class KineticWeaponStudioScreen extends Screen {
 	}
 
 	public static List<RegistrySearchList.Entry> soundOptions() {
-		List<RegistrySearchList.Entry> out = new ArrayList<>();
+		List<RegistrySearchList.Entry> out = new Choices.SoundList();
 		out.add(RegistrySearchList.Entry.of(NONE, "None (no sound)"));
 		out.addAll(Choices.sounds());
 		return out;

@@ -61,6 +61,8 @@ public class ItemListStudioScreen extends Screen {
 	/** CONTAINER: one entry per slot (may be EMPTY). Lists: only non-empty stacks. */
 	private final List<ItemStack> stacks;
 	private int containerSize;
+	/** Slots of the placed block, 0 if unknown. */
+	private final int blockSlots;
 	private int selected = -1;
 	private int scrollRows = 0;
 
@@ -74,7 +76,13 @@ public class ItemListStudioScreen extends Screen {
 	private Consumer<net.minecraft.client.gui.components.AbstractWidget> rightAdd = this::addRenderableWidget;
 
 	public ItemListStudioScreen(Screen parent, Mode mode, List<ItemStack> initial, Consumer<List<ItemStack>> onSave) {
+		this(parent, mode, initial, 0, onSave);
+	}
+
+	/** @param blockSlots CONTAINER: slots of the block the item places (0 = unknown, then 27 or what is used) */
+	public ItemListStudioScreen(Screen parent, Mode mode, List<ItemStack> initial, int blockSlots, Consumer<List<ItemStack>> onSave) {
 		super(Component.literal(mode.title));
+		this.blockSlots = blockSlots;
 		this.parent = parent;
 		this.mode = mode;
 		this.onSave = onSave;
@@ -84,7 +92,9 @@ public class ItemListStudioScreen extends Screen {
 		}
 		if (mode == Mode.CONTAINER) {
 			int used = lastUsedSlot() + 1;
-			containerSize = Math.min(MAX_CONTAINER, Math.max(27, ((used + COLS - 1) / COLS) * COLS));
+			// the block's real size; items beyond it are kept visible (and warned about) instead of dropped silently
+			containerSize = blockSlots > 0 ? Math.min(MAX_CONTAINER, Math.max(blockSlots, used))
+				: Math.min(MAX_CONTAINER, Math.max(27, ((used + COLS - 1) / COLS) * COLS));
 			while (stacks.size() < containerSize) {
 				stacks.add(ItemStack.EMPTY);
 			}
@@ -227,6 +237,14 @@ public class ItemListStudioScreen extends Screen {
 							}
 						}
 					});
+				if (blockSlots > 0) {
+					form.note("This block has " + blockSlots + " slot" + (blockSlots == 1 ? "" : "s") + ".");
+					int over = 0;
+					for (int i = blockSlots; i < stacks.size(); i++) {
+						if (!stacks.get(i).isEmpty()) over++;
+					}
+					if (over > 0) form.note("⚠ " + over + " item(s) lie beyond slot " + blockSlots + "; the placed block drops or ignores them.");
+				}
 				int lost = 0;
 				for (int i = containerSize; i < stacks.size(); i++) {
 					if (!stacks.get(i).isEmpty()) lost++;
@@ -247,6 +265,8 @@ public class ItemListStudioScreen extends Screen {
 		int cellsTotal = cellCount();
 		if (selected < 0 || selected >= cellsTotal) {
 			form.note(mode == Mode.CONTAINER ? "Click a slot on the left to fill or edit it." : "Click an entry on the left, or + to add one.");
+			form.note("Right-click a slot for more. Wheel over a stack: count (fast = big steps, again at the max = above it). "
+				+ "Middle-click: full stack. Q or Delete: empty the selected slot. Shift+click: copy to your inventory.");
 			if (mode != Mode.CONTAINER) {
 				addItemDropdown(form, "Add item", ItemStack.EMPTY, picked -> {
 					stacks.add(picked);
@@ -399,6 +419,126 @@ public class ItemListStudioScreen extends Screen {
 			if (selected >= stacks.size()) selected = stacks.size() - 1;
 		}
 		this.init();
+	}
+
+	// ---------------------------------------------------------------- slot actions: right-click menu, keys, wheel
+
+	private record MenuItem(String label, int color, Runnable action) {
+	}
+
+	private List<MenuItem> menu;
+	private int menuX, menuY;
+	private static final int MENU_ROW = 12;
+	private final CountWheel countWheel = new CountWheel();
+
+	private static int maxOf(ItemStack s) {
+		return Math.max(1, s.getMaxStackSize());
+	}
+
+	/** Sets a stack's count; above its max stack size the stack's max_stack_size is raised too (like Apply does). */
+	private void setCount(int idx, int n) {
+		ItemStack cur = stackAt(idx);
+		if (cur.isEmpty()) return;
+		ItemStack s = cur.copy();
+		if (n > maxOf(s)) {
+			if (s.has(net.minecraft.core.component.DataComponents.MAX_DAMAGE)) {
+				status("Damageable items can't stack above 1.", true);
+				return;
+			}
+			s.set(net.minecraft.core.component.DataComponents.MAX_STACK_SIZE, n);
+			status("Count " + n + ": max_stack_size of this stack raised to " + n + ".", false);
+		}
+		s.setCount(n);
+		stacks.set(idx, s);
+	}
+
+	private void openSlotMenu(int i, double mx, double my) {
+		selected = i;
+		ItemStack s = stackAt(i);
+		List<MenuItem> items = new ArrayList<>();
+		if (!s.isEmpty()) {
+			int n = s.getCount(), max = maxOf(s);
+			if (n > 1) items.add(new MenuItem("Half (" + Math.max(1, n / 2) + ")", 0xFFE2E8F0, () -> setCount(i, Math.max(1, n / 2))));
+			if (n > 1) items.add(new MenuItem("Count 1", 0xFFE2E8F0, () -> setCount(i, 1)));
+			if (n < max) items.add(new MenuItem("Fill to " + max, 0xFFE2E8F0, () -> setCount(i, max)));
+			items.add(new MenuItem(mode == Mode.CONTAINER ? "Copy into next free slot" : "Duplicate", 0xFF4ADE80, this::duplicate));
+			items.add(new MenuItem("Copy to my inventory", 0xFFE2E8F0, () -> copyToInventory(i, -1)));
+			items.add(new MenuItem("Edit components…", 0xFF60A5FA, () -> {
+				String label = mode.unit + " " + (i + 1) + " of " + mode.title.replace(" Studio", "").toLowerCase();
+				Minecraft.getInstance().gui.setScreen(new ItemComponentInspectorScreen(this, stacks.get(i), label, edited -> {
+					if (i < stacks.size()) stacks.set(i, edited);
+				}));
+			}));
+			items.add(new MenuItem("", 0, null));
+			items.add(new MenuItem(mode == Mode.CONTAINER ? "× Clear slot" : "× Remove", 0xFFF87171, this::removeSelected));
+		} else {
+			Consumer<ItemStack> put = picked -> {
+				if (mode == Mode.CONTAINER) {
+					stacks.set(i, picked);
+					selected = i;
+				} else {
+					stacks.add(picked);
+					selected = stacks.size() - 1;
+				}
+			};
+			items.add(new MenuItem("+ Item…", 0xFF4ADE80, () -> PickerScreen.open("Select item", "Search…", options(), "", false, e -> {
+				Identifier rl = Identifier.tryParse(e.id());
+				if (rl != null) BuiltInRegistries.ITEM.getOptional(rl).filter(it -> it != Items.AIR).ifPresent(it -> put.accept(new ItemStack(it)));
+			})));
+			if (InventoryPicker.available()) items.add(new MenuItem("+ From inventory…", 0xFF4ADE80, () -> InventoryPicker.open(put)));
+		}
+		int w = menuWidth(items);
+		menu = items;
+		menuX = (int) Math.min(mx, this.width - w - 2);
+		menuY = (int) Math.min(my, this.height - items.size() * MENU_ROW - 6);
+	}
+
+	private int menuWidth(List<MenuItem> items) {
+		int w = 0;
+		for (MenuItem m : items) w = Math.max(w, this.font.width(m.label()));
+		return w + 12;
+	}
+
+	private int menuIndex(double mx, double my) {
+		if (menu == null) return -1;
+		if (mx < menuX || mx >= menuX + menuWidth(menu) || my < menuY + 2) return -1;
+		int i = (int) ((my - menuY - 2) / MENU_ROW);
+		return i < menu.size() ? i : -1;
+	}
+
+	private void renderMenu(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+		if (menu == null) return;
+		g.nextStratum();
+		int w = menuWidth(menu), h = menu.size() * MENU_ROW + 4;
+		g.fill(menuX, menuY, menuX + w, menuY + h, 0xF00F172A);
+		g.outline(menuX, menuY, w, h, 0xFF475569);
+		int hi = menuIndex(mouseX, mouseY);
+		for (int i = 0; i < menu.size(); i++) {
+			int ry = menuY + 2 + i * MENU_ROW;
+			MenuItem m = menu.get(i);
+			if (m.action() == null) {
+				g.fill(menuX + 4, ry + MENU_ROW / 2, menuX + w - 4, ry + MENU_ROW / 2 + 1, 0xFF475569);
+				continue;
+			}
+			if (i == hi) g.fill(menuX + 1, ry, menuX + w - 1, ry + MENU_ROW, 0xFF334155);
+			g.text(this.font, m.label(), menuX + 6, ry + 2, m.color());
+		}
+	}
+
+	/** Q or Delete empties the selected slot (Q throws an item out in the inventory); Escape closes the menu. */
+	@Override
+	public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
+		if (menu != null && event.key() == InputConstants.KEY_ESCAPE) {
+			menu = null;
+			return true;
+		}
+		boolean typing = this.getFocused() instanceof net.minecraft.client.gui.components.EditBox;
+		if (!typing && (event.key() == InputConstants.KEY_Q || event.key() == InputConstants.KEY_DELETE)
+			&& selected >= 0 && !stackAt(selected).isEmpty()) {
+			removeSelected();
+			return true;
+		}
+		return super.keyPressed(event);
 	}
 
 	// ---------------------------------------------------------------- player inventory & drag and drop
@@ -566,6 +706,34 @@ public class ItemListStudioScreen extends Screen {
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		if (menu != null) {
+			int mi = menuIndex(event.x(), event.y());
+			List<MenuItem> m = menu;
+			menu = null;
+			if (mi >= 0 && m.get(mi).action() != null) {
+				m.get(mi).action().run();
+				if (Minecraft.getInstance().gui.screen() == this) this.init();
+			}
+			return true;
+		}
+		if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
+			int i = cellAt(event.x(), event.y());
+			if (i >= 0) {
+				openSlotMenu(i, event.x(), event.y());
+				this.init();
+				return true;
+			}
+		}
+		if (event.button() == InputConstants.MOUSE_BUTTON_MIDDLE) {
+			int i = cellAt(event.x(), event.y());
+			if (i >= 0 && !stackAt(i).isEmpty()) {
+				// like middle-click in creative: a full stack
+				selected = i;
+				setCount(i, maxOf(stackAt(i)));
+				this.init();
+				return true;
+			}
+		}
 		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			int i = cellAt(event.x(), event.y());
 			if (i >= 0) {
@@ -595,6 +763,19 @@ public class ItemListStudioScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		if (menu != null) return true;
+		int ci = cellAt(mouseX, mouseY);
+		if (ci >= 0 && !stackAt(ci).isEmpty()) {
+			ItemStack s = stackAt(ci);
+			int next = countWheel.step(s.getCount(), maxOf(s),
+				s.has(net.minecraft.core.component.DataComponents.MAX_DAMAGE), scrollY);
+			if (next != s.getCount()) {
+				selected = ci;
+				setCount(ci, next);
+				this.init();
+			}
+			return true;
+		}
 		if (mouseX >= leftX && mouseX < leftX + COLS * CELL + 24 && mouseY >= colY && mouseY < invLabelY) {
 			int totalRows = (cellCount() + COLS - 1) / COLS;
 			scrollRows = Math.max(0, Math.min(totalRows - gridRows, scrollRows - (int) Math.signum(scrollY)));
@@ -690,6 +871,10 @@ public class ItemListStudioScreen extends Screen {
 			}
 			return;
 		}
+		if (menu != null) {
+			renderMenu(graphics, mouseX, mouseY);
+			return;
+		}
 		if (hoveredInv >= 0 && !invStack(hoveredInv).isEmpty()) {
 			graphics.setTooltipForNextFrame(this.font, invStack(hoveredInv), mouseX, mouseY);
 		}
@@ -699,7 +884,7 @@ public class ItemListStudioScreen extends Screen {
 				graphics.setTooltipForNextFrame(this.font, s, mouseX, mouseY);
 			} else {
 				graphics.setTooltipForNextFrame(this.font, Component.literal(mode == Mode.CONTAINER
-					? "Empty slot " + (hovered + 1) : "Add an item"), mouseX, mouseY);
+					? "Empty slot " + (hovered + 1) + " (right-click: add)" : "Add an item"), mouseX, mouseY);
 			}
 		}
 	}

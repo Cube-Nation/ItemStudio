@@ -90,8 +90,12 @@ public final class Choices {
 		return name != null && id != null && PLAYER_NAME.matcher(name).matches() && (id.version() == 4 || id.version() == 3);
 	}
 
+	/** Sound options: pickers given this list open the Sound Studio (waveform and preview) instead of a plain list. */
+	public static final class SoundList extends ArrayList<RegistrySearchList.Entry> {
+	}
+
 	public static List<RegistrySearchList.Entry> sounds() {
-		List<RegistrySearchList.Entry> out = new ArrayList<>();
+		List<RegistrySearchList.Entry> out = new SoundList();
 		for (Identifier id : BuiltInRegistries.SOUND_EVENT.keySet()) {
 			out.add(RegistrySearchList.Entry.of(id.toString(), id.getPath()));
 		}

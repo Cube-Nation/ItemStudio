@@ -186,6 +186,7 @@ public final class ItemStackModules {
 			ctx.addWidget().accept(new StyledButton(x, y, width, 20, Component.literal("✦ Open " + mode.name().charAt(0)
 				+ mode.name().substring(1).toLowerCase() + " editor"), () -> Minecraft.getInstance().gui.setScreen(
 				new ItemListStudioScreen(Minecraft.getInstance().gui.screen(), mode, read(ctx.currentValue()),
+					mode == ItemListStudioScreen.Mode.CONTAINER ? com.cneditclient.ui.PlacedBlocks.slotCount(ctx.stack().get()) : 0,
 					stacks -> ctx.commitAndRebuild(write(stacks)))), 0xFF38BDF8)
 				.withTooltipText("Add, remove and reorder items, change counts and edit each item's components"));
 		}
