@@ -12,8 +12,8 @@ import java.util.function.IntConsumer;
  * Vertical scrolling for a pane whose widgets are rebuilt on every {@code init()} (the studio pattern).
  * <p>
  * Usage: the owner keeps the scroll offset in a field, builds its form starting at {@code top - scroll} through
- * {@link #adder}, then calls {@link #finish}. Widgets that do not fully fit inside the pane are hidden, the
- * owner re-inits on {@link #scrollBy} and draws {@link #renderScrollbar}.
+ * {@link #adder}, then calls {@link #finish}. Widgets cut by the pane edge stay visible but are clipped to the pane
+ * ({@link WidgetClip}); the owner re-inits on {@link #scrollBy} and draws {@link #renderScrollbar}.
  */
 public final class ScrollPane {
 	public static final int STEP = 22;
@@ -22,6 +22,13 @@ public final class ScrollPane {
 	private final List<AbstractWidget> widgets = new ArrayList<>();
 	private int maxScroll;
 	private Consumer<AbstractWidget> realAdder;
+	public int top() {
+		return y;
+	}
+
+	public int bottom() {
+		return y + h;
+	}
 
 	public ScrollPane(int x, int y, int w, int h) {
 		this.x = x;
@@ -47,7 +54,8 @@ public final class ScrollPane {
 		int contentHeight = contentBottom + scroll - y;
 		maxScroll = Math.max(0, contentHeight - h + 8);
 		for (AbstractWidget widget : widgets) {
-			widget.visible = widget.getY() >= y + 1 && widget.getY() + widget.getHeight() <= y + h - 1;
+			widget.visible = widget.getY() + widget.getHeight() > y + 1 && widget.getY() < y + h - 1;
+			WidgetClip.set(widget, x, y + 1, x + w, y + h - 1);
 		}
 		return Math.max(0, Math.min(scroll, maxScroll));
 	}
@@ -164,9 +172,24 @@ public final class ScrollPane {
 		if (maxScroll <= 0) {
 			return;
 		}
-		int trackX = x + w - 5;
-		graphics.fill(trackX, y + 2, trackX + 3, y + h - 2, 0x33FFFFFF);
-		int ty = thumbY(scroll);
-		graphics.fill(trackX, ty, trackX + 3, ty + thumbHeight(), 0xCC60A5FA);
+		drawBar(graphics, x + w - 5, y + 2, y + h - 2, thumbY(scroll), thumbHeight());
+	}
+
+	/**
+	 * The one scrollbar look of the mod: 3 px wide, placed 2 px inside the right border of the scrolled area
+	 * ({@code trackX = paneRight - 5}). Every list/pane draws its bar through this.
+	 */
+	public static void drawBar(GuiGraphicsExtractor graphics, int trackX, int top, int bottom, int thumbY, int thumbH) {
+		graphics.fill(trackX, top, trackX + 3, bottom, 0x33FFFFFF);
+		graphics.fill(trackX, thumbY, trackX + 3, thumbY + thumbH, 0xCC60A5FA);
+	}
+
+	/** {@link #drawBar} with the thumb computed from a scroll offset. */
+	public static void drawBar(GuiGraphicsExtractor graphics, int trackX, int top, int bottom, double scroll, int maxScroll) {
+		if (maxScroll <= 0 || bottom - top <= 10) return;
+		int h = bottom - top;
+		int thumbH = Math.max(16, (int) ((double) h * h / (h + maxScroll)));
+		int thumbY = top + (int) ((scroll / maxScroll) * (h - thumbH));
+		drawBar(graphics, trackX, top, bottom, thumbY, thumbH);
 	}
 }

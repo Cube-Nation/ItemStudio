@@ -98,6 +98,7 @@ public final class ComponentCatalog {
 		template(DataComponents.INTANGIBLE_PROJECTILE, "ici.cat.combat", "Projectile cannot be picked up", "{}");
 		template(DataComponents.DYE, "ici.cat.visual", "Dye colour this item provides", "\"white\"");
 		template(DataComponents.MAP_ID, "ici.cat.other", "Map number", "0");
+		template(DataComponents.MAP_DECORATIONS, "ici.cat.visual", "Markers drawn on a filled map", "{}");
 		template(DataComponents.CHARGED_PROJECTILES, "ici.cat.combat", "Projectiles loaded in a crossbow", "[]");
 		template(DataComponents.BUNDLE_CONTENTS, "ici.cat.data", "Items stored in a bundle", "[]");
 		template(DataComponents.POTION_DURATION_SCALE, "ici.cat.food", "Multiplier for potion effect durations", "1.0f");
@@ -122,6 +123,8 @@ public final class ComponentCatalog {
 		template(DataComponents.POT_DECORATIONS, "ici.cat.visual", "Decorated pot sherds", "{}");
 		template(DataComponents.CONTAINER, "ici.cat.data", "Items inside a container item (shulker box, chest)", "[]");
 		template(DataComponents.BLOCK_STATE, "ici.cat.data", "Block state properties when placed", "{}");
+		template(DataComponents.SIGN_TEXT_FRONT, "ici.cat.data", "Text on the front of a placed sign", "{messages:[\"\",\"\",\"\",\"\"]}");
+		template(DataComponents.SIGN_TEXT_BACK, "ici.cat.data", "Text on the back of a placed sign", "{messages:[\"\",\"\",\"\",\"\"]}");
 		template(DataComponents.BEES, "ici.cat.data", "Bees inside a beehive / nest", "[]");
 		template(DataComponents.LOCK, "ici.cat.data", "Only a matching key item opens the placed container", "{components:{\"minecraft:custom_name\":\"Key\"}}");
 		template(DataComponents.CONTAINER_LOOT, "ici.cat.data", "Loot table of a container item", "{loot_table:\"minecraft:chests/simple_dungeon\"}");
@@ -134,6 +137,12 @@ public final class ComponentCatalog {
 		template(DataComponents.SULFUR_CUBE_CONTENT, "ici.cat.data", "Block item absorbed by a sulfur cube", "{id:\"minecraft:stone\"}");
 		template(DataComponents.MOB_VISIBILITY, "ici.cat.gameplay", "Changes how visible the wearer is to certain mobs", "{targeting_entity_types:[],visibility:0.5f}");
 		template(DataComponents.BLOCK_TRANSFORMER, "ici.cat.gameplay", "Right-click converts blocks (axe stripping, shovel paths, hoe tilling)", "\"minecraft:axe\"");
+		template(DataComponents.PAINTING_VARIANT, "ici.cat.visual", "Motive of the painting when placed", "\"minecraft:kebab\"");
+		template(DataComponents.AXOLOTL_VARIANT, "ici.cat.visual", "Axolotl color (bucket)", "\"lucy\"");
+		template(DataComponents.TROPICAL_FISH_PATTERN, "ici.cat.visual", "Tropical fish shape (bucket)", "\"kob\"");
+		template(DataComponents.TROPICAL_FISH_BASE_COLOR, "ici.cat.visual", "Tropical fish main color (bucket)", "\"white\"");
+		template(DataComponents.TROPICAL_FISH_PATTERN_COLOR, "ici.cat.visual", "Tropical fish second color (bucket)", "\"white\"");
+		template(DataComponents.SALMON_SIZE, "ici.cat.visual", "Salmon size (bucket)", "\"medium\"");
 		template(DataComponents.WAXED, "ici.cat.other", "Marks the item as waxed", "{}");
 	}
 

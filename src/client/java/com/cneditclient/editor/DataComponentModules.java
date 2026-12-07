@@ -49,7 +49,7 @@ public final class DataComponentModules {
 
 	public static List<ComponentEditorModule> all() {
 		return List.of(new ProfileModule(), new ContainerLootModule(), new RecipesModule(), new PotDecorationsModule(),
-			new LodestoneModule(), new LockModule());
+			new LodestoneModule(), new LockModule(), new MapDecorationsModule());
 	}
 
 	// ---------------------------------------------------------------- helpers
@@ -106,7 +106,11 @@ public final class DataComponentModules {
 			if (owner.isEmpty() && tag.get("id") instanceof IntArrayTag ia && ia.getAsIntArray().length == 4) {
 				owner = UUIDUtil.uuidFromIntArray(ia.getAsIntArray()).toString();
 			}
-			String[] detected = {describe(owner)};
+			// the lookup status survives the rebuild after a pick, as long as the owner is still the looked-up one
+			if (statusFor == null || !statusFor.equalsIgnoreCase(owner)) {
+				statusFor = null;
+				detected[0] = describe(owner);
+			}
 			int pickW = 20;
 			int fy = form.y();
 			EditBox box = new EditBox(ctx.font(), x, fy, width - pickW - 2, 18, Component.literal("Owner"));
@@ -114,17 +118,22 @@ public final class DataComponentModules {
 			box.setHint(Component.literal("Player name or UUID").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
 			box.setValue(owner);
 			box.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
-				"Name (e.g. Notch) or UUID, with or without dashes. The skin is looked up by the game.")));
+				"Name (e.g. Notch) or UUID, with or without dashes. The profile and skin are fetched from Mojang "
+					+ "and stored on the item, so the head keeps its skin everywhere.")));
 			box.setResponder(v -> {
+				statusFor = null;
 				detected[0] = describe(v);
-				applyOwner(tag, v.trim(), null);
-				commitTag(ctx, tag, false);
+				// wait until typing pauses, so partial names are not looked up (Mojang rate-limits lookups)
+				int gen = ++fetchGen;
+				java.util.concurrent.CompletableFuture.delayedExecutor(600, java.util.concurrent.TimeUnit.MILLISECONDS)
+					.execute(() -> Minecraft.getInstance().execute(() -> {
+						if (gen == fetchGen) resolveOwner(ctx, tag, v.trim(), null, gen, false);
+					}));
 			});
 			ctx.addWidget().accept(box);
 			ctx.addWidget().accept(FormBuilder.actionDropdown(ctx.font(), x + width - pickW, fy, pickW, "player", Choices.onlinePlayers(), "", false, e -> {
 				String[] p = e.id().split("\\|", 2);
-				applyOwner(tag, p[0], p.length > 1 ? RichTextDocument.parseFlexibleUuid(p[1]) : null);
-				commitTag(ctx, tag, true);
+				resolveOwner(ctx, tag, p[0], p.length > 1 ? RichTextDocument.parseFlexibleUuid(p[1]) : null, ++fetchGen, true);
 			}).withTooltipText("Pick yourself or an online player"));
 			form.gap(22);
 			form.dynamicNote(() -> Component.literal(detected[0]));
@@ -156,6 +165,56 @@ public final class DataComponentModules {
 				});
 		}
 
+		private int fetchGen;
+		/** Status line ("✔ Player name", "… Looking up", ...); kept by the module so a rebuild does not reset it. */
+		private final String[] detected = {""};
+		/** Owner the status belongs to (null = status is just the input check). */
+		private String statusFor;
+
+		/**
+		 * Stores the owner and fetches the full profile (UUID, exact name, signed skin) from Mojang. Until the answer
+		 * arrives, the item holds the plain name/UUID; if the lookup fails, that stays (the game may resolve it later).
+		 */
+		private void resolveOwner(EditorContext ctx, CompoundTag tag, String value, UUID knownId, int gen, boolean rebuild) {
+			String desc = describe(value);
+			if (value.isEmpty() || desc.startsWith("⚠")) {
+				applyOwner(tag, value, knownId);
+				commitTag(ctx, tag, rebuild);
+				detected[0] = desc;
+				return;
+			}
+			// set before committing: a rebuild must keep showing the lookup
+			statusFor = value;
+			detected[0] = "… Looking up " + value + " at Mojang";
+			applyOwner(tag, value, knownId);
+			commitTag(ctx, tag, rebuild);
+			// only a newer lookup cancels this one (not the picker closing or the editor rebuilding)
+			com.cneditclient.ui.ProfileFetcher.fetch(knownId != null ? knownId.toString() : value, result -> {
+				if (gen != fetchGen) return;
+				if (result.isEmpty()) {
+					detected[0] = "⚠ No Minecraft account found for " + value + " (kept as typed)";
+					return;
+				}
+				var resolved = net.minecraft.world.item.component.ResolvableProfile.createResolved(result.get());
+				Tag enc = ComponentCodecHelper.encodeToNbt(DataComponents.PROFILE, resolved, ctx.registries()).result().orElse(null);
+				if (!(enc instanceof CompoundTag full)) return;
+				boolean customSkin = !textureValue(tag).isEmpty();
+				tag.remove("name");
+				tag.remove("id");
+				for (String k : new String[]{"name", "id"}) {
+					if (full.get(k) != null) tag.put(k, full.get(k).copy());
+				}
+				if (!customSkin) {
+					if (full.get("properties") != null) tag.put("properties", full.get("properties").copy());
+					else tag.remove("properties");
+				}
+				statusFor = result.get().name();
+				detected[0] = "✔ " + result.get().name() + ": profile and skin fetched";
+				// rebuild so the owner field shows the exact name from Mojang
+				commitTag(ctx, tag, rebuild);
+			});
+		}
+
 		private static String describe(String v) {
 			String t = v == null ? "" : v.trim();
 			if (t.isEmpty()) return "No owner: uses the custom skin below, or Steve/Alex.";
@@ -167,6 +226,8 @@ public final class DataComponentModules {
 		private static void applyOwner(CompoundTag tag, String value, UUID knownId) {
 			tag.remove("name");
 			tag.remove("id");
+			// a skin fetched for the previous owner (signed by Mojang) no longer applies; a pasted custom skin stays
+			if (tag.get("properties") instanceof ListTag l && hasSigned(l)) tag.remove("properties");
 			UUID uuid = knownId != null ? knownId : RichTextDocument.parseFlexibleUuid(value);
 			if (knownId != null || uuid == null) {
 				if (NAME.matcher(value).matches()) tag.putString("name", value);
@@ -174,8 +235,16 @@ public final class DataComponentModules {
 			if (uuid != null) tag.put("id", new IntArrayTag(UUIDUtil.uuidToIntArray(uuid)));
 		}
 
+		private static boolean hasSigned(ListTag list) {
+			for (Tag t : list) {
+				if (t instanceof CompoundTag p && p.get("signature") != null) return true;
+			}
+			return false;
+		}
+
+		/** The pasted custom skin; a skin fetched from Mojang (signed) is not shown as "custom". */
 		private static String textureValue(CompoundTag tag) {
-			if (tag.get("properties") instanceof ListTag list) {
+			if (tag.get("properties") instanceof ListTag list && !hasSigned(list)) {
 				for (Tag t : list) {
 					if (t instanceof CompoundTag p && "textures".equals(p.getString("name").orElse(""))) {
 						return p.getString("value").orElse("");
@@ -390,6 +459,74 @@ public final class DataComponentModules {
 			List<RegistrySearchList.Entry> out = new ArrayList<>();
 			for (String id : ids) out.add(RegistrySearchList.Entry.of(id, Choices.pretty(Choices.shortId(id))));
 			return out;
+		}
+	}
+
+	// ---------------------------------------------------------------- map_decorations
+
+	/** Markers on a filled map: one block per marker with icon type, world position and rotation. */
+	private static final class MapDecorationsModule implements ComponentEditorModule {
+		/** Survives the rebuild after every change, so the selection stays. */
+		private final java.util.Set<String> selection = new java.util.LinkedHashSet<>();
+
+		@Override
+		public boolean supports(DataComponentType<?> type, Object currentValue) {
+			return type == DataComponents.MAP_DECORATIONS;
+		}
+
+		@Override
+		public void build(EditorContext ctx, int x, int y, int width, int height) {
+			java.util.Map<String, net.minecraft.world.item.component.MapDecorations.Entry> map = new java.util.LinkedHashMap<>(
+				ctx.currentValue() instanceof net.minecraft.world.item.component.MapDecorations d ? d.decorations() : java.util.Map.of());
+			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
+			form.button("✦ Open Map Marker Studio…", "Big map, marker list, icon palette (drag icons onto the map)", 0xFF38BDF8, () -> {
+				Minecraft mc = Minecraft.getInstance();
+				mc.gui.setScreen(new com.cneditclient.ui.MapMarkerStudioScreen(mc.gui.screen(), ctx.registries(), ctx.stack().get(),
+					new net.minecraft.world.item.component.MapDecorations(map), ctx.onValueChanged()::accept));
+			});
+			List<RegistrySearchList.Entry> types = Choices.registry(ctx.registries(), Registries.MAP_DECORATION_TYPE);
+			int cy = form.y() + 2;
+			// fit the editor area: leave room for the note below; too small = only the studio button
+			int size = Math.min(Math.min(width, 256), y + height - cy - 44);
+			if (size < 64) {
+				form.note(map.size() + (map.size() == 1 ? " marker." : " markers.") + " Not enough room for the map here: use the studio.");
+				return;
+			}
+			MapMarkerCanvas canvas = new MapMarkerCanvas(x + (width - size) / 2, cy, size, map, ctx.stack().get(), new MapMarkerCanvas.Host() {
+				@Override
+				public void live() {
+					ctx.onValueChanged().accept(new net.minecraft.world.item.component.MapDecorations(map));
+				}
+
+				@Override
+				public void commit() {
+					ctx.commitAndRebuild(new net.minecraft.world.item.component.MapDecorations(map));
+				}
+
+				@Override
+				public void pickIcon(String currentTypeId, java.util.function.Consumer<net.minecraft.core.Holder<net.minecraft.world.level.saveddata.maps.MapDecorationType>> onPick) {
+					com.cneditclient.ui.PickerScreen.open("Select map icon", "Search…", types, currentTypeId, false, pick -> {
+						Identifier id = Identifier.tryParse(pick.id());
+						if (id != null) ctx.registries().lookupOrThrow(Registries.MAP_DECORATION_TYPE)
+							.get(ResourceKey.create(Registries.MAP_DECORATION_TYPE, id)).ifPresent(onPick);
+					});
+				}
+
+				@Override
+				public net.minecraft.core.Holder<net.minecraft.world.level.saveddata.maps.MapDecorationType> defaultType() {
+					return net.minecraft.world.level.saveddata.maps.MapDecorationTypes.RED_X;
+				}
+
+				@Override
+				public java.util.Set<String> selection() {
+					return selection;
+				}
+			});
+			ctx.addWidget().accept(canvas);
+			form.gap(size + 6);
+			form.note(canvas.areaInfo());
+			form.note(map.size() + (map.size() == 1 ? " marker. " : " markers. ") + "Drag to move, wheel turns, right-click for more "
+				+ "(also on empty spots to add one, and \"Map centre…\" if the map's position is only guessed). Ctrl+click or drag a box to move several at once. A marker only shows in game while it lies inside the map's area.");
 		}
 	}
 

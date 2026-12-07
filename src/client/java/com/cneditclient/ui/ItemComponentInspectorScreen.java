@@ -63,6 +63,8 @@ public class ItemComponentInspectorScreen extends Screen {
 	private boolean forceSnbtMode = false;
 
 	private String listSearchQuery = "";
+	/** The list filter is a button next to Custom/All that turns into a filter bar (stays open while it has text). */
+	private boolean listFilterOpen;
 	private String pickerSearchQuery = "";
 
 	private DataComponentType<?> selectedType = null;
@@ -160,9 +162,9 @@ public class ItemComponentInspectorScreen extends Screen {
 		int contentH = panelH - headerH - footerH - 12;
 
 		listX = panelX + 8;
-		listY = contentY + 46;
+		listY = contentY + 48;
 		listW = leftW - 14;
-		listH = Math.max(40, contentH - 72);
+		listH = Math.max(40, contentH - 50);
 
 		rightX = panelX + leftW + 4;
 		rightY = contentY;
@@ -210,8 +212,9 @@ public class ItemComponentInspectorScreen extends Screen {
 		countBox.setValue(Integer.toString(workingStack.getCount()));
 		countBox.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
 			"Stack count (max stack size: " + Math.max(1, workingStack.getMaxStackSize()) + ")\n"
+				+ "Scroll: change the count (scroll again at the max to go above it)\n"
 				+ "Right-click: fill to max stack size\n"
-				+ "Type more than the max (up to 99) and press Enter to raise max_stack_size")));
+				+ "Above the max (up to 99): Enter, right-click or Apply raises max_stack_size")));
 		pendingCountAboveMax = 0;
 		countBox.setResponder(text -> {
 			int max = Math.max(1, workingStack.getMaxStackSize());
@@ -230,9 +233,10 @@ public class ItemComponentInspectorScreen extends Screen {
 			if (parsed > max) {
 				countBox.setTextColor(0xFFFBBF24);
 				pendingCountAboveMax = parsed;
+				if (applyBtn != null && canApplySync && !workingStack.has(DataComponents.MAX_DAMAGE)) applyBtn.active = true;
 				showToast(workingStack.has(DataComponents.MAX_DAMAGE)
 					? "Damageable items can't stack above 1 (remove max_damage first)."
-					: parsed + " is above the max stack size " + max + " — Enter or right-click to raise max_stack_size to " + parsed + ".",
+					: parsed + " is above the max stack size " + max + " — Enter, right-click or Apply raises max_stack_size to " + parsed + ".",
 					workingStack.has(DataComponents.MAX_DAMAGE));
 				return;
 			}
@@ -248,6 +252,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		this.addRenderableWidget(new StyledButton(countMinusX - RENAME_BTN_W - 6, panelY + 13, RENAME_BTN_W, 18,
 			Component.literal("✎ Rename"), this::openRename, COL_ACCENT_BLUE)
 			.withTooltipText("Rename the item (custom_name) in Text Studio — also: right-click the item name"));
+		headerCountBox = countBox;
 
 		headerMinusBtn = new StyledButton(countMinusX, panelY + 13, stepBtnW, 18, Component.literal("-"), () -> {
 			if (workingStack.getCount() > 1) {
@@ -267,53 +272,66 @@ public class ItemComponentInspectorScreen extends Screen {
 		this.addRenderableWidget(headerPlusBtn);
 
 		refreshComponentRows();
-		if (selectedType == null && !visibleRows.isEmpty()) {
-			selectedType = visibleRows.getFirst().type();
-		}
 
 		// --- Left Pane Controls ---
-		EditBox listSearch = new EditBox(this.font, listX, contentY, listW, 18, Component.translatable("ici.search.components"));
-		listSearch.setHint(Component.translatable("ici.search.components"));
-		listSearch.setValue(listSearchQuery);
-		listSearch.setResponder(q -> {
-			listSearchQuery = q;
-			listScroll = 0;
-			refreshComponentRows();
-		});
-		this.addRenderableWidget(listSearch);
+		// Tabs for the right pane: Quick Setup (start page) | Add Component (picker). Selecting a component in the
+		// list below shows its editor, then neither tab is active.
+		int activeTab = addPickerOpen ? 1 : selectedType == null ? 0 : -1;
+		this.addRenderableWidget(new TabSwitch(listX, contentY, listW, 20, List.of(
+			new TabSwitch.Tab("✦ Quick Setup", "✦ Setup", 0xFFA78BFA,
+				"Quick Setup: make it a weapon, armor, tool, food, drink, totem, … (sets every component the goal needs at once)"),
+			new TabSwitch.Tab("+ Add Component", "+ Add", COL_ACCENT_GREEN, "Browse and add single data components")),
+			activeTab, i -> {
+				if (i == 0) {
+					showStartPage();
+				} else {
+					addPickerOpen = true;
+					pickerScroll = 0;
+					rebuild();
+				}
+			}));
 
 		int customCount = workingStack.getComponentsPatch().size();
 		int totalCount = countAllComponents();
-		Component filterLabel = showDefaults
-			? Component.translatable("ici.filter.all", totalCount)
-			: Component.translatable("ici.filter.custom", customCount);
-		this.addRenderableWidget(
-			new StyledButton(listX, contentY + 22, listW, 18, filterLabel, () -> {
-				showDefaults = !showDefaults;
+		boolean filterBar = listFilterOpen || !listSearchQuery.isEmpty();
+		int rowY = contentY + 24;
+		int iconW = 20;
+		// Custom/All next to the filter button; the open filter bar takes the whole row
+		if (filterBar) {
+			EditBox listSearch = new EditBox(this.font, listX, rowY, listW - iconW - 2, 18, Component.literal("Filter"));
+			listSearch.setHint(Component.literal(showDefaults ? "Filter all " + totalCount + "…" : "Filter custom " + customCount + "…")
+				.withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+			listSearch.setValue(listSearchQuery);
+			listSearch.setResponder(q -> {
+				listSearchQuery = q;
+				listScroll = 0;
+				refreshComponentRows();
+			});
+			this.addRenderableWidget(listSearch);
+			if (listFilterOpen && listSearchQuery.isEmpty()) this.setFocused(listSearch);
+			this.addRenderableWidget(new StyledButton(listX + listW - iconW, rowY, iconW, 18, Component.literal("Close filter"), () -> {
+				listFilterOpen = false;
+				listSearchQuery = "";
 				listScroll = 0;
 				rebuild();
-			}).setHighlighted(showDefaults)
-				.withTooltipComponent(Component.translatable("ici.settings.show_defaults.tooltip"))
-		);
-
-		this.addRenderableWidget(
-			new StyledButton(
-				listX,
-				listY + listH + 4,
-				listW,
-				20,
-				Component.translatable(addPickerOpen ? "ici.button.back_to_editor" : "ici.button.add_component"),
-				() -> {
-					addPickerOpen = !addPickerOpen;
-					pickerScroll = 0;
+			}).withPixelIcon(StyledButton.ICON_CLOSE).withTooltipText("Clear and close the filter"));
+		} else {
+			Component filterLabel = showDefaults
+				? Component.translatable("ici.filter.all", totalCount)
+				: Component.translatable("ici.filter.custom", customCount);
+			this.addRenderableWidget(
+				new StyledButton(listX, rowY, listW - iconW - 2, 18, filterLabel, () -> {
+					showDefaults = !showDefaults;
+					listScroll = 0;
 					rebuild();
-				},
-				addPickerOpen ? COL_ACCENT_BLUE : COL_ACCENT_GREEN
-			).setHighlighted(addPickerOpen)
-				.withTooltipComponent(Component.translatable(
-					addPickerOpen ? "ici.button.back_to_editor.tooltip" : "ici.button.add_component.tooltip"
-				))
-		);
+				}).setHighlighted(showDefaults)
+					.withTooltipComponent(Component.translatable("ici.settings.show_defaults.tooltip"))
+			);
+			this.addRenderableWidget(new StyledButton(listX + listW - iconW, rowY, iconW, 18, Component.literal("Filter"), () -> {
+				listFilterOpen = true;
+				rebuild();
+			}).withPixelIcon(StyledButton.ICON_FILTER).withTooltipText("Filter the component list by name"));
+		}
 
 		// --- Right Pane Controls ---
 		if (addPickerOpen) {
@@ -330,7 +348,170 @@ public class ItemComponentInspectorScreen extends Screen {
 		this.init();
 	}
 
+	// ---------------------------------------------------------------- start page: "Make item" tiles
+
+	private int startScroll = 0;
+	private ScrollPane startPane;
+	private final List<int[]> startHeadings = new ArrayList<>();
+	private final List<String> startHeadingNames = new ArrayList<>();
+
+	/** Right pane with nothing selected: the Quick Setup tiles, so the most common goals are one click away. */
+	private void buildStartPage() {
+		startHeadings.clear();
+		startHeadingNames.clear();
+		int top = rightY + 30;
+		startPane = new ScrollPane(rightX, top, rightW, rightH - 31);
+		java.util.function.Consumer<net.minecraft.client.gui.components.AbstractWidget> add = startPane.adder(this::addRenderableWidget);
+		int innerX = rightX + 8;
+		int innerW = rightW - 24;
+		int cols = Math.max(1, Math.min(3, innerW / 150));
+		int tileW = (innerW - (cols - 1) * 6) / cols;
+		int y = top + 4 - startScroll;
+		java.util.Map<String, List<ItemSetup>> groups = new java.util.LinkedHashMap<>();
+		for (ItemSetup st : ItemShortcuts.forItem(workingStack)) groups.computeIfAbsent(st.group, k -> new ArrayList<>()).add(st);
+		for (ItemSetup st : ItemSetups.all()) groups.computeIfAbsent(st.group, k -> new ArrayList<>()).add(st);
+		for (var g : groups.entrySet()) {
+			startHeadings.add(new int[]{innerX, y});
+			startHeadingNames.add(g.getKey());
+			y += 13;
+			int col = 0;
+			for (ItemSetup st : g.getValue()) {
+				add.accept(new SetupTile(innerX + col * (tileW + 6), y, tileW, st, workingStack, () -> openSetup(st)));
+				if (++col == cols) {
+					col = 0;
+					y += SetupTile.HEIGHT + 5;
+				}
+			}
+			if (col != 0) y += SetupTile.HEIGHT + 5;
+			y += 3;
+		}
+		int clamped = startPane.finish(y, startScroll, v -> {
+			startScroll = v;
+			rebuild();
+		});
+		if (clamped != startScroll) {
+			startScroll = clamped;
+			rebuild();
+		}
+	}
+
+	private void openSetup(ItemSetup setup) {
+		if (setup.opensComponent() != null) {
+			if (isComponentPresent(setup.opensComponent())) {
+				selectedType = setup.opensComponent();
+				addPickerOpen = false;
+				forceSnbtMode = false;
+				rebuild();
+			} else {
+				addComponentFromCatalog(ComponentCatalog.getInfo(setup.opensComponent()));
+			}
+			return;
+		}
+		this.minecraft.gui.setScreen(new ItemSetupScreen(this, this, setup, workingStack, getRegistries(), this::acceptMadeItem));
+	}
+
+	private void acceptMadeItem(ItemStack result) {
+		workingStack = result;
+		addPickerOpen = false;
+		refreshComponentRows();
+		updateDirtyButtons();
+	}
+
+	/** Shared title bar of the right pane's Quick Setup / Add Component views. */
+	private void renderPaneTitle(GuiGraphicsExtractor graphics, String title, String subtitle) {
+		graphics.fill(rightX + 1, rightY + 1, rightX + rightW - 1, rightY + 22, 0x880B1120);
+		graphics.text(this.font, title, rightX + 8, rightY + 8, COL_TEXT_PRIMARY);
+		int subX = rightX + 8 + this.font.width(title) + 8;
+		graphics.text(this.font, trimText(subtitle, rightX + rightW - 8 - subX), subX, rightY + 8, COL_TEXT_MUTED);
+		graphics.fill(rightX + 1, rightY + 22, rightX + rightW - 1, rightY + 23, COL_BORDER);
+	}
+
+	private void renderStartPage(GuiGraphicsExtractor graphics) {
+		renderPaneTitle(graphics, "✦ Quick Setup", "What should the item become?");
+		if (startPane == null) return;
+		graphics.enableScissor(rightX + 1, rightY + 30, rightX + rightW - 1, rightY + rightH - 1);
+		for (int i = 0; i < startHeadings.size(); i++) {
+			graphics.text(this.font, startHeadingNames.get(i), startHeadings.get(i)[0], startHeadings.get(i)[1] + 2, FormBuilder.COL_HEADING);
+		}
+		graphics.disableScissor();
+	}
+
+	/** Header icon click: pick the look (item_model) from any item. */
+	private void openModelPicker() {
+		List<com.cneditclient.editor.RegistrySearchList.Entry> opts = new ArrayList<>();
+		opts.add(com.cneditclient.editor.RegistrySearchList.Entry.of("<default>", "Item default"));
+		opts.addAll(Choices.items());
+		String current = SetupKit.stringOf(workingStack, DataComponents.ITEM_MODEL, getRegistries(), "");
+		PickerScreen.open("Select item model", "Search\u2026 or type namespace:name", opts, current, true, e -> {
+			if ("<default>".equals(e.id())) {
+				SetupKit.resetToDefault(workingStack, DataComponents.ITEM_MODEL);
+			} else {
+				try {
+					SetupKit.putString(workingStack, DataComponents.ITEM_MODEL, e.id(), getRegistries());
+				} catch (IllegalArgumentException ex) {
+					showToast(ex.getMessage(), true);
+					return;
+				}
+			}
+			selectedType = DataComponents.ITEM_MODEL;
+			addPickerOpen = false;
+			refreshComponentRows();
+			updateDirtyButtons();
+		});
+	}
+
+	private boolean isOverIcon(double mouseX, double mouseY) {
+		int ix = panelX + 12;
+		int iy = panelY + 12;
+		return mouseX >= ix - 2 && mouseX <= ix + 18 && mouseY >= iy - 2 && mouseY <= iy + 18;
+	}
+
 	private static final int RENAME_BTN_W = 58;
+	private EditBox headerCountBox;
+	private long lastCountScrollMs;
+	private int lastCountScrollDir;
+
+
+	/** Mouse wheel over the count stepper changes the stack count. */
+	private boolean scrollCount(double mouseX, double mouseY, double scrollY) {
+		int right = headerActionsX() - 6;
+		int left = right - 16 - 28 - 16;
+		if (headerCountBox == null || mouseX < left || mouseX > right || mouseY < panelY + 13 || mouseY > panelY + 31 || scrollY == 0) {
+			return false;
+		}
+		int max = Math.max(1, workingStack.getMaxStackSize());
+		int dir = scrollY > 0 ? 1 : -1;
+		// Speed-based acceleration: the step depends only on the gap to the previous wheel step, so spinning fast
+		// takes big steps, slowing down is immediately precise again, and nothing continues after the wheel stops.
+		long now = System.currentTimeMillis();
+		long gap = dir == lastCountScrollDir ? now - lastCountScrollMs : Long.MAX_VALUE;
+		lastCountScrollMs = now;
+		lastCountScrollDir = dir;
+		int step = gap < 35 ? 8 : gap < 60 ? 4 : gap < 100 ? 2 : 1;
+		// Works on the shown value: going above the max only marks it pending (yellow); max_stack_size changes on
+		// Enter, right-click or Apply. A fast scroll stops at the max; a new wheel motion goes past it.
+		int shown;
+		try {
+			shown = Integer.parseInt(headerCountBox.getValue().trim());
+		} catch (NumberFormatException e) {
+			shown = workingStack.getCount();
+		}
+		int next = shown + dir * step;
+		if (dir > 0 && shown < max && next > max) next = max;
+		if (dir > 0 && shown == max && gap < 300) return true;
+		if (dir > 0 && next > max && workingStack.has(DataComponents.MAX_DAMAGE)) next = max;
+		next = Math.max(1, Math.min(99, next));
+		if (next != shown) headerCountBox.setValue(Integer.toString(next));
+		return true;
+	}
+
+	/** Back to the start page (Quick Setup tiles in the right pane). */
+	private void showStartPage() {
+		selectedType = null;
+		addPickerOpen = false;
+		startScroll = 0;
+		rebuild();
+	}
 	private static final int APPLY_W = 84;
 	private static final int CLOSE_W = 52;
 
@@ -344,6 +525,15 @@ public class ItemComponentInspectorScreen extends Screen {
 		return panelX + panelW - 4;
 	}
 	private int pendingCountAboveMax = 0;
+
+	/** A count typed/scrolled above the max is only written (raising max_stack_size) on Enter, right-click or Apply. */
+	private void commitPendingCount() {
+		if (pendingCountAboveMax > 0 && !workingStack.has(DataComponents.MAX_DAMAGE)) {
+			workingStack.set(DataComponents.MAX_STACK_SIZE, pendingCountAboveMax);
+			workingStack.setCount(pendingCountAboveMax);
+		}
+		pendingCountAboveMax = 0;
+	}
 
 	private void raiseMaxStackSizeTo(int count) {
 		if (workingStack.has(DataComponents.MAX_DAMAGE)) {
@@ -386,7 +576,7 @@ public class ItemComponentInspectorScreen extends Screen {
 	}
 
 	private void buildAddPicker() {
-		EditBox pickerSearch = new EditBox(this.font, rightX + 8, rightY + 26, rightW - 16, 18, Component.translatable("ici.search.picker"));
+		EditBox pickerSearch = new EditBox(this.font, rightX + 8, rightY + 30, rightW - 16, 18, Component.translatable("ici.search.picker"));
 		pickerSearch.setHint(Component.translatable("ici.search.picker"));
 		pickerSearch.setValue(pickerSearchQuery);
 		pickerSearch.setResponder(q -> {
@@ -398,9 +588,9 @@ public class ItemComponentInspectorScreen extends Screen {
 
 		pickerEntries = ComponentCatalog.search(pickerSearchQuery);
 		pickerListX = rightX + 8;
-		pickerListY = rightY + 50;
-		pickerListW = rightW - 16;
-		pickerListH = Math.max(40, rightH - 58);
+		pickerListY = rightY + 54;
+		pickerListW = rightW - 20; // room for the scrollbar, which sits at the pane edge like the left list's
+		pickerListH = Math.max(40, rightH - 62);
 	}
 
 	private void buildComponentEditor() {
@@ -408,6 +598,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		activeModuleCtx = null;
 
 		if (selectedType == null) {
+			buildStartPage();
 			return;
 		}
 
@@ -552,6 +743,7 @@ public class ItemComponentInspectorScreen extends Screen {
 			canApplySync = true;
 			applyW = 0;
 			applyBtn = new StyledButton(applyX(), fy, APPLY_W, 20, Component.literal("Save to parent"), () -> {
+				commitPendingCount();
 				nestedSave.accept(workingStack.copy());
 				this.minecraft.gui.setScreen(this.parent);
 			}, COL_ACCENT_GREEN).withTooltipText("Write this item back into " + nestedLabel + " (the outer item still has to be applied there)");
@@ -579,6 +771,7 @@ public class ItemComponentInspectorScreen extends Screen {
 					showToast("Registry unavailable.", true);
 					return;
 				}
+				commitPendingCount();
 				SyncHandler.ApplyResult res = SyncHandler.apply(this.minecraft, slotTarget, originalStack, workingStack, registries);
 				showToast(res.message(), !res.success());
 				if (res.success()) {
@@ -834,6 +1027,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		graphics.fill(panelX + 1, panelY + panelH - footerH, panelX + panelW - 1, panelY + panelH - footerH + 1, COL_BORDER);
 
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+		if (!addPickerOpen && selectedType == null && startPane != null) startPane.renderScrollbar(graphics, startScroll);
 
 		if (toastMessage != null && System.currentTimeMillis() < toastUntilMs) {
 			int tw = Math.min(panelW - 40, this.font.width(toastMessage) + 20);
@@ -861,7 +1055,11 @@ public class ItemComponentInspectorScreen extends Screen {
 		drawPanel(graphics, ix - 2, iy - 2, 20, 20, 0xFF0B1120, iconHovered ? COL_ACCENT_BLUE : COL_BORDER);
 		graphics.item(workingStack, ix, iy);
 		if (iconHovered) {
-			graphics.setTooltipForNextFrame(this.font, workingStack, mouseX, mouseY);
+			graphics.text(this.font, "\u270e", ix + 11, iy + 10, COL_ACCENT_BLUE);
+			List<Component> tip = new ArrayList<>(TextPreview.tooltip(workingStack));
+			tip.add(Component.empty());
+			tip.add(Component.literal("Click: change the item model (look)").withStyle(net.minecraft.ChatFormatting.AQUA));
+			graphics.setComponentTooltipForNextFrame(this.font, tip, mouseX, mouseY);
 		}
 
 		int py = panelY + 13;
@@ -882,8 +1080,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		if (isOverTitle(mouseX, mouseY)) {
 			graphics.setTooltipForNextFrame(this.font, Component.literal("Right-click to rename"), mouseX, mouseY);
 		}
-		String sub = trimText(itemId + "  •  " + slotTarget.displayLabel(), maxTextW);
-		graphics.text(this.font, sub, ix + 26, panelY + 24, COL_TEXT_MUTED);
+		graphics.text(this.font, trimText(itemId.toString(), maxTextW), ix + 26, panelY + 24, COL_TEXT_MUTED);
 	}
 
 	private void renderComponentList(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
@@ -926,12 +1123,12 @@ public class ItemComponentInspectorScreen extends Screen {
 			}
 		}
 		graphics.disableScissor();
-		drawScrollbar(graphics, listX + listW - 3, listY, listH, listScroll, maxScroll);
+		drawScrollbar(graphics, listX + listW - 3, listY + 2, listH - 4, listScroll, maxScroll);
 	}
 
 	private void renderEditorHeader(GuiGraphicsExtractor graphics) {
 		if (selectedType == null) {
-			graphics.centeredText(this.font, Component.translatable("ici.editor.empty"), rightX + rightW / 2, rightY + rightH / 2 - 4, COL_TEXT_MUTED);
+			renderStartPage(graphics);
 			return;
 		}
 		ComponentCatalog.Entry info = ComponentCatalog.getInfo(selectedType);
@@ -949,7 +1146,7 @@ public class ItemComponentInspectorScreen extends Screen {
 	}
 
 	private void renderAddPicker(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-		graphics.text(this.font, Component.translatable("ici.picker.title"), rightX + 8, rightY + 10, COL_TEXT_PRIMARY);
+		renderPaneTitle(graphics, "+ Add Component", "Pick a single component");
 
 		graphics.enableScissor(pickerListX, pickerListY, pickerListX + pickerListW, pickerListY + pickerListH);
 		int maxScroll = Math.max(0, pickerEntries.size() * PICKER_ROW_H - pickerListH);
@@ -1001,7 +1198,7 @@ public class ItemComponentInspectorScreen extends Screen {
 			y += PICKER_ROW_H;
 		}
 		graphics.disableScissor();
-		drawScrollbar(graphics, pickerListX + pickerListW - 3, pickerListY, pickerListH, pickerScroll, maxScroll);
+		drawScrollbar(graphics, rightX + rightW - 5, pickerListY, pickerListH, pickerScroll, maxScroll);
 	}
 
 	private boolean draggingListScrollbar = false;
@@ -1013,6 +1210,10 @@ public class ItemComponentInspectorScreen extends Screen {
 		double mouseX = event.x();
 		double mouseY = event.y();
 
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && isOverIcon(mouseX, mouseY)) {
+			openModelPicker();
+			return true;
+		}
 		if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && isOverTitle(mouseX, mouseY)) {
 			openRename();
 			return true;
@@ -1060,10 +1261,10 @@ public class ItemComponentInspectorScreen extends Screen {
 			}
 
 			// Click inside Add Component Picker
-			if (addPickerOpen && mouseX >= pickerListX && mouseX <= pickerListX + pickerListW
+			if (addPickerOpen && mouseX >= pickerListX && mouseX <= rightX + rightW
 				&& mouseY >= pickerListY && mouseY <= pickerListY + pickerListH) {
 				int maxScroll = Math.max(0, pickerEntries.size() * PICKER_ROW_H - pickerListH);
-				if (maxScroll > 0 && mouseX >= pickerListX + pickerListW - 8) {
+				if (maxScroll > 0 && mouseX >= pickerListX + pickerListW) {
 					draggingPickerScrollbar = true;
 					double frac = Math.max(0.0, Math.min(1.0, (mouseY - pickerListY) / (double) Math.max(1, pickerListH)));
 					pickerScroll = frac * maxScroll;
@@ -1109,6 +1310,9 @@ public class ItemComponentInspectorScreen extends Screen {
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
 		ensureInitialized();
+		if (scrollCount(mouseX, mouseY, scrollY)) {
+			return true;
+		}
 		if (mouseX >= listX && mouseX <= listX + listW && mouseY >= listY && mouseY <= listY + listH) {
 			listScroll -= scrollY * 48.0;
 			return true;
@@ -1116,6 +1320,14 @@ public class ItemComponentInspectorScreen extends Screen {
 		if (addPickerOpen && mouseX >= pickerListX && mouseX <= pickerListX + pickerListW
 			&& mouseY >= pickerListY && mouseY <= pickerListY + pickerListH) {
 			pickerScroll -= scrollY * 60.0;
+			return true;
+		}
+		if (!addPickerOpen && selectedType == null && startPane != null && startPane.contains(mouseX, mouseY) && startPane.maxScroll() > 0) {
+			int next = startPane.scrollBy(startScroll, scrollY);
+			if (next != startScroll) {
+				startScroll = next;
+				rebuild();
+			}
 			return true;
 		}
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
@@ -1140,13 +1352,7 @@ public class ItemComponentInspectorScreen extends Screen {
 	}
 
 	private static void drawScrollbar(GuiGraphicsExtractor graphics, int x, int y, int h, double scroll, int maxScroll) {
-		if (maxScroll <= 0 || h <= 10) {
-			return;
-		}
-		graphics.fill(x, y, x + 3, y + h, 0x33000000);
-		int thumbH = Math.max(16, (int) ((double) h * h / (h + maxScroll)));
-		int thumbY = y + (int) ((scroll / maxScroll) * (h - thumbH));
-		graphics.fill(x, thumbY, x + 3, thumbY + thumbH, 0xAA60A5FA);
+		ScrollPane.drawBar(graphics, x, y, y + h, scroll, maxScroll);
 	}
 
 	private long confirmCloseUntilMs = 0L;

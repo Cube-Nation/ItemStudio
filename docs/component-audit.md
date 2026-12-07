@@ -87,8 +87,13 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 | `recipes` | 🔶 | ✅ Liste mit ×, Hinzufügen per Item-ID oder eigener Rezept-ID |
 | `pot_decorations` | 🔶 (Vorlage war ungültig) | ✅ vier Seiten mit Scherben-Dropdown |
 | `lodestone_tracker` | 🔶 | ✅ Ziel an/aus, Dimension, X/Y/Z, „Use my position“, Lodestone nötig |
+| `map_decorations` | 🔶 | ✅ Map Marker Studio: Markerliste, Details, große Karte (echtes Kartenbild, wenn geladen), Icon-Palette (aufs Feld ziehen = neuer Marker), Ziehen, Mausrad dreht, Rechtsklick-Menü, Pfeiltasten/Entf/Strg+D/R. Mehrfachauswahl: Strg/Shift+Klick (Karte und Liste), Rahmen ziehen, Strg+A; Ziehen, Drehen, Icon, Duplizieren, Entfernen und Pfeiltasten wirken auf alle. Marker, die nur auf der Server-Karte stehen (der Server übernimmt Item-Marker nur per neuem Namen und räumt bis zum Neustart nie auf), werden halb durchsichtig mit orangem Rahmen gezeigt; Rechtsklick kopiert sie aufs Item. Kartenmitte: der Server schickt sie dem Client nie (Client-Kartendaten sagen immer 0,0), daher wird sie rückwärts aus Icons mit bekannter Weltposition errechnet (eigenes Spieler-Icon, Rahmen-Icon eines geladenen Item Frames mit der Karte, vom Server übernommene Item-Marker per Abstimmung; Ergebnis muss aufs Kartenraster passen), im Einzelspieler direkt aus den Welt-Kartendaten gelesen und pro Welt/Server + Karten-ID in der Config gemerkt. Sonst Schätzung (Marker bzw. Spielerposition). Infozeile zeigt ✔ exakt / ⚠ geschätzt / ✎ selbst gesetzt mit Quelle; Menü „Map centre“ (Studio-Knopf und Rechtsklick): eigene Kartenzelle, eine Karte nach N/S/W/O, Maßstab (ohne Kartenbild), Einstellung vergessen, Marker außerhalb um ganze Kartenbreiten auf die Karte holen. Inline: kleine Karte mit denselben Gesten |
 | `lock` | 🔶 | ✅ Schlüssel-Item und exakter Name; weitere Bedingungen bleiben erhalten |
-| `bees`, `block_state`, `map_*`, `debug_stick_state`, `sign_text_*`, `provides_banner_patterns` | 🔶 | 🔶 offen |
+| `map_id` | 🔶 | ✅ Zahlenfeld (statt SNBT), Dropdown „Known maps“ (alle Karten, die der Client empfangen hat, mit Maßstab/Dimension/gesperrt), Kartenbild-Vorschau |
+| `block_state` | 🔶 | ✅ ein Dropdown pro Eigenschaft des Blocks des Items („Default (…)“ = nicht gesetzt); unbekannte Einträge mit Entfernen-Knopf |
+| `provides_banner_patterns` | 🔶 | ✅ HolderSet-Editor (Tag oder Liste von Mustern) |
+| `sign_text_front`, `sign_text_back` | 🔶 | ✅ vier Zeilen (mit Text-Studio-Knopf), Textfarbe, Leuchten; neu im Katalog |
+| `bees`, `debug_stick_state` | 🔶 | 🔶 bewusst SNBT (`bees` enthält entity_data; Debug-Stick-Zustand ist selten) |
 
 ## Weitere Fixes aus dem Audit
 
@@ -97,10 +102,45 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 - Der Item-Inspector hat einen verschachtelten Modus („Save to parent“), um Items in Containern, Bundles usw. komplett zu bearbeiten.
 - Neue gemeinsame Bausteine: `FormBuilder` (Beschriftung + Tooltip + Validierung je Feld), `PickerScreen`/Dropdown mit Suche, `Choices` (Enums, Registries, Tags).
 
+## Quick Setup (Startseite im Inspector, Tab „✦ Quick Setup“ oben links neben „+ Add Component“)
+
+Kacheln für häufige Ziele. Jede schreibt alle nötigen Komponenten auf einmal und zeigt eine Live-Vorschau mit Tooltip. Code: `ItemSetup`, `SetupKit`, `GearSetups`, `FoodSetups`, `SpecialSetups`, `ItemSetups`, `SetupTile`, `ItemSetupScreen`.
+
+- **Gear**
+  - Weapon (`attribute_modifiers`, `weapon`, Haltbarkeit, Verzauberbarkeit, Reparatur)
+  - Wearable (`equippable` + Rüstungsattribute, Materialvorlagen)
+  - Tool (Typ × Stufe aus dem Vanilla-Werkzeug, optional `can_break` für den Abenteuermodus)
+  - Shield (`blocks_attacks`)
+  - Spear (Stufe aus dem Vanilla-Speer)
+- **Food & Drink**
+  - Edible (`food` + `consumable` + `use_remainder`, sechs Vorlagen)
+  - Drinkable (Effekte entweder sichtbar über `potion_contents` oder versteckt über `consumable`, fünf Vorlagen)
+- **Special Items**
+  - Totem
+  - Custom Look (`item_name`, `lore`, `rarity`, Glint, `item_model`, `tooltip_style`, `tooltip_display`)
+  - Durability & Stacking
+  - Glider
+  - Usable as… (Brennstoff, Braustoff, Kompost, Dorfbewohner-Futter)
+  - Music Disc
+- **For this item** (oben, nur passende Items; Code: `ItemShortcuts`): öffnet direkt den Editor der Komponente, die das Item ausmacht. Erscheint auch, wenn das Item die Komponente schon hat.
+  - Spielerkopf `profile`, Buch und Feder `writable_book_content`, beschriebenes Buch `written_book_content`
+  - Rakete `fireworks`, Feuerwerksstern `firework_explosion`, Tränke und getränkter Pfeil `potion_contents`, Eintopf `suspicious_stew_effects`, unheilvolle Flasche `ominous_bottle_amplifier`
+  - Banner/Schild `banner_patterns`, Lederrüstung/Wolfsrüstung `dyed_color`, Rüstung `trim`
+  - Karte `map_decorations`, Kompass `lodestone_tracker`, verzaubertes Buch `stored_enchantments`, Eimer mit Mob `bucket_entity_data`
+  - Krug `pot_decorations`, Wissensbuch `recipes`
+  - Blöcke werden über den Code des Spiels gefiltert, nicht über Item-Listen: eine Probe-Block-Entity pro Item zeigt, welche Komponenten der gesetzte Block liest. `container` (Container-Blöcke, Krug, Bücherregal, Lagerfeuer, Regal), `container_loot` (RandomizableContainer), `lock` (BaseContainerBlockEntity), `sign_text_front`/`_back` (SignBlock, auch hängende Schilder), `block_state` (alle Block-Items mit Eigenschaften, steht als letzte Kachel)
+  - Bündel `bundle_contents`, Armbrust `charged_projectiles`, Karte `map_id`, Spielerkopf `note_block_sound`, Schild `base_color`, Gemälde `painting_variant`
+  - Eimer: Axolotl `axolotl_variant`, Tropenfisch `tropical_fish_pattern`/`_base_color`/`_pattern_color`, Lachs `salmon_size`
+  - Nur wenn als Standard vorhanden: Ziegenhorn `instrument`, Schallplatte `jukebox_playable`, Bannervorlage `provides_banner_patterns`, Scherbe `provides_pottery_pattern`, Trim-Material `provides_trim_material`
+  - Neue Katalog-Vorlagen mit gültigen Startwerten für die Varianten-Kacheln
+  - Spawn-Eier und Rüstungsständer fehlen absichtlich (bräuchten `entity_data`).
+- Unbekannte Konsum-Effekte (z. B. `play_sound`) bleiben beim Bearbeiten erhalten.
+- Weggelassen wurde „Unendliches Essen“ über `use_remainder`, weil die Vorlage sich selbst enthalten müsste.
+
 ## Noch offen
 
 - `entity_data`, `block_entity_data`: NBT Studio mit Pflichtfeld `id`.
 - Die rechten Bereiche einiger Studios scrollen nicht (z. B. Attribute-Formular, ca. 230 px hoch).
-- `bees`, `block_state`, `map_*`, `sign_text_*`, `provides_banner_patterns`.
+- `bees` (wartet auf entity_data), `debug_stick_state`. `map_post_processing` ist nicht speicherbar (nur Netzwerk), daher kein Editor. `map_color` gibt es in 26.3 nicht mehr.
 - Potion Studio: der versteckte Effekt (`hidden_effect`) einer `MobEffectInstance` geht beim Bearbeiten verloren (war vorher auch so).
 - Nichts davon wurde im Spiel getestet, nur kompiliert.

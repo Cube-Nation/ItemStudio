@@ -89,6 +89,28 @@ public class StyledButton extends AbstractButton {
 		"....###....",
 	};
 
+	/** Small pixel-art funnel (filter). */
+	public static final String[] ICON_FILTER = {
+		"#########",
+		".#######.",
+		"..#####..",
+		"...###...",
+		"...###...",
+		"...###...",
+		"...##....",
+	};
+
+	/** Small pixel-art cross (close / clear). */
+	public static final String[] ICON_CLOSE = {
+		"#.....#",
+		".#...#.",
+		"..#.#..",
+		"...#...",
+		"..#.#..",
+		".#...#.",
+		"#.....#",
+	};
+
 	/** Draws the given pixel mask ('#' = pixel, one GUI pixel each) centered instead of the label. */
 	public StyledButton withPixelIcon(String[] rows) {
 		this.pixelIcon = rows;
@@ -101,6 +123,21 @@ public class StyledButton extends AbstractButton {
 	 */
 	public StyledButton withRawLabel(String label) {
 		this.rawLabel = label;
+		return this;
+	}
+
+	/** Small chevron, drawn as pixels at the right edge of dropdown buttons. */
+	private static final String[] ICON_CHEVRON = {
+		"##...##",
+		".##.##.",
+		"..###..",
+		"...#...",
+	};
+	private boolean dropdownArrow;
+
+	/** Marks the button as a dropdown: a chevron sits at the right edge behind a thin divider. */
+	public StyledButton withDropdownArrow() {
+		this.dropdownArrow = true;
 		return this;
 	}
 
@@ -148,27 +185,37 @@ public class StyledButton extends AbstractButton {
 		Font font = Minecraft.getInstance().font;
 		int textColor = this.active ? 0xFFF8FAFC : 0xFF64748B;
 		int textY = y + (h - 8) / 2;
+		int iconColor = this.active ? (this.isHoveredOrFocused() ? 0xFFFFFFFF : 0xFFCBD5E1) : 0xFF64748B;
+		if (dropdownArrow) {
+			// label area ends before the divider; chevron centered in the 14 px on the right
+			int divX = x + w - 15;
+			graphics.fill(divX, y + 4, divX + 1, y + h - 4, 0x40FFFFFF);
+			int cw = ICON_CHEVRON[0].length();
+			drawPixels(graphics, ICON_CHEVRON, divX + 1 + (14 - cw) / 2, y + (h - ICON_CHEVRON.length) / 2,
+				this.active ? (this.isHoveredOrFocused() ? 0xFFFFFFFF : 0xFF94A3B8) : 0xFF64748B);
+			w -= 15;
+		}
 		if (pixelIcon != null) {
-			int ih = pixelIcon.length;
-			int iw = pixelIcon[0].length();
-			int ix = x + (w - iw) / 2;
-			int iy = y + (h - ih) / 2;
-			int iconColor = this.active ? (this.isHoveredOrFocused() ? 0xFFFFFFFF : 0xFFCBD5E1) : 0xFF64748B;
-			for (int r = 0; r < ih; r++) {
-				String row = pixelIcon[r];
-				int c = 0;
-				while (c < row.length()) {
-					if (row.charAt(c) != '#') { c++; continue; }
-					int start = c;
-					while (c < row.length() && row.charAt(c) == '#') c++;
-					graphics.fill(ix + start, iy + r, ix + c, iy + r + 1, iconColor);
-				}
-			}
+			drawPixels(graphics, pixelIcon, x + (w - pixelIcon[0].length()) / 2, y + (h - pixelIcon.length) / 2, iconColor);
 		} else if (rawLabel != null) {
 			net.minecraft.util.FormattedCharSequence seq = net.minecraft.util.FormattedCharSequence.forward(rawLabel, net.minecraft.network.chat.Style.EMPTY);
 			graphics.text(font, seq, x + (w - font.width(seq)) / 2, textY, textColor);
 		} else {
 			graphics.centeredText(font, this.getMessage(), x + w / 2, textY, textColor);
+		}
+	}
+
+	/** Draws a pixel mask ('#' = one GUI pixel), merging runs into single fills. */
+	private static void drawPixels(GuiGraphicsExtractor graphics, String[] rows, int ix, int iy, int color) {
+		for (int r = 0; r < rows.length; r++) {
+			String row = rows[r];
+			int c = 0;
+			while (c < row.length()) {
+				if (row.charAt(c) != '#') { c++; continue; }
+				int start = c;
+				while (c < row.length() && row.charAt(c) == '#') c++;
+				graphics.fill(ix + start, iy + r, ix + c, iy + r + 1, color);
+			}
 		}
 	}
 

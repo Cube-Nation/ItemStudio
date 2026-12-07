@@ -211,20 +211,20 @@ public class FormBuilder {
 	 */
 	public static StyledButton actionDropdown(Font font, int x, int y, int w, String title, List<RegistrySearchList.Entry> options,
 											  String label, boolean allowCustomId, Consumer<RegistrySearchList.Entry> onPick) {
-		String text = font.plainSubstrByWidth(label, Math.max(10, w - 18));
-		Component msg = Component.literal(text + (text.length() < label.length() ? "…" : "")).append(Component.literal("  ▾").withStyle(ChatFormatting.GRAY));
+		String text = font.plainSubstrByWidth(label, Math.max(10, w - 24));
+		Component msg = Component.literal(text + (text.length() < label.length() ? "…" : ""));
 		return new StyledButton(x, y, w, 18, msg, () -> PickerScreen.open(
-			"Select " + title, "Search…", options, "", allowCustomId, onPick), 0xFF38BDF8);
+			"Select " + title, "Search…", options, "", allowCustomId, onPick), 0xFF38BDF8).withDropdownArrow();
 	}
 
 	public static StyledButton dropdownButton(Font font, int x, int y, int w, String title, List<RegistrySearchList.Entry> options,
 											  String selectedId, String displayValue, boolean allowCustomId,
 											  Consumer<RegistrySearchList.Entry> onPick) {
 		String shown = displayValue == null || displayValue.isBlank() ? "— choose —" : displayValue;
-		String text = font.plainSubstrByWidth(shown, Math.max(10, w - 18));
-		Component msg = Component.literal(text + (text.length() < shown.length() ? "…" : "")).append(Component.literal("  ▾").withStyle(ChatFormatting.GRAY));
+		String text = font.plainSubstrByWidth(shown, Math.max(10, w - 24));
+		Component msg = Component.literal(text + (text.length() < shown.length() ? "…" : ""));
 		StyledButton btn = new StyledButton(x, y, w, 18, msg, () -> PickerScreen.open(
-			"Select " + title, "Search…", options, selectedId, allowCustomId, onPick), 0xFF38BDF8);
+			"Select " + title, "Search…", options, selectedId, allowCustomId, onPick), 0xFF38BDF8).withDropdownArrow();
 		// Short value lists: the mouse wheel steps to the previous/next option directly (not for "+ Add…" buttons,
 		// which have no current value, and not for huge registries where a wheel step would be meaningless).
 		int idx = -1;

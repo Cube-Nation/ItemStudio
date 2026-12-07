@@ -213,25 +213,33 @@ public class RegistrySearchList extends AbstractWidget {
 			}
 
 			String shortId = e.id().startsWith("minecraft:") ? e.id().substring("minecraft:".length()) : e.id();
+			// compound ids "name|value" (e.g. player name|uuid): the name is already the label, show only the value
+			int bar = shortId.lastIndexOf('|');
+			if (bar >= 0 && e.displayName().startsWith(shortId.substring(0, bar))) shortId = shortId.substring(bar + 1);
 			boolean showId = !shortId.equalsIgnoreCase(e.displayName());
-			int idW = showId ? font.width(shortId) : 0;
-			int maxNameW = Math.max(40, (x + w - 10) - tx - (showId ? idW + 8 : 0));
-			String nameStr = font.plainSubstrByWidth(e.displayName(), maxNameW);
-			graphics.text(font, nameStr, tx, ry + 5, TEXT_PRIMARY);
-
-			if (showId && tx + font.width(nameStr) + 8 < x + w - 8 - idW) {
-				graphics.text(font, shortId, x + w - 8 - idW, ry + 5, TEXT_MUTED);
+			// the name has priority (up to 60 % of the row); the id gets the rest and is cut with "…" if needed
+			int avail = (x + w - 10) - tx;
+			int nameNeed = Math.min(font.width(e.displayName()), avail * 3 / 5);
+			String idStr = "";
+			if (showId) {
+				int idMax = avail - nameNeed - 8;
+				idStr = font.width(shortId) <= idMax ? shortId
+					: idMax >= 30 ? font.plainSubstrByWidth(shortId, idMax - font.width("…")) + "…" : "";
 			}
+			int idW = idStr.isEmpty() ? 0 : font.width(idStr);
+			String name = e.displayName();
+			int nameMax = avail - (idW > 0 ? idW + 8 : 0);
+			String nameStr = font.width(name) <= nameMax ? name : font.plainSubstrByWidth(name, nameMax - font.width("…")) + "…";
+			graphics.text(font, nameStr, tx, ry + 5, TEXT_PRIMARY);
+			if (idW > 0) graphics.text(font, idStr, x + w - 8 - idW, ry + 5, TEXT_MUTED);
 		}
 		graphics.disableScissor();
 
 		// Scrollbar
 		if (maxScroll > 0 && h > 16) {
-			int sx = x + w - 4;
-			graphics.fill(sx, y + 2, sx + 2, y + h - 2, 0x33000000);
 			int thumbH = Math.max(12, (int) ((double) viewH * viewH / totalH));
 			int thumbY = y + 2 + (int) ((scrollY / maxScroll) * (viewH - thumbH));
-			graphics.fill(sx, thumbY, sx + 2, thumbY + thumbH, 0xAA60A5FA);
+			com.cneditclient.ui.ScrollPane.drawBar(graphics, x + w - 5, y + 2, y + h - 2, thumbY, thumbH);
 		}
 	}
 

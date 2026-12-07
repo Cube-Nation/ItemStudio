@@ -57,7 +57,11 @@ public final class Choices {
 		return out;
 	}
 
-	/** You first, then everyone in the tab list. Entry id = "name|uuid". */
+	/**
+	 * You first, then the real players in the tab list. Entry id = "name|uuid".
+	 * Tab-list plugins fill the list with placeholder rows and NPC plugins add fake players; they are skipped:
+	 * a real account has a valid Minecraft name and a version 4 (online mode) or version 3 (offline mode) UUID.
+	 */
 	public static List<RegistrySearchList.Entry> onlinePlayers() {
 		net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
 		List<RegistrySearchList.Entry> out = new ArrayList<>();
@@ -65,7 +69,7 @@ public final class Choices {
 		if (mc.player != null) {
 			var me = mc.player;
 			out.add(RegistrySearchList.Entry.of(me.getName().getString() + "|" + me.getUUID(),
-				me.getName().getString() + "  (you)  —  " + me.getUUID()));
+				me.getName().getString() + "  (you)"));
 			seen.add(me.getUUID());
 		}
 		if (mc.getConnection() != null) {
@@ -73,11 +77,17 @@ public final class Choices {
 			infos.sort(java.util.Comparator.comparing(pi -> pi.getProfile().name(), String.CASE_INSENSITIVE_ORDER));
 			for (var pi : infos) {
 				var prof = pi.getProfile();
-				if (!seen.add(prof.id())) continue;
-				out.add(RegistrySearchList.Entry.of(prof.name() + "|" + prof.id(), prof.name() + "  —  " + prof.id()));
+				if (!isRealPlayer(prof.name(), prof.id()) || !seen.add(prof.id())) continue;
+				out.add(RegistrySearchList.Entry.of(prof.name() + "|" + prof.id(), prof.name()));
 			}
 		}
 		return out;
+	}
+
+	private static final java.util.regex.Pattern PLAYER_NAME = java.util.regex.Pattern.compile("[A-Za-z0-9_]{1,16}");
+
+	private static boolean isRealPlayer(String name, java.util.UUID id) {
+		return name != null && id != null && PLAYER_NAME.matcher(name).matches() && (id.version() == 4 || id.version() == 3);
 	}
 
 	public static List<RegistrySearchList.Entry> sounds() {

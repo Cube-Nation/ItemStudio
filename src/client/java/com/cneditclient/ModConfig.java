@@ -50,6 +50,29 @@ public class ModConfig {
 	 */
 	public int chatTextStudioButtonStyle = 0;
 
+	/**
+	 * Map centres, keyed "world|mapId" (the server never sends them to the client). {@code kind}: "detected" (found
+	 * exactly once and remembered), "world" (read from the singleplayer world) or "manual" (set by the user).
+	 */
+	public java.util.Map<String, MapCenter> mapCenters = new java.util.HashMap<>();
+
+	public static class MapCenter {
+		public double x;
+		public double z;
+		public int scale;
+		public String kind;
+
+		public MapCenter() {
+		}
+
+		public MapCenter(double x, double z, int scale, String kind) {
+			this.x = x;
+			this.z = z;
+			this.scale = scale;
+			this.kind = kind;
+		}
+	}
+
 	public static class TextTemplate {
 		public String name;
 		public String miniMessage;
