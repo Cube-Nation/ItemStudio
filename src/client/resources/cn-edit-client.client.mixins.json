@@ -9,6 +9,8 @@
 		"ChatScreenAccessor",
 		"ClientLevelMapsAccessor",
 		"WeighedSoundEventsAccessor",
+		"MultiLineEditBoxAccessor",
+		"MultilineTextFieldAccessor",
 		"KeyboardHandlerMixin"
 	],
 	"injectors": {

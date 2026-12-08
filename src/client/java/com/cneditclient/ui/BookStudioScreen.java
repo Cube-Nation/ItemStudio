@@ -43,10 +43,7 @@ public class BookStudioScreen extends Screen {
 	private static final int COL_ERROR = 0xFFF87171;
 	private static final int COL_GREEN = 0xFF22C55E;
 	private static final int COL_RED = 0xFFEF4444;
-	private static final int COL_PAPER = 0xFFF3E9D2;
 	private static final int ROW_H = 18;
-	/** Width of the text area of a vanilla book page, used to wrap the preview like in-game. */
-	private static final int BOOK_TEXT_W = 114;
 	private static final int VANILLA_MAX_PAGES = 100;
 
 	private static final String[] GENERATIONS = {"Original", "Copy of original", "Copy of a copy", "Tattered"};
@@ -71,7 +68,9 @@ public class BookStudioScreen extends Screen {
 	private int leftX, leftY, leftW, leftH;
 	private int rightX, rightY, rightW, rightH;
 	private int listX, listY, listW, listH;
-	private int previewX, previewY, previewW, previewH;
+	/** Where the real book page of the selected page is drawn (pageScale 0 = not shown). */
+	private int pageX, pageY;
+	private float pageScale;
 	private String validationError;
 
 	private BookStudioScreen(Screen parent, HolderLookup.Provider registries, WrittenBookContent writtenInit, WritableBookContent writableInit,
@@ -140,8 +139,7 @@ public class BookStudioScreen extends Screen {
 		rightY = contentY;
 		rightW = panelX + panelW - rightX - 8;
 		rightH = contentH;
-		previewW = 0;
-		previewH = 0;
+		pageScale = 0;
 
 		validationError = validate();
 		this.addRenderableWidget(new StyledButton(panelX + panelW - 70, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose)
@@ -334,14 +332,7 @@ public class BookStudioScreen extends Screen {
 			Component page = writtenPages.get(selected).raw();
 			int idx = selected;
 			int clearW = 60;
-			StyledButton edit = new StyledButton(x, form.y(), w - clearW - 4, 20, Component.literal("✎ Edit page in Text Studio…"), () -> {
-				String mm = RichTextDocument.itemComponentToMiniMessage(page);
-				Minecraft.getInstance().gui.setScreen(new TextStudioScreen(this, mm, TextCapabilities.BOOK_PAGE, c -> {
-					if (idx >= 0 && idx < writtenPages.size()) {
-						writtenPages.set(idx, Filterable.passThrough(c));
-					}
-				}).withPreview(TextPreview.bookPage()));
-			}, 0xFF38BDF8).withTooltipText("Open the rich text editor (colours, styles, click and hover events) for this page");
+			StyledButton edit = new StyledButton(x, form.y(), w - clearW - 4, 20, Component.literal("✎ Edit page in Text Studio…"), () -> editInTextStudio(idx), 0xFF38BDF8).withTooltipText("Open the rich text editor (colours, styles, click and hover events) for this page");
 			rightAdd.accept(edit);
 			rightAdd.accept(new StyledButton(x + w - clearW, form.y(), clearW, 20, Component.literal("Clear"), () -> {
 				writtenPages.set(idx, Filterable.passThrough(Component.empty()));
@@ -352,12 +343,11 @@ public class BookStudioScreen extends Screen {
 			String plain = page.getString();
 			String info = plain.length() + " characters · " + (len < 0 ? "?" : len) + " / " + WrittenBookContent.PAGE_LENGTH + " JSON";
 			form.dynamicNote(() -> Component.literal(info));
-			form.note("Preview (wrapped at book width):");
-			previewX = x;
-			previewY = form.y();
-			previewW = Math.min(w, BOOK_TEXT_W + 16);
-			previewH = Math.max(30, paneBottom - previewY - 8);
-			return previewY + previewH;
+			form.note("Hover the text for its hover events; click the page to edit it.");
+			pageX = x;
+			pageY = form.y();
+			pageScale = BookPageView.fit(this.font, page, w, paneBottom - pageY - 8);
+			return pageY + BookPageView.height(this.font, page, pageScale);
 		} else {
 			int idx = selected;
 			String text = writablePages.get(selected).raw();
@@ -365,16 +355,36 @@ public class BookStudioScreen extends Screen {
 			// Book & quill pages are plain strings: formatting is stored as section-sign codes
 			rightAdd.accept(TextStudioLink.plainStringButton(x, form.y(), w, 20, "\u270e Format page in Text Studio\u2026",
 				() -> writablePages.get(idx).raw(), TextCapabilities.plainString("Book & quill page", true), WritableBookContent.PAGE_EDIT_LENGTH,
-				TextPreview.bookPage(), v -> {
+				TextPreview.bookPage(idx, pageCount()), v -> {
 					if (idx >= 0 && idx < writablePages.size()) {
 						writablePages.set(idx, Filterable.passThrough(v));
 					}
 				}));
 			form.gap(24);
 			form.dynamicNote(() -> Component.literal(count[0] + " / " + WritableBookContent.PAGE_EDIT_LENGTH + " characters (hard limit of the component)"));
-			int boxY = form.y();
-			int boxH = Math.max(40, paneBottom - boxY - 8);
-			FastMultiLineEditBox box = FastMultiLineEditBox.create(this.font, x, boxY, w, boxH,
+			int topY = form.y();
+			Component current = BookPageView.plain(text);
+			boolean side = w >= 150 + 8 + 110;
+			int boxW = w;
+			if (side) {
+				pageScale = Math.max(0.5f, Math.min(1f, Math.min((w - 158) / (float) BookPageView.W,
+					(paneBottom - topY - 8) / (float) (BookPageView.H + 13))));
+				boxW = w - Math.round(BookPageView.W * pageScale) - 8;
+				pageX = x + boxW + 8;
+				pageY = topY;
+			}
+			int boxY = buildFormatBar(x, topY, boxW);
+			int boxH = side ? Math.max(40, paneBottom - boxY - 8) : 70;
+			int end = boxY + boxH;
+			if (!side) {
+				pageX = x;
+				pageY = end + 6;
+				pageScale = BookPageView.fit(this.font, current, w, paneBottom - pageY - 8);
+				end = pageY + BookPageView.height(this.font, current, pageScale);
+			} else {
+				end = Math.max(end, pageY + BookPageView.height(this.font, current, pageScale));
+			}
+			FastMultiLineEditBox box = FastMultiLineEditBox.create(this.font, x, boxY, boxW, boxH,
 				Component.literal("Type the page text…"), Component.literal("Page " + (idx + 1)));
 			box.setCharacterLimit(WritableBookContent.PAGE_EDIT_LENGTH);
 			box.setValue(text);
@@ -389,7 +399,7 @@ public class BookStudioScreen extends Screen {
 					+ WritableBookContent.PAGE_EDIT_LENGTH + " characters are stored.")));
 			rightAdd.accept(box);
 			pageBox = box;
-			return boxY + boxH;
+			return end;
 		}
 	}
 
@@ -425,6 +435,107 @@ public class BookStudioScreen extends Screen {
 
 	// ---------------------------------------------------------------- rendering & input
 
+	private void editInTextStudio(int idx) {
+		if (!written || idx < 0 || idx >= writtenPages.size()) return;
+		String mm = RichTextDocument.itemComponentToMiniMessage(writtenPages.get(idx).raw());
+		Minecraft.getInstance().gui.setScreen(new TextStudioScreen(this, mm, TextCapabilities.BOOK_PAGE, c -> {
+			if (idx >= 0 && idx < writtenPages.size()) {
+				writtenPages.set(idx, Filterable.passThrough(c));
+			}
+		}).withPreview(TextPreview.bookPage(idx, writtenPages.size())));
+	}
+
+	private Component currentPage() {
+		if (!hasSelection()) return Component.empty();
+		return written ? writtenPages.get(selected).raw() : BookPageView.plain(writablePages.get(selected).raw());
+	}
+
+	// ---------------------------------------------------------------- format bar (book & quill: section-sign codes)
+
+	/** The 16 legacy chat colours: name, code, RGB. */
+	private record LegacyColor(String name, char code, int rgb) {
+	}
+
+	private static final LegacyColor[] COLORS = {
+		new LegacyColor("Black", '0', 0x000000), new LegacyColor("Dark blue", '1', 0x0000AA), new LegacyColor("Dark green", '2', 0x00AA00),
+		new LegacyColor("Dark aqua", '3', 0x00AAAA), new LegacyColor("Dark red", '4', 0xAA0000), new LegacyColor("Dark purple", '5', 0xAA00AA),
+		new LegacyColor("Gold", '6', 0xFFAA00), new LegacyColor("Gray", '7', 0xAAAAAA), new LegacyColor("Dark gray", '8', 0x555555),
+		new LegacyColor("Blue", '9', 0x5555FF), new LegacyColor("Green", 'a', 0x55FF55), new LegacyColor("Aqua", 'b', 0x55FFFF),
+		new LegacyColor("Red", 'c', 0xFF5555), new LegacyColor("Light purple", 'd', 0xFF55FF), new LegacyColor("Yellow", 'e', 0xFFFF55),
+		new LegacyColor("White", 'f', 0xFFFFFF)};
+
+	/** Adds colour swatches and style buttons above the page box; returns the y below them. */
+	private int buildFormatBar(int x, int y, int w) {
+		int sw = Math.max(6, Math.min(11, (w + 2) / COLORS.length - 2));
+		for (int i = 0; i < COLORS.length; i++) {
+			rightAdd.accept(new Swatch(x + i * (sw + 2), y, sw, COLORS[i]));
+		}
+		y += sw + 4;
+		record Fmt(String label, char code, String tip) {
+		}
+		Fmt[] styles = {
+			new Fmt("§lB", 'l', "Bold"), new Fmt("§oI", 'o', "Italic"), new Fmt("§nU", 'n', "Underline"),
+			new Fmt("§mS", 'm', "Strikethrough"), new Fmt("Obf", 'k', "Obfuscated (random characters)"),
+			new Fmt("Reset", 'r', "Back to plain black text")};
+		int bx = x;
+		for (Fmt st : styles) {
+			int bw = Math.max(16, this.font.width(st.label().replaceAll("§.", "")) + 10);
+			if (bx + bw > x + w) break;
+			rightAdd.accept(new StyledButton(bx, y, bw, 14, Component.literal(st.label()), () -> applyCode(st.code()))
+				.withTooltipText(st.tip() + (st.code() == 'r' ? "" : "\nWith text selected: only the selection, followed by a reset.")
+					+ "\nInserts the code §" + st.code() + " (formatting stays plain text, like a signed book shows it)."));
+			bx += bw + 3;
+		}
+		return y + 18;
+	}
+
+	/** Inserts a section-sign code at the cursor, or wraps the selection in it (followed by a reset). */
+	private void applyCode(char code) {
+		FastMultiLineEditBox box = pageBox;
+		if (box == null) return;
+		net.minecraft.client.gui.components.MultilineTextField tf =
+			((com.cneditclient.mixin.MultiLineEditBoxAccessor) box.delegate()).cnedit$getTextField();
+		String v = box.getValue();
+		int cur = tf.cursor();
+		int other = tf.hasSelection() ? ((com.cneditclient.mixin.MultilineTextFieldAccessor) (Object) tf).cnedit$getSelectCursor() : cur;
+		int a = Math.max(0, Math.min(v.length(), Math.min(cur, other)));
+		int b = Math.max(a, Math.min(v.length(), Math.max(cur, other)));
+		String ins = "§" + code + v.substring(a, b) + (a < b && code != 'r' ? "§r" : "");
+		String next = v.substring(0, a) + ins + v.substring(b);
+		if (next.length() > WritableBookContent.PAGE_EDIT_LENGTH) return;
+		box.setValue(next, true);
+		tf.seekCursor(net.minecraft.client.gui.components.Whence.ABSOLUTE, a + ins.length());
+		this.setFocused(box);
+	}
+
+	/** One of the 16 chat colours; click inserts its code. */
+	private final class Swatch extends net.minecraft.client.gui.components.AbstractWidget {
+		private final LegacyColor color;
+
+		Swatch(int x, int y, int size, LegacyColor color) {
+			super(x, y, size, size, Component.literal(color.name()));
+			this.color = color;
+			this.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+				color.name() + " (§" + color.code() + ")\nWith text selected: only the selection.")));
+		}
+
+		@Override
+		protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+			g.fill(getX(), getY(), getX() + width, getY() + height, 0xFF000000 | color.rgb());
+			g.outline(getX(), getY(), width, height, isHovered() ? 0xFFFFFFFF : COL_BORDER);
+		}
+
+		@Override
+		public void onClick(MouseButtonEvent event, boolean doubleClick) {
+			applyCode(color.code());
+		}
+
+		@Override
+		protected void updateWidgetNarration(net.minecraft.client.gui.narration.NarrationElementOutput output) {
+			this.defaultButtonNarrationText(output);
+		}
+	}
+
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		graphics.fill(0, 0, this.width, this.height, 0x88000000);
@@ -449,9 +560,9 @@ public class BookStudioScreen extends Screen {
 			graphics.text(this.font, "max " + WritableBookContent.MAX_PAGES, leftX + 12 + this.font.width(header), leftY + 9, COL_MUTED);
 		}
 		renderPageList(graphics, mouseX, mouseY);
-		if (written && hasSelection() && previewW > 0 && rightPane != null) {
+		if (hasSelection() && pageScale > 0 && rightPane != null) {
 			rightPane.enableScissor(graphics);
-			renderPreview(graphics);
+			BookPageView.render(graphics, this.font, pageX, pageY, pageScale, currentPage(), selected, pageCount(), mouseX, mouseY);
 			graphics.disableScissor();
 		}
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
@@ -478,7 +589,8 @@ public class BookStudioScreen extends Screen {
 			boolean hov = mouseX >= listX && mouseX < listX + listW && mouseY >= ry && mouseY < ry + ROW_H && mouseY >= listY && mouseY < listY + listH;
 			int bg = i == selected ? 0x772563EB : hov ? 0x44334155 : 0;
 			if (bg != 0) graphics.fill(listX + 1, ry, listX + listW - 1, ry + ROW_H, bg);
-			boolean over = written && i >= VANILLA_MAX_PAGES;
+			boolean over = written && i >= VANILLA_MAX_PAGES
+				|| BookPageView.cutLines(this.font, written ? writtenPages.get(i).raw() : BookPageView.plain(writablePages.get(i).raw())) > 0;
 			graphics.text(this.font, (i + 1) + ".", listX + 5, ry + 5, over ? COL_WARN : COL_MUTED);
 			String text = firstLine(written ? writtenPages.get(i).raw().getString() : writablePages.get(i).raw());
 			graphics.text(this.font, this.font.plainSubstrByWidth(text, listW - numW - 10), listX + 5 + numW, ry + 5,
@@ -487,20 +599,29 @@ public class BookStudioScreen extends Screen {
 		graphics.disableScissor();
 	}
 
-	private void renderPreview(GuiGraphicsExtractor graphics) {
-		graphics.fill(previewX, previewY, previewX + previewW, previewY + previewH, COL_PAPER);
-		graphics.outline(previewX, previewY, previewW, previewH, 0xFF8B6B3E);
-		Component page = writtenPages.get(selected).raw();
-		graphics.enableScissor(previewX + 1, previewY + 1, previewX + previewW - 1, previewY + previewH - 1);
-		graphics.textWithWordWrap(this.font, page, previewX + 8, previewY + 6, Math.min(BOOK_TEXT_W, previewW - 12), 0xFF000000, false);
-		graphics.disableScissor();
-	}
-
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
 		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			double mx = event.x();
 			double my = event.y();
+			if (hasSelection() && pageScale > 0 && rightPane != null && rightPane.contains(mx, my)
+				&& BookPageView.contains(pageX, pageY, pageScale, mx, my)) {
+				int turn = BookPageView.arrowAt(pageX, pageY, pageScale, selected, pageCount(), mx, my);
+				if (turn != 0) {
+					selected += turn;
+					ensureVisible();
+					this.init();
+					return true;
+				}
+				if (written) {
+					editInTextStudio(selected);
+					return true;
+				}
+				if (pageBox != null) {
+					this.setFocused(pageBox);
+					return true;
+				}
+			}
 			if (mx >= listX && mx < listX + listW && my >= listY && my < listY + listH) {
 				int idx = (int) ((my - listY - 1 + listScroll) / ROW_H);
 				if (idx >= 0 && idx < pageCount()) {

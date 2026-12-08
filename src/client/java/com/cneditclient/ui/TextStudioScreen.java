@@ -244,6 +244,9 @@ public class TextStudioScreen extends Screen {
 	// Preview tab ("at its destination") in the export footer
 	private TextPreview preview = TextPreview.chat();
 	private boolean previewTab = false;
+	/** Book mode: the real page in a fixed column right of canvas and footer (bookColW 0 = no column, window too small). */
+	private int bookX, bookY, bookColW;
+	private float bookScale;
 	private int effectiveExportH = 36;
 	/** Chat mode: Apply hands the export string back (e.g. into the chat input line). */
 	private Consumer<String> onApplyExport;
@@ -308,7 +311,8 @@ public class TextStudioScreen extends Screen {
 	/** Shows a preview of the destination (item tooltip, lore, book page) and opens the Preview tab by default. */
 	public TextStudioScreen withPreview(TextPreview preview) {
 		this.preview = preview == null ? TextPreview.chat() : preview;
-		this.previewTab = preview != null;
+		// book pages get their own column beside the editor instead of the Preview tab (see init)
+		this.previewTab = preview != null && preview.frame() != TextPreview.Frame.BOOK;
 		return this;
 	}
 
@@ -485,7 +489,7 @@ public class TextStudioScreen extends Screen {
 		}
 		if (previewTab) {
 			// The preview grows with its content (up to a third of the window) so a tooltip is fully visible
-			int wanted = previewContentHeight(panelW - 16);
+			int wanted = previewContentHeight(lowerW());
 			effectiveExportH = Math.max(exportPreviewHeight, Math.min(wanted, Math.min(maxExportH, panelH / 3)));
 		}
 		footerH = 28 + effectiveExportH;
@@ -494,6 +498,20 @@ public class TextStudioScreen extends Screen {
 		canvasX = panelX + 8;
 		canvasY = toolbarY + toolbarH + 4;
 		canvasW = panelW - 16;
+		bookColW = 0;
+		if (preview.frame() == TextPreview.Frame.BOOK) {
+			// Size depends on the window only, so nothing moves while typing
+			int availH = panelY + panelH - 6 - canvasY;
+			float scale = Math.min(1f, Math.min((availH - 13) / (float) BookPageView.H, (canvasW - 8 - 240) / (float) BookPageView.W));
+			if (scale >= 0.5f) {
+				bookScale = scale;
+				bookColW = Math.round(BookPageView.W * scale);
+				bookX = panelX + panelW - 8 - bookColW;
+				bookY = canvasY;
+				canvasW -= bookColW + 8;
+				previewTab = false;
+			}
+		}
 		canvasH = Math.max(48, footerY - canvasY - 5);
 
 		buildToolbarRow1(st, innerX, toolbarY + 4, innerW, wideRow1);
@@ -511,7 +529,7 @@ public class TextStudioScreen extends Screen {
 		} else {
 			insertRowY = -1;
 		}
-		buildExportFooter(innerX, footerY + 4, innerW);
+		buildExportFooter(innerX, footerY + 4, lowerW());
 
 		if (activePopover != PopoverKind.NONE) {
 			buildActivePopover();
@@ -923,7 +941,8 @@ public class TextStudioScreen extends Screen {
 		}
 
 		int pw = Math.max(18, this.font.width(previewLbl) + 10);
-		this.addRenderableWidget(
+		// book mode with the page column: the page is always visible, no Preview tab
+		if (bookColW == 0) this.addRenderableWidget(
 			new StyledButton(cx, y, pw, h, Component.literal(previewLbl), () -> {
 				previewTab = true;
 				exportScrollY = 0;
@@ -931,7 +950,7 @@ public class TextStudioScreen extends Screen {
 			}, previewTab ? 0xFFA855F7 : 0).setHighlighted(previewTab)
 				.withTooltipText("Preview at the destination: " + previewDescription() + "\nGrows with its content (drag the bar above to resize).")
 		);
-		cx += pw + 6;
+		if (bookColW == 0) cx += pw + 6;
 
 		for (int i = 0; i < formats.length; i++) {
 			if (!formatEnabled(i)) continue;
@@ -1063,12 +1082,12 @@ public class TextStudioScreen extends Screen {
 		int rows = previewRows(boxW).size();
 		return switch (preview.frame()) {
 			case TOOLTIP -> rows * 10 + 2 + 18;
-			case BOOK -> rows * 9 + 24;
+			case BOOK -> BookPageView.height(this.font, resultComponent(), 0.75f) + 12;
 			case CHAT -> rows * 9 + 16;
 		};
 	}
 
-	private void renderPreview(GuiGraphicsExtractor graphics, int outX, int outY, int outW, int outH) {
+	private void renderPreview(GuiGraphicsExtractor graphics, int outX, int outY, int outW, int outH, int mouseX, int mouseY) {
 		List<net.minecraft.util.FormattedCharSequence> rows = previewRows(outW);
 		int contentH = previewContentHeight(outW);
 		int maxScroll = Math.max(0, contentH - outH);
@@ -1100,15 +1119,9 @@ public class TextStudioScreen extends Screen {
 				}
 			}
 			case BOOK -> {
-				int pageW = TextPreview.BOOK_PAGE_WIDTH + 16;
-				int px = outX + Math.max(6, (outW - pageW) / 2);
-				int py = outY + 6 - sy;
-				int ph = Math.max(outH - 12, rows.size() * 9 + 12);
-				graphics.fill(px, py, px + pageW, py + ph, 0xFFF4EBD3);
-				drawBorder(graphics, px, py, pageW, ph, 0xFFB59A6A);
-				for (int i = 0; i < rows.size(); i++) {
-					graphics.text(this.font, rows.get(i), px + 8, py + 6 + i * 9, 0xFF000000, false);
-				}
+				int px = outX + Math.max(6, (outW - Math.round(BookPageView.W * 0.75f)) / 2);
+				BookPageView.render(graphics, this.font, px, outY + 6 - sy, 0.75f, resultComponent(), preview.page(), preview.pages(),
+					mouseX, mouseY, false);
 			}
 			case CHAT -> {
 				int ly = outY + 6 - sy;
@@ -2288,9 +2301,14 @@ public class TextStudioScreen extends Screen {
 		return this.font.width(net.minecraft.util.FormattedCharSequence.forward(s, net.minecraft.network.chat.Style.EMPTY));
 	}
 
+	/** Width of canvas and footer (narrower when the book page column is shown). */
+	private int lowerW() {
+		return panelW - 16 - (bookColW > 0 ? bookColW + 8 : 0);
+	}
+
 	/** Export box (x, y, w, h). */
 	private int[] exportBox() {
-		return new int[]{panelX + 8, footerY + 24, panelW - 16, Math.max(20, effectiveExportH)};
+		return new int[]{panelX + 8, footerY + 24, lowerW(), Math.max(20, effectiveExportH)};
 	}
 
 	private boolean inExportBox(double mx, double my) {
@@ -2552,21 +2570,28 @@ public class TextStudioScreen extends Screen {
 		renderDocumentCanvas(graphics, mouseX, mouseY);
 
 		// --- Resizable Splitter Handle + Export Footer + Multi-line Scrollable Plaintext Output ---
-		boolean splitterHover = mouseX >= panelX + 8 && mouseX <= panelX + panelW - 8 && mouseY >= footerY - 3 && mouseY <= footerY + 3;
-		graphics.fill(panelX + 1, footerY, panelX + panelW - 1, panelY + panelH - 1, COL_BG_FOOTER);
-		graphics.fill(panelX + 1, footerY, panelX + panelW - 1, footerY + 1, (draggingSplitter || splitterHover) ? COL_ACCENT_BLUE : COL_BORDER);
+		int lowerRight = panelX + 8 + lowerW();
+		boolean splitterHover = mouseX >= panelX + 8 && mouseX <= lowerRight && mouseY >= footerY - 3 && mouseY <= footerY + 3;
+		int footerRight = bookColW > 0 ? lowerRight + 4 : panelX + panelW - 1;
+		graphics.fill(panelX + 1, footerY, footerRight, panelY + panelH - 1, COL_BG_FOOTER);
+		graphics.fill(panelX + 1, footerY, footerRight, footerY + 1, (draggingSplitter || splitterHover) ? COL_ACCENT_BLUE : COL_BORDER);
+		if (bookColW > 0) {
+			// the page column: the real book page of the edited text, updated live
+			BookPageView.render(graphics, this.font, bookX, bookY, bookScale, resultComponent(), preview.page(), preview.pages(),
+				mouseX, mouseY, false);
+		}
 		// Center grip pill on splitter
-		int gripX = panelX + panelW / 2 - 18;
+		int gripX = panelX + 8 + lowerW() / 2 - 18;
 		graphics.fill(gripX, footerY - 1, gripX + 36, footerY + 2, (draggingSplitter || splitterHover) ? COL_ACCENT_BLUE : 0xFF475569);
 
 		int outX = panelX + 8;
 		int outY = footerY + 24;
-		int outW = panelW - 16;
+		int outW = lowerW();
 		int outH = Math.max(20, effectiveExportH);
 		drawPanel(graphics, outX, outY, outW, outH, 0xFF090E1A, COL_BORDER);
 
 		if (previewTab) {
-			renderPreview(graphics, outX, outY, outW, outH);
+			renderPreview(graphics, outX, outY, outW, outH, mouseX, mouseY);
 		} else {
 		String exportText = computeCurrentExportString();
 		String lenBadge = exportText.length() + " chars";
@@ -3108,7 +3133,7 @@ public class TextStudioScreen extends Screen {
 		}
 
 		// 2b. Splitter drag handle between canvas and export footer
-		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && mx >= panelX + 8 && mx <= panelX + panelW - 8
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && mx >= panelX + 8 && mx <= panelX + 8 + lowerW()
 			&& my >= footerY - 3 && my <= footerY + 3) {
 			draggingSplitter = true;
 			return true;

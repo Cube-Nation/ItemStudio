@@ -20,8 +20,14 @@ import java.util.function.Function;
  * @param frame how the lines are drawn (chat background, item tooltip box, book page)
  * @param lines builds the preview lines from the edited text (as it would be applied)
  * @param markLine index of the line that is being edited (highlighted), or -1
+ * @param page     book pages: index of the edited page (for "Page x of y")
+ * @param pages    book pages: number of pages in the book
  */
-public record TextPreview(Frame frame, Function<Component, List<Component>> lines, int markLine) {
+public record TextPreview(Frame frame, Function<Component, List<Component>> lines, int markLine, int page, int pages) {
+	public TextPreview(Frame frame, Function<Component, List<Component>> lines, int markLine) {
+		this(frame, lines, markLine, 0, 1);
+	}
+
 	public enum Frame {
 		CHAT,
 		TOOLTIP,
@@ -36,7 +42,12 @@ public record TextPreview(Frame frame, Function<Component, List<Component>> line
 	}
 
 	public static TextPreview bookPage() {
-		return new TextPreview(Frame.BOOK, List::of, -1);
+		return bookPage(0, 1);
+	}
+
+	/** Page {@code page} (0-based) of a book with {@code pages} pages, drawn as the real book page. */
+	public static TextPreview bookPage(int page, int pages) {
+		return new TextPreview(Frame.BOOK, List::of, -1, page, pages);
 	}
 
 	/** Real tooltip of {@code base} with the edited text as custom name. */
