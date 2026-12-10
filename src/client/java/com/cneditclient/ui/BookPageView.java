@@ -148,7 +148,7 @@ public final class BookPageView {
 		return mouseX >= x && mouseX < x + W * scale && mouseY >= y && mouseY < y + H * scale;
 	}
 
-	private static String describe(ClickEvent click) {
+	static String describe(ClickEvent click) {
 		String action = click.action().getSerializedName();
 		String value = switch (click) {
 			case ClickEvent.RunCommand c -> c.command();

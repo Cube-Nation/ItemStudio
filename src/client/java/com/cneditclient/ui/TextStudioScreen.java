@@ -130,7 +130,7 @@ public class TextStudioScreen extends Screen {
 		"key.jump", "key.use", "key.attack", "key.inventory", "key.sneak", "key.sprint"
 	};
 
-	private static final int LINE_HEIGHT = 18;
+	private static final int LINE_HEIGHT = 14;
 
 	private enum PopoverKind {
 		NONE,
@@ -244,9 +244,16 @@ public class TextStudioScreen extends Screen {
 	// Preview tab ("at its destination") in the export footer
 	private TextPreview preview = TextPreview.chat();
 	private boolean previewTab = false;
-	/** Book mode: the real page in a fixed column right of canvas and footer (bookColW 0 = no column, window too small). */
-	private int bookX, bookY, bookColW;
+	/**
+	 * Tall previews (item tooltip, book page) sit in a fixed column right of canvas and footer instead of the Preview
+	 * tab; chat stays in the footer. The column size depends on the window only, so nothing moves while typing.
+	 * sideColW 0 = no column (chat, or the window is too small: then the Preview tab is used).
+	 */
+	private int sideX, sideY, sideColW, sideH;
 	private float bookScale;
+	private double sideScroll;
+	/** A preview was passed in: open the Preview tab once if the side column does not fit. */
+	private boolean previewRequested, sideFallbackDone;
 	private int effectiveExportH = 36;
 	/** Chat mode: Apply hands the export string back (e.g. into the chat input line). */
 	private Consumer<String> onApplyExport;
@@ -311,8 +318,9 @@ public class TextStudioScreen extends Screen {
 	/** Shows a preview of the destination (item tooltip, lore, book page) and opens the Preview tab by default. */
 	public TextStudioScreen withPreview(TextPreview preview) {
 		this.preview = preview == null ? TextPreview.chat() : preview;
-		// book pages get their own column beside the editor instead of the Preview tab (see init)
-		this.previewTab = preview != null && preview.frame() != TextPreview.Frame.BOOK;
+		// tooltips and book pages get their own column beside the editor (see init); chat uses the Preview tab
+		this.previewTab = preview != null && preview.frame() == TextPreview.Frame.CHAT;
+		this.previewRequested = preview != null;
 		return this;
 	}
 
@@ -498,20 +506,31 @@ public class TextStudioScreen extends Screen {
 		canvasX = panelX + 8;
 		canvasY = toolbarY + toolbarH + 4;
 		canvasW = panelW - 16;
-		bookColW = 0;
+		sideColW = 0;
+		int sideAvailH = panelY + panelH - 6 - canvasY;
 		if (preview.frame() == TextPreview.Frame.BOOK) {
-			// Size depends on the window only, so nothing moves while typing
-			int availH = panelY + panelH - 6 - canvasY;
-			float scale = Math.min(1f, Math.min((availH - 13) / (float) BookPageView.H, (canvasW - 8 - 240) / (float) BookPageView.W));
+			float scale = Math.min(1f, Math.min((sideAvailH - 13) / (float) BookPageView.H, (canvasW - 8 - 240) / (float) BookPageView.W));
 			if (scale >= 0.5f) {
 				bookScale = scale;
-				bookColW = Math.round(BookPageView.W * scale);
-				bookX = panelX + panelW - 8 - bookColW;
-				bookY = canvasY;
-				canvasW -= bookColW + 8;
-				previewTab = false;
+				sideColW = Math.round(BookPageView.W * scale);
 			}
+		} else if (preview.frame() == TextPreview.Frame.TOOLTIP) {
+			int w = Math.max(150, Math.min(280, Math.round(panelW * 0.34f)));
+			if (canvasW - 8 - w >= 240 && sideAvailH >= 60) sideColW = w;
+		} else if (preview.frame() == TextPreview.Frame.SIGN) {
+			int w = Math.max(130, Math.min(220, Math.round(panelW * 0.3f)));
+			if (canvasW - 8 - w >= 240 && sideAvailH >= 60) sideColW = w;
 		}
+		if (sideColW > 0) {
+			sideX = panelX + panelW - 8 - sideColW;
+			sideY = canvasY;
+			sideH = sideAvailH;
+			canvasW -= sideColW + 8;
+			previewTab = false;
+		} else if (previewRequested && !sideFallbackDone && preview.frame() != TextPreview.Frame.CHAT) {
+			previewTab = true;
+		}
+		if (previewRequested) sideFallbackDone = true;
 		canvasH = Math.max(48, footerY - canvasY - 5);
 
 		buildToolbarRow1(st, innerX, toolbarY + 4, innerW, wideRow1);
@@ -942,7 +961,7 @@ public class TextStudioScreen extends Screen {
 
 		int pw = Math.max(18, this.font.width(previewLbl) + 10);
 		// book mode with the page column: the page is always visible, no Preview tab
-		if (bookColW == 0) this.addRenderableWidget(
+		if (sideColW == 0) this.addRenderableWidget(
 			new StyledButton(cx, y, pw, h, Component.literal(previewLbl), () -> {
 				previewTab = true;
 				exportScrollY = 0;
@@ -950,7 +969,7 @@ public class TextStudioScreen extends Screen {
 			}, previewTab ? 0xFFA855F7 : 0).setHighlighted(previewTab)
 				.withTooltipText("Preview at the destination: " + previewDescription() + "\nGrows with its content (drag the bar above to resize).")
 		);
-		if (bookColW == 0) cx += pw + 6;
+		if (sideColW == 0) cx += pw + 6;
 
 		for (int i = 0; i < formats.length; i++) {
 			if (!formatEnabled(i)) continue;
@@ -1043,13 +1062,14 @@ public class TextStudioScreen extends Screen {
 		return switch (preview.frame()) {
 			case TOOLTIP -> "item tooltip (" + caps.targetName().toLowerCase(java.util.Locale.ROOT) + ")";
 			case BOOK -> "book page (" + TextPreview.BOOK_PAGE_WIDTH + " px wide)";
+			case SIGN -> "sign (4 lines)";
 			case CHAT -> "chat message";
 		};
 	}
 
 	private List<Component> previewLines() {
 		Component result = resultComponent();
-		if (preview.frame() == TextPreview.Frame.CHAT || preview.frame() == TextPreview.Frame.BOOK) {
+		if (preview.frame() != TextPreview.Frame.TOOLTIP) {
 			return List.of(result);
 		}
 		try {
@@ -1064,6 +1084,7 @@ public class TextStudioScreen extends Screen {
 		List<net.minecraft.util.FormattedCharSequence> rows = new ArrayList<>();
 		int wrap = switch (preview.frame()) {
 			case BOOK -> TextPreview.BOOK_PAGE_WIDTH;
+			case SIGN -> 90;
 			case CHAT -> Math.max(40, Math.min(320, boxW - 20));
 			case TOOLTIP -> Integer.MAX_VALUE / 4;
 		};
@@ -1083,6 +1104,7 @@ public class TextStudioScreen extends Screen {
 		return switch (preview.frame()) {
 			case TOOLTIP -> rows * 10 + 2 + 18;
 			case BOOK -> BookPageView.height(this.font, resultComponent(), 0.75f) + 12;
+			case SIGN -> SignPreview.totalHeight(preview.sign(), 1f) + 12;
 			case CHAT -> rows * 9 + 16;
 		};
 	}
@@ -1095,34 +1117,14 @@ public class TextStudioScreen extends Screen {
 		int sy = (int) exportScrollY;
 		graphics.enableScissor(outX + 2, outY + 2, outX + outW - 2, outY + outH - 2);
 		switch (preview.frame()) {
-			case TOOLTIP -> {
-				int w = 0;
-				for (var r : rows) w = Math.max(w, this.font.width(r));
-				int tx = outX + 10;
-				int ty = outY + 8 - sy;
-				int th = rows.size() * 10 + (rows.size() > 1 ? 2 : 0) - 2;
-				// vanilla-like tooltip box: dark violet background with a purple gradient border
-				graphics.fill(tx - 3, ty - 4, tx + w + 3, ty - 3, 0xF0100010);
-				graphics.fill(tx - 3, ty + th + 3, tx + w + 3, ty + th + 4, 0xF0100010);
-				graphics.fill(tx - 4, ty - 3, tx + w + 4, ty + th + 3, 0xF0100010);
-				graphics.fillGradient(tx - 3, ty - 3 + 1, tx - 2, ty + th + 2, 0x505000FF, 0x5028007F);
-				graphics.fillGradient(tx + w + 2, ty - 3 + 1, tx + w + 3, ty + th + 2, 0x505000FF, 0x5028007F);
-				graphics.fill(tx - 3, ty - 3, tx + w + 3, ty - 2, 0x505000FF);
-				graphics.fill(tx - 3, ty + th + 2, tx + w + 3, ty + th + 3, 0x5028007F);
-				int ly = ty;
-				for (int i = 0; i < rows.size(); i++) {
-					if (i == preview.markLine()) {
-						graphics.fill(tx - 2, ly - 1, tx - 1, ly + 8, 0xAAA855F7);
-					}
-					graphics.text(this.font, rows.get(i), tx, ly, 0xFFFFFFFF);
-					ly += i == 0 ? 12 : 10;
-				}
-			}
+			case TOOLTIP -> drawTooltip(graphics, rows, outX + 10, outY + 8 - sy);
 			case BOOK -> {
 				int px = outX + Math.max(6, (outW - Math.round(BookPageView.W * 0.75f)) / 2);
 				BookPageView.render(graphics, this.font, px, outY + 6 - sy, 0.75f, resultComponent(), preview.page(), preview.pages(),
 					mouseX, mouseY, false);
 			}
+			case SIGN -> SignPreview.render(graphics, this.font, outX + 10, outY + 6 - sy, 1f, preview.sign(),
+				LoreText.split(resultComponent()), mouseX, mouseY);
 			case CHAT -> {
 				int ly = outY + 6 - sy;
 				int w = 0;
@@ -1138,11 +1140,93 @@ public class TextStudioScreen extends Screen {
 		String tag = switch (preview.frame()) {
 			case TOOLTIP -> "Tooltip preview";
 			case BOOK -> "Book page preview";
+			case SIGN -> "Sign preview";
 			case CHAT -> "Chat preview";
 		};
 		int tw = this.font.width(tag) + 8;
 		graphics.fill(outX + outW - tw - 4, outY + 2, outX + outW - 2, outY + 13, 0xDD090E1A);
 		graphics.text(this.font, tag, outX + outW - tw, outY + 4, 0xFFA855F7);
+	}
+
+	/** Blend button tooltip: the two modes side by side, the active one highlighted. */
+	private static Component blendTooltip(boolean oklab) {
+		return Component.empty()
+			.append(blendRow("OKLab", "even brightness, no muddy middle", oklab)).append("\n")
+			.append(blendRow("RGB", "classic MiniMessage blend", !oklab)).append("\n")
+			.append(Component.literal("Click to switch · click a color square to edit a stop").withColor(0x64748B));
+	}
+
+	private static Component blendRow(String name, String what, boolean active) {
+		return Component.literal(active ? "▶ " : "    ").withColor(0x60A5FA)
+			.append(Component.literal(name).withStyle(st -> st.withColor(active ? 0x60A5FA : 0x94A3B8).withBold(active)))
+			.append(Component.literal("  " + what).withColor(active ? 0xF1F5F9 : 0x94A3B8));
+	}
+
+	/** Vanilla-like tooltip box: dark violet background with a purple gradient border. */
+	private void drawTooltip(GuiGraphicsExtractor graphics, List<net.minecraft.util.FormattedCharSequence> rows, int tx, int ty) {
+		int w = 0;
+		for (var r : rows) w = Math.max(w, this.font.width(r));
+		int th = rows.size() * 10 + (rows.size() > 1 ? 2 : 0) - 2;
+		graphics.fill(tx - 3, ty - 4, tx + w + 3, ty - 3, 0xF0100010);
+		graphics.fill(tx - 3, ty + th + 3, tx + w + 3, ty + th + 4, 0xF0100010);
+		graphics.fill(tx - 4, ty - 3, tx + w + 4, ty + th + 3, 0xF0100010);
+		graphics.fillGradient(tx - 3, ty - 3 + 1, tx - 2, ty + th + 2, 0x505000FF, 0x5028007F);
+		graphics.fillGradient(tx + w + 2, ty - 3 + 1, tx + w + 3, ty + th + 2, 0x505000FF, 0x5028007F);
+		graphics.fill(tx - 3, ty - 3, tx + w + 3, ty - 2, 0x505000FF);
+		graphics.fill(tx - 3, ty + th + 2, tx + w + 3, ty + th + 3, 0x5028007F);
+		int ly = ty;
+		for (int i = 0; i < rows.size(); i++) {
+			if (i == preview.markLine()) {
+				graphics.fill(tx - 2, ly - 1, tx - 1, ly + 8, 0xAAA855F7);
+			}
+			graphics.text(this.font, rows.get(i), tx, ly, 0xFFFFFFFF);
+			ly += i == 0 ? 12 : 10;
+		}
+	}
+
+	/** The side column: real book page or item tooltip of the edited text, updated live. */
+	private void renderSidePreview(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+		if (preview.frame() == TextPreview.Frame.BOOK) {
+			BookPageView.render(graphics, this.font, sideX, sideY, bookScale, resultComponent(), preview.page(), preview.pages(),
+				mouseX, mouseY, false);
+			return;
+		}
+		drawPanel(graphics, sideX, sideY, sideColW, sideH, 0xFF090E1A, COL_BORDER);
+		if (preview.frame() == TextPreview.Frame.SIGN) {
+			graphics.text(this.font, "Sign preview", sideX + 6, sideY + 5, 0xFFA855F7);
+			SignPreview.Look look = preview.sign();
+			float scale = Math.max(0.5f, Math.min(2f, (sideColW - 12) / (float) SignPreview.width(look)));
+			scale = Math.min(scale, Math.max(0.5f, (sideH - 40) / (float) SignPreview.height(look)));
+			int sx = sideX + (sideColW - Math.round(SignPreview.width(look) * scale)) / 2;
+			List<Component> lines = LoreText.split(resultComponent());
+			SignPreview.render(graphics, this.font, sx, sideY + 20, scale, look, lines, mouseX, mouseY);
+			if (lines.size() > 4) {
+				graphics.text(this.font, "\u26a0 Only 4 lines fit: " + (lines.size() - 4) + " dropped",
+					sideX + 6, sideY + 20 + SignPreview.totalHeight(look, scale) + 2, 0xFFFBBF24);
+			}
+			return;
+		}
+		graphics.text(this.font, "Tooltip preview", sideX + 6, sideY + 5, 0xFFA855F7);
+		List<net.minecraft.util.FormattedCharSequence> rows = previewRows(Integer.MAX_VALUE / 4);
+		int w = 0;
+		for (var r : rows) w = Math.max(w, this.font.width(r));
+		int th = rows.size() * 10 + 8;
+		// wide tooltips shrink to the column (down to half size) instead of being cut off
+		float scale = Math.max(0.5f, Math.min(1f, (sideColW - 20) / (float) Math.max(1, w + 8)));
+		int boxTop = sideY + 18;
+		int viewH = sideH - 20;
+		double maxScroll = Math.max(0, th * scale + 8 - viewH);
+		sideScroll = Math.max(0, Math.min(sideScroll, maxScroll));
+		graphics.enableScissor(sideX + 1, boxTop, sideX + sideColW - 1, sideY + sideH - 1);
+		graphics.pose().pushMatrix();
+		graphics.pose().translate(sideX + 10, (float) (boxTop + 6 - sideScroll));
+		graphics.pose().scale(scale, scale);
+		drawTooltip(graphics, rows, 0, 0);
+		graphics.pose().popMatrix();
+		graphics.disableScissor();
+		if (maxScroll > 0) {
+			graphics.text(this.font, sideScroll < maxScroll ? "\u25bc scroll" : "\u25b2 scroll", sideX + sideColW - 50, sideY + 5, COL_TEXT_MUTED);
+		}
 	}
 
 	private void buildActivePopover() {
@@ -1240,8 +1324,7 @@ public class TextStudioScreen extends Screen {
 					com.cneditclient.ModConfig.get().gradientOklab = !com.cneditclient.ModConfig.get().gradientOklab;
 					com.cneditclient.ModConfig.save();
 					this.init();
-				}).setHighlighted(oklab).withTooltipText("OKLab blends perceptually: even brightness, no muddy gray in the middle.\n"
-					+ "RGB is the classic MiniMessage-style blend.\nClick a color square to open the color picker for that stop."));
+				}).setHighlighted(oklab).withTooltipAbove(blendTooltip(oklab)));
 
 				this.addRenderableWidget(
 					new StyledButton(popX + popW - 70, ctrlY, 60, 16, Component.literal("Apply"), () -> {
@@ -2303,7 +2386,7 @@ public class TextStudioScreen extends Screen {
 
 	/** Width of canvas and footer (narrower when the book page column is shown). */
 	private int lowerW() {
-		return panelW - 16 - (bookColW > 0 ? bookColW + 8 : 0);
+		return panelW - 16 - (sideColW > 0 ? sideColW + 8 : 0);
 	}
 
 	/** Export box (x, y, w, h). */
@@ -2572,13 +2655,11 @@ public class TextStudioScreen extends Screen {
 		// --- Resizable Splitter Handle + Export Footer + Multi-line Scrollable Plaintext Output ---
 		int lowerRight = panelX + 8 + lowerW();
 		boolean splitterHover = mouseX >= panelX + 8 && mouseX <= lowerRight && mouseY >= footerY - 3 && mouseY <= footerY + 3;
-		int footerRight = bookColW > 0 ? lowerRight + 4 : panelX + panelW - 1;
+		int footerRight = sideColW > 0 ? lowerRight + 4 : panelX + panelW - 1;
 		graphics.fill(panelX + 1, footerY, footerRight, panelY + panelH - 1, COL_BG_FOOTER);
 		graphics.fill(panelX + 1, footerY, footerRight, footerY + 1, (draggingSplitter || splitterHover) ? COL_ACCENT_BLUE : COL_BORDER);
-		if (bookColW > 0) {
-			// the page column: the real book page of the edited text, updated live
-			BookPageView.render(graphics, this.font, bookX, bookY, bookScale, resultComponent(), preview.page(), preview.pages(),
-				mouseX, mouseY, false);
+		if (sideColW > 0) {
+			renderSidePreview(graphics, mouseX, mouseY);
 		}
 		// Center grip pill on splitter
 		int gripX = panelX + 8 + lowerW() / 2 - 18;
@@ -3284,6 +3365,11 @@ public class TextStudioScreen extends Screen {
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollYDelta) {
 		ensureInitialized();
+		if (sideColW > 0 && preview.frame() == TextPreview.Frame.TOOLTIP && mouseX >= sideX && mouseX < sideX + sideColW
+			&& mouseY >= sideY && mouseY < sideY + sideH) {
+			sideScroll -= scrollYDelta * 20;
+			return true;
+		}
 		if (activePopover == PopoverKind.TEMPLATES && mouseX >= popX && mouseX <= popX + popW && mouseY >= popY && mouseY <= popY + popH) {
 			templateScroll += scrollYDelta > 0 ? -1 : 1;
 			pendingTemplateDelete = -1;

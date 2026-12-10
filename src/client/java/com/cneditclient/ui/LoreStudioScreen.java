@@ -92,6 +92,16 @@ public class LoreStudioScreen extends Screen {
 		String fullMsg = "Vanilla allows at most " + ItemLore.MAX_LINES + " lore lines.";
 		List<StyledButton> bar = new ArrayList<>();
 
+		StyledButton all = new StyledButton(0, 0, 0, 18, Component.literal("✎ Edit all…"), () ->
+			LoreText.openStudio(this, previewBase, lines, edited -> {
+				lines.clear();
+				lines.addAll(edited);
+				selectedIdx = lines.isEmpty() ? -1 : Math.min(Math.max(0, selectedIdx), lines.size() - 1);
+				scrollRow = 0;
+			}), COL_ACCENT_BLUE)
+			.withTooltipText("Edit all lines in one Text Studio: Enter starts a new lore line");
+		bar.add(all);
+
 		StyledButton add = new StyledButton(0, 0, 0, 18, Component.literal("+ Add line…"), () -> openEditor(lines.size(), null), COL_ACCENT_GREEN)
 			.withTooltipText(full() ? fullMsg : "Write a new line in Text Studio and append it at the end");
 		add.active = !full();

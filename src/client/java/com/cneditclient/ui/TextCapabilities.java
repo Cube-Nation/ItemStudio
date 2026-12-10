@@ -66,6 +66,18 @@ public record TextCapabilities(String targetName, Set<Feature> supported, Map<Fe
 
 	public static final TextCapabilities ITEM_NAME = itemName("Item name");
 	public static final TextCapabilities LORE_LINE = itemName("Lore line");
+	/** The four lines of a sign in one text. Click events run when the sign is clicked; hover is not shown. */
+	public static final TextCapabilities SIGN = new TextCapabilities("Sign",
+		EnumSet.of(Feature.FORMATTING, Feature.COLOR, Feature.HEX_COLOR, Feature.SHADOW, Feature.FONT,
+			Feature.SPRITE, Feature.KEYBIND, Feature.TRANSLATE, Feature.NEWLINE, Feature.HOVER_CLICK),
+		map(), false, false);
+
+	/** All lore lines in one text: a line break starts the next lore line. */
+	public static final TextCapabilities LORE = new TextCapabilities("Lore",
+		EnumSet.of(Feature.FORMATTING, Feature.COLOR, Feature.HEX_COLOR, Feature.SHADOW, Feature.FONT,
+			Feature.SPRITE, Feature.KEYBIND, Feature.TRANSLATE, Feature.NEWLINE),
+		map(Feature.HOVER_CLICK, NOT_INTERACTIVE,
+			Feature.RESOLVED, NOT_RESOLVED), false, true);
 	public static final TextCapabilities TOOLTIP_LINE = itemName("Tooltip line");
 
 	/** Written book page: everything works; score/selector are resolved when the book is first opened. */

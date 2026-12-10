@@ -16,7 +16,7 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 | Komponente | Werte | Vorher | Jetzt |
 |---|---|---|---|
 | `custom_name`, `item_name` | Text-Komponente | ✅ Quick-Input + Text Studio | ✅ unverändert |
-| `lore` | Liste von Text-Komponenten | 📘 Lore Studio, Formatierung ging beim Öffnen verloren | 📘 Formatierung bleibt erhalten; 256-Zeilen-Limit, Einfügen/Duplizieren, ✎/× pro Zeile, Vorschau im Lore-Stil |
+| `lore` | Liste von Text-Komponenten | 📘 Lore Studio, Formatierung ging beim Öffnen verloren | 📘 Formatierung bleibt erhalten; 256-Zeilen-Limit, Einfügen/Duplizieren, ✎/× pro Zeile, Vorschau im Lore-Stil. „✎ Edit all…“ und „✎ Lore“ im Kopf des Inspectors: alle Zeilen in einem Text Studio, Enter = neue Lore-Zeile (`LoreText` teilt an Zeilenumbrüchen und behält Stile, Übersetzungen, Keybinds) |
 | `rarity` | Enum (4) | ✅ | ✅ |
 | `enchantment_glint_override` | bool | ✅ | ✅ |
 | `item_model`, `tooltip_style` | Identifier | ✅ Suchliste (nur `item_model` mit Vorschlägen) | ✅ |
@@ -79,7 +79,7 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 | `custom_data`, `bucket_entity_data` | 📘 NBT Studio: nur 6 Typen, keine Umbenennung, Arrays nicht editierbar | 📘 alle 12 Typen, Umbenennen, Live-Validierung, Arrays, SNBT pro Eintrag, Suche zeigt Eltern |
 | `entity_data`, `block_entity_data` | 🔶 | 🔶 offen (NBT Studio müsste die `id` berücksichtigen) |
 | `profile` | 🟡 nur Name | ✅ Besitzer als Name oder UUID (automatisch erkannt) bzw. Online-Spieler, Skin per Base64-Wert oder Skin-URL, Resource-Pack-Textur + Modell |
-| `written_book_content`, `writable_book_content` | 🔶 | 📘 Book Studio (Seitenliste, Seiten im Text Studio, Codec-Limits). Echte Buchseite (`BookPageView`: Textur, 114 px, 14 Zeilen, Seitenanzeige, Blätterpfeile, Hover-Tooltips, Klick-Ziel); abgeschnittene Zeilen werden blass gezeigt und in der Seitenliste markiert. Buch und Feder: Farb- und Stilleiste für §-Codes (Auswahl wird eingefasst), Seite neben dem Feld. Text Studio zeigt Buchseiten in einer festen Spalte rechts statt im Preview-Tab |
+| `written_book_content`, `writable_book_content` | 🔶 | 📘 Book Studio (Seitenliste, Seiten im Text Studio, Codec-Limits). Echte Buchseite (`BookPageView`: Textur, 114 px, 14 Zeilen, Seitenanzeige, Blätterpfeile, Hover-Tooltips, Klick-Ziel); abgeschnittene Zeilen werden blass gezeigt und in der Seitenliste markiert. Buch und Feder: Farb- und Stilleiste für §-Codes (Auswahl wird eingefasst), Seite neben dem Feld. Text Studio zeigt Buchseiten und Item-Tooltips (Name, Lore) in einer festen Spalte rechts statt im Preview-Tab; nur Chat bleibt unten |
 | `fireworks`, `firework_explosion`, `banner_patterns`, `base_color` | 🔶 (`base_color` 🟡) | 📘 Fireworks Studio / Banner Studio, `base_color` ✅ |
 | `container` | 🔶 | 📘 Studio mit Slot-Raster (bis 256 Slots, scrollbar), Tauschen, Kopieren, Leeren. Slotzahl kommt vom gesetzten Block (`Container.getContainerSize()`: Regal 3, Krug 1, Lagerfeuer 4, Truhe 27 …), Items darüber hinaus werden markiert. Steuerung wie im Inventar: Rechtsklick-Menü (Hälfte, Anzahl 1, Auffüllen, Duplizieren, ins Inventar kopieren, Komponenten bearbeiten, Leeren; bei leeren Slots „+ Item…“ / „+ From inventory…“), Q/Entf leert, Mittelklick füllt den Stapel, Mausrad ändert die Anzahl wie Count im Hauptmenü (`CountWheel`) |
 | `bundle_contents` | 🔶 | 📘 Studio als Liste mit Füllstand x/64 und Warnung bei nicht erlaubten Items |
@@ -92,7 +92,7 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 | `map_id` | 🔶 | ✅ Zahlenfeld (statt SNBT), Dropdown „Known maps“ (alle Karten, die der Client empfangen hat, mit Maßstab/Dimension/gesperrt), Kartenbild-Vorschau |
 | `block_state` | 🔶 | ✅ ein Dropdown pro Eigenschaft des Blocks des Items („Default (…)“ = nicht gesetzt); unbekannte Einträge mit Entfernen-Knopf |
 | `provides_banner_patterns` | 🔶 | ✅ HolderSet-Editor (Tag oder Liste von Mustern) |
-| `sign_text_front`, `sign_text_back` | 🔶 | ✅ vier Zeilen (mit Text-Studio-Knopf), Textfarbe, Leuchten; neu im Katalog |
+| `sign_text_front`, `sign_text_back` | 🔶 | ✅ vier Zeilen (mit Text-Studio-Knopf), Textfarbe, Leuchten; neu im Katalog. Live-Vorschau als echtes Schild (`SignPreview`: GUI-Textur der Holzart, auch hängend, Zeilenbreite 90/60 px, Farbe und Leuchtrand wie im Spiel, Klick-Ziel). „Edit all lines“ öffnet alle vier Zeilen in einem Text Studio (Formatierung, Klick-Events), Schild-Vorschau in der Seitenspalte |
 | `bees`, `debug_stick_state` | 🔶 | 🔶 bewusst SNBT (`bees` enthält entity_data; Debug-Stick-Zustand ist selten) |
 
 ## Weitere Fixes aus dem Audit

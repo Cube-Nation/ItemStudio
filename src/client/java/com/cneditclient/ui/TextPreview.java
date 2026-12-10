@@ -22,16 +22,19 @@ import java.util.function.Function;
  * @param markLine index of the line that is being edited (highlighted), or -1
  * @param page     book pages: index of the edited page (for "Page x of y")
  * @param pages    book pages: number of pages in the book
+ * @param sign     signs: wood, kind, colour and glow
  */
-public record TextPreview(Frame frame, Function<Component, List<Component>> lines, int markLine, int page, int pages) {
+public record TextPreview(Frame frame, Function<Component, List<Component>> lines, int markLine, int page, int pages,
+						  SignPreview.Look sign) {
 	public TextPreview(Frame frame, Function<Component, List<Component>> lines, int markLine) {
-		this(frame, lines, markLine, 0, 1);
+		this(frame, lines, markLine, 0, 1, null);
 	}
 
 	public enum Frame {
 		CHAT,
 		TOOLTIP,
-		BOOK
+		BOOK,
+		SIGN
 	}
 
 	/** Book page width in pixels (vanilla wraps pages at 114 px). */
@@ -47,7 +50,12 @@ public record TextPreview(Frame frame, Function<Component, List<Component>> line
 
 	/** Page {@code page} (0-based) of a book with {@code pages} pages, drawn as the real book page. */
 	public static TextPreview bookPage(int page, int pages) {
-		return new TextPreview(Frame.BOOK, List::of, -1, page, pages);
+		return new TextPreview(Frame.BOOK, List::of, -1, page, pages, null);
+	}
+
+	/** All four lines of a sign (one text line per sign line), drawn as the real sign. */
+	public static TextPreview sign(SignPreview.Look look) {
+		return new TextPreview(Frame.SIGN, LoreText::split, -1, 0, 1, look == null ? SignPreview.Look.DEFAULT : look);
 	}
 
 	/** Real tooltip of {@code base} with the edited text as custom name. */
@@ -84,6 +92,16 @@ public record TextPreview(Frame frame, Function<Component, List<Component>> line
 			copy.set(DataComponents.LORE, new ItemLore(l));
 			List<Component> out = tooltip(copy);
 			return out;
+		}, -1);
+	}
+
+	/** Real tooltip of {@code base} with the whole lore replaced by the edited text (one lore line per text line). */
+	public static TextPreview lore(ItemStack base) {
+		ItemStack copy = base.copy();
+		return new TextPreview(Frame.TOOLTIP, text -> {
+			List<Component> l = LoreText.split(text);
+			copy.set(DataComponents.LORE, new ItemLore(l.size() > ItemLore.MAX_LINES ? l.subList(0, ItemLore.MAX_LINES) : l));
+			return tooltip(copy);
 		}, -1);
 	}
 

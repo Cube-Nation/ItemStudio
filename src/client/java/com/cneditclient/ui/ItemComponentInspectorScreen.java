@@ -18,6 +18,7 @@ import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.component.ItemLore;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
@@ -252,6 +253,9 @@ public class ItemComponentInspectorScreen extends Screen {
 		this.addRenderableWidget(new StyledButton(countMinusX - RENAME_BTN_W - 6, panelY + 13, RENAME_BTN_W, 18,
 			Component.literal("✎ Rename"), this::openRename, COL_ACCENT_BLUE)
 			.withTooltipText("Rename the item (custom_name) in Text Studio — also: right-click the item name"));
+		this.addRenderableWidget(new StyledButton(countMinusX - RENAME_BTN_W - 6 - LORE_BTN_W - 4, panelY + 13, LORE_BTN_W, 18,
+			Component.literal("✎ Lore"), this::openLore, COL_ACCENT_BLUE)
+			.withTooltipText("Edit all lore lines in one Text Studio (Enter starts a new line)"));
 		headerCountBox = countBox;
 
 		headerMinusBtn = new StyledButton(countMinusX, panelY + 13, stepBtnW, 18, Component.literal("-"), () -> {
@@ -467,6 +471,7 @@ public class ItemComponentInspectorScreen extends Screen {
 	}
 
 	private static final int RENAME_BTN_W = 58;
+	private static final int LORE_BTN_W = 46;
 	private EditBox headerCountBox;
 
 
@@ -549,6 +554,21 @@ public class ItemComponentInspectorScreen extends Screen {
 		}).withPreview(TextPreview.itemComponent(workingStack, DataComponents.CUSTOM_NAME)));
 	}
 
+	private void openLore() {
+		ItemLore current = workingStack.get(DataComponents.LORE);
+		LoreText.openStudio(this, workingStack, current == null ? List.of() : current.lines(), lines -> {
+			if (lines.isEmpty()) {
+				workingStack.remove(DataComponents.LORE);
+			} else {
+				workingStack.set(DataComponents.LORE, new ItemLore(lines));
+				selectedType = DataComponents.LORE;
+			}
+			addPickerOpen = false;
+			refreshComponentRows();
+			updateDirtyButtons();
+		});
+	}
+
 	private boolean isOverTitle(double mx, double my) {
 		int tx = panelX + 12 + 26;
 		int titleW = Math.min(this.font.width(workingStack.getHoverName().getString()), titleMaxWidth());
@@ -559,7 +579,7 @@ public class ItemComponentInspectorScreen extends Screen {
 	private int titleMaxWidth() {
 		int studioX = headerActionsX();
 		int countMinusX = studioX - 16 - 6 - 28 - 16;
-		return Math.max(60, countMinusX - RENAME_BTN_W - 6 - (panelX + 12 + 26) - 8);
+		return Math.max(60, countMinusX - RENAME_BTN_W - 6 - LORE_BTN_W - 4 - (panelX + 12 + 26) - 8);
 	}
 
 	private void buildAddPicker() {

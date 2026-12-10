@@ -247,6 +247,30 @@ final class SimpleValueModules {
 			SignText[] state = {cur};
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
 			form.note((ctx.type() == DataComponents.SIGN_TEXT_BACK ? "Back" : "Front") + " of the sign, used when it is placed.");
+			net.minecraft.world.item.ItemStack stack = ctx.stack().get();
+			// the sign as it will look, updated while typing
+			com.cneditclient.ui.SignPreview.Look look0 = com.cneditclient.ui.SignPreview.Look.of(stack, cur.getColor(), cur.hasGlowingText());
+			// at most 188 px wide and 100 px tall (hanging signs are square)
+			float scale = Math.min(Math.min(width, 188) / (float) com.cneditclient.ui.SignPreview.width(look0),
+				100f / com.cneditclient.ui.SignPreview.height(look0));
+			int signW = Math.round(com.cneditclient.ui.SignPreview.width(look0) * scale);
+			int signH = com.cneditclient.ui.SignPreview.totalHeight(look0, scale);
+			ctx.addWidget().accept(new SignWidget(x + (width - signW) / 2, form.y(), signW, signH, scale, () -> state[0], stack));
+			form.gap(signH + 2);
+			form.button("✎ Edit all lines in Text Studio…", "All four lines in one text with full formatting and click events; "
+				+ "Enter starts the next line.", 0xFF38BDF8, () -> {
+				net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+				SignText st = state[0];
+				List<Component> current = st.getMessages(false);
+				String mm = com.cneditclient.ui.RichTextDocument.itemComponentToMiniMessage(com.cneditclient.ui.LoreText.join(current));
+				mc.gui.setScreen(new com.cneditclient.ui.TextStudioScreen(mc.gui.screen(), mm, com.cneditclient.ui.TextCapabilities.SIGN, text -> {
+					List<Component> split = com.cneditclient.ui.LoreText.split(text);
+					Component[] out = new Component[SignText.LINES];
+					for (int i = 0; i < out.length; i++) out[i] = i < split.size() ? split.get(i) : Component.empty();
+					List<Component> msgs = List.of(out);
+					ctx.commitAndRebuild(new SignText(msgs, msgs, st.getColor(), st.hasGlowingText()));
+				}).withPreview(com.cneditclient.ui.TextPreview.sign(com.cneditclient.ui.SignPreview.Look.of(stack, st.getColor(), st.hasGlowingText()))));
+			});
 			boolean rich = false;
 			for (int i = 0; i < lines.length; i++) {
 				int idx = i;
@@ -270,6 +294,32 @@ final class SimpleValueModules {
 				});
 			form.toggle("Glowing", "Glow ink sac effect: bright text with an outline.", cur.hasGlowingText(),
 				v -> ctx.commitAndRebuild(state[0].withGlowingText(v)));
+		}
+
+		/** Live sign preview of the module's current value. */
+		private static final class SignWidget extends net.minecraft.client.gui.components.AbstractWidget {
+			private final float scale;
+			private final java.util.function.Supplier<SignText> value;
+			private final net.minecraft.world.item.ItemStack stack;
+
+			SignWidget(int x, int y, int w, int h, float scale, java.util.function.Supplier<SignText> value, net.minecraft.world.item.ItemStack stack) {
+				super(x, y, w, h, Component.empty());
+				this.scale = scale;
+				this.value = value;
+				this.stack = stack;
+				this.active = false;
+			}
+
+			@Override
+			protected void extractWidgetRenderState(net.minecraft.client.gui.GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+				SignText t = value.get();
+				com.cneditclient.ui.SignPreview.render(g, net.minecraft.client.Minecraft.getInstance().font, getX(), getY(), scale,
+					com.cneditclient.ui.SignPreview.Look.of(stack, t.getColor(), t.hasGlowingText()), t.getMessages(false), mouseX, mouseY);
+			}
+
+			@Override
+			protected void updateWidgetNarration(net.minecraft.client.gui.narration.NarrationElementOutput output) {
+			}
 		}
 
 		private static boolean isPlain(Component c) {

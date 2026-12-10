@@ -153,8 +153,26 @@ public class StyledButton extends AbstractButton {
 		}
 	}
 
+	private Component tooltipAbove;
+
+	/**
+	 * Tooltip shown above the button instead of at the mouse (for buttons right above content the tooltip
+	 * should not cover, e.g. a gradient bar). Wrapped at 220 px.
+	 */
+	public StyledButton withTooltipAbove(Component text) {
+		this.tooltipAbove = text;
+		this.setTooltip(null);
+		return this;
+	}
+
 	@Override
 	protected void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		if (tooltipAbove != null && this.isHovered()) {
+			Font f = Minecraft.getInstance().font;
+			int bx = this.getX(), by = this.getY();
+			graphics.setTooltipForNextFrame(f, f.split(tooltipAbove, 220), (screenW, screenH, mx, my, tw, th) ->
+				new org.joml.Vector2i(Math.max(4, Math.min(bx, screenW - tw - 4)), Math.max(4, by - th - 6)), mouseX, mouseY, false);
+		}
 		int x = this.getX();
 		int y = this.getY();
 		int w = this.getWidth();
