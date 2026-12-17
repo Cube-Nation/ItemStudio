@@ -121,6 +121,12 @@ public class SoundStudioScreen extends Screen {
 		loading = SoundClips.load(variants.get(variant).file(), progress);
 	}
 
+	private void playVariant(int index) {
+		variant = index;
+		loadVariant(true);
+		this.init();
+	}
+
 	/** Called every frame: takes over a finished decode. */
 	private void pollLoading() {
 		if (loading == null || !loading.isDone()) return;
@@ -201,15 +207,30 @@ public class SoundStudioScreen extends Screen {
 		playBtn = null;
 		if (current == null) return;
 		if (variants.size() > 1) {
-			int bw = 22;
-			int max = Math.max(1, (rightW - 70) / (bw + 2));
-			for (int i = 0; i < Math.min(variants.size(), max); i++) {
+			int bw = 22, navW = 14;
+			int vx = rightX + 62;
+			int perPage = Math.max(1, (rightW - 70) / (bw + 2));
+			boolean paged = variants.size() > perPage;
+			if (paged) perPage = Math.max(1, (rightW - 70 - (navW + 2) * 2) / (bw + 2));
+			int first = variant / perPage * perPage;
+			int end = Math.min(variants.size(), first + perPage);
+			if (paged) {
+				int prev = first - perPage;
+				StyledButton back = new StyledButton(vx, y, navW, 16, Component.literal("<"), () -> playVariant(prev)).withTooltipText("Previous variants");
+				back.active = prev >= 0;
+				this.addRenderableWidget(back);
+				vx += navW + 2;
+			}
+			for (int i = first; i < end; i++) {
 				int idx = i;
-				this.addRenderableWidget(new StyledButton(rightX + 62 + i * (bw + 2), y, bw, 16, Component.literal(String.valueOf(i + 1)), () -> {
-					variant = idx;
-					loadVariant(true);
-					this.init();
-				}).setHighlighted(i == variant).withTooltipText(variants.get(i).file().getPath()));
+				this.addRenderableWidget(new StyledButton(vx, y, bw, 16, Component.literal(String.valueOf(i + 1)), () -> playVariant(idx))
+					.setHighlighted(i == variant).withTooltipText(variants.get(i).file().getPath()));
+				vx += bw + 2;
+			}
+			if (paged) {
+				StyledButton next = new StyledButton(vx, y, navW, 16, Component.literal(">"), () -> playVariant(end)).withTooltipText("More variants");
+				next.active = end < variants.size();
+				this.addRenderableWidget(next);
 			}
 			y += 20;
 		}
@@ -219,18 +240,21 @@ public class SoundStudioScreen extends Screen {
 		this.addRenderableWidget(wave);
 		y += waveH + 16;
 
+		// Narrow windows: smaller transport buttons, so the pitch field fits beside them
+		boolean narrow = rightW < 230;
+		int startW = narrow ? 20 : 24, stepW = narrow ? 24 : 34, playW = narrow ? 28 : 40;
 		int bx = rightX;
-		this.addRenderableWidget(new StyledButton(bx, y, 24, 18, Component.literal("⏮"), () -> player.seek(0)).withTooltipText("To the start (Home)"));
-		bx += 26;
-		this.addRenderableWidget(new StyledButton(bx, y, 34, 18, Component.literal("-1 s"), () -> player.seek(player.position() - 1))
+		this.addRenderableWidget(new StyledButton(bx, y, startW, 18, Component.literal("⏮"), () -> player.seek(0)).withTooltipText("To the start (Home)"));
+		bx += startW + 2;
+		this.addRenderableWidget(new StyledButton(bx, y, stepW, 18, Component.literal(narrow ? "-1" : "-1 s"), () -> player.seek(player.position() - 1))
 			.withTooltipText("Back 1 second (←, Shift: 5 s)"));
-		bx += 36;
-		playBtn = new StyledButton(bx, y, 40, 18, Component.literal("▶"), player::toggle, COL_ACCENT).withTooltipText("Play / pause (Space)");
+		bx += stepW + 2;
+		playBtn = new StyledButton(bx, y, playW, 18, Component.literal("▶"), player::toggle, COL_ACCENT).withTooltipText("Play / pause (Space)");
 		this.addRenderableWidget(playBtn);
-		bx += 42;
-		this.addRenderableWidget(new StyledButton(bx, y, 34, 18, Component.literal("+1 s"), () -> player.seek(player.position() + 1))
+		bx += playW + 2;
+		this.addRenderableWidget(new StyledButton(bx, y, stepW, 18, Component.literal(narrow ? "+1" : "+1 s"), () -> player.seek(player.position() + 1))
 			.withTooltipText("Forward 1 second (→, Shift: 5 s)"));
-		bx += 40;
+		bx += stepW + 6;
 		FormBuilder form = new FormBuilder(this.font, this::addRenderableWidget, bx, y, Math.min(170, rightX + rightW - bx), 40);
 		form.number("Pitch", "Preview only: plays faster and higher (2) or slower and deeper (0.5), like a pitch in sounds.json "
 			+ "or a /playsound pitch. The item stores just the sound id.", pitch, 0.5, 2, 0.05, false, v -> {
@@ -320,9 +344,9 @@ public class SoundStudioScreen extends Screen {
 		if (current == null) {
 			g.text(this.font, "Pick a sound on the left to see and hear it.", rightX + 4, contentY + 6, COL_MUTED);
 		} else {
-			g.text(this.font, this.font.plainSubstrByWidth(Choices.pretty(Choices.shortId(current.id())), rightW - 8), rightX + 4, contentY + 2, COL_TEXT);
+			g.text(this.font, FormBuilder.cut(this.font, Choices.pretty(Choices.shortId(current.id())), rightW - 8), rightX + 4, contentY + 2, COL_TEXT);
 			String sub = current.id() + (subtitle != null ? "  ·  “" + subtitle + "”" : "");
-			g.text(this.font, this.font.plainSubstrByWidth(sub, rightW - 8), rightX + 4, contentY + 14, COL_MUTED);
+			g.text(this.font, FormBuilder.cut(this.font, sub, rightW - 8), rightX + 4, contentY + 14, COL_MUTED);
 			int vy = contentY + 30;
 			if (variants.size() > 1) {
 				g.text(this.font, "Variant", rightX + 4, vy + 4, FormBuilder.COL_LABEL);
@@ -334,7 +358,7 @@ public class SoundStudioScreen extends Screen {
 				SoundClips.Variant v = variants.get(variant);
 				String info = v.file().getPath().replaceFirst("^sounds/", "") + (variants.size() > 1 ? "  ·  " + (variant + 1) + "/" + variants.size() + ", weight " + v.weight() : "")
 					+ (v.volume() != 1f ? "  ·  vol " + fmt(v.volume()) : "") + (v.pitch() != 1f ? "  ·  pitch " + fmt(v.pitch()) : "");
-				g.text(this.font, this.font.plainSubstrByWidth(info, rightW - 8), rightX + 4, vy + 1, COL_MUTED);
+				g.text(this.font, FormBuilder.cut(this.font, info, rightW - 8), rightX + 4, vy + 1, COL_MUTED);
 			}
 		}
 		super.extractRenderState(g, mouseX, mouseY, partialTick);
@@ -346,7 +370,7 @@ public class SoundStudioScreen extends Screen {
 				: time(player.position()) + " / " + time(player.duration())
 				+ (pitch != 1f ? "  ·  at pitch " + fmt(pitch) + ": " + time(player.duration() / pitch) : "")
 				+ (clip.channels == 1 ? "  ·  mono" : "  ·  stereo") + "  ·  " + clip.sampleRate + " Hz";
-			g.text(this.font, this.font.plainSubstrByWidth(status, rightW - 8), rightX + 4, wave.getY() + wave.getHeight() + 4, loadError != null ? 0xFFFBBF24 : COL_MUTED);
+			g.text(this.font, FormBuilder.cut(this.font, status, rightW - 8), rightX + 4, wave.getY() + wave.getHeight() + 4, loadError != null ? 0xFFFBBF24 : COL_MUTED);
 		}
 	}
 

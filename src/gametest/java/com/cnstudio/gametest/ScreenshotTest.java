@@ -4,36 +4,52 @@ import com.cnstudio.MiniMessageParser;
 import com.cnstudio.SyncHandler;
 import com.cnstudio.ui.BannerStudioScreen;
 import com.cnstudio.ui.BookStudioScreen;
+import com.cnstudio.ui.Choices;
 import com.cnstudio.ui.ItemSetup;
 import com.cnstudio.ui.ItemSetupScreen;
 import com.cnstudio.ui.ItemSetups;
 import com.cnstudio.ui.ItemComponentInspectorScreen;
 import com.cnstudio.ui.LoreText;
+import com.cnstudio.ui.MapMarkerStudioScreen;
 import com.cnstudio.ui.SignPreview;
 import com.cnstudio.ui.TextCapabilities;
 import com.cnstudio.ui.TextPreview;
 import com.cnstudio.ui.TextStudioScreen;
+import com.cnstudio.ui.sound.SoundPreviewPlayer;
+import com.cnstudio.ui.sound.SoundStudioScreen;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.fabricmc.fabric.api.client.gametest.v1.screenshot.TestScreenshotOptions;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.Filterable;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.MapItem;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.block.entity.BannerPatternLayers;
 import net.minecraft.world.item.component.ItemLore;
+import net.minecraft.world.item.component.MapDecorations;
 import net.minecraft.world.item.component.WrittenBookContent;
+import net.minecraft.world.level.saveddata.maps.MapDecorationType;
+import net.minecraft.world.level.saveddata.maps.MapDecorationTypes;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 
 import java.lang.reflect.Field;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 
 /**
@@ -76,6 +92,11 @@ public class ScreenshotTest implements FabricClientGameTest {
 		+ "{pattern:'border',color:'black'}"
 		+ "]] 1";
 
+	// Where the map for Map Marker Studio is drawn (x/z = centre of a map, so a multiple of 128)
+	private static final String MAP_SEED = "cnstudio";
+	private static final int MAP_X = -1280;
+	private static final int MAP_Z = 768;
+
 	@Override
 	public void runTest(ClientGameTestContext context) {
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
@@ -98,9 +119,55 @@ public class ScreenshotTest implements FabricClientGameTest {
 				shootAll(context, profile, sword, banner);
 			}
 		}
+		// The test world above is flat; the map needs real terrain
+		try (TestSingleplayerContext world = context.worldBuilder().setUseConsistentSettings(false)
+			.adjustSettings(ui -> ui.setSeed(MAP_SEED)).create()) {
+			ItemStack map = exploredMap(context, world, MAP_X, MAP_Z);
+			for (Profile profile : PROFILES) {
+				Path dir = setWindow(context, profile);
+				show(context, profile, dir, "map_studio", () -> new MapMarkerStudioScreen(null,
+					Minecraft.getInstance().level.registryAccess(), map, sampleMarkers(), d -> { }));
+			}
+		}
 	}
 
-	private static void shootAll(ClientGameTestContext context, Profile p, ItemStack sword, ItemStack banner) {
+	/** Puts a fresh map around x/z into the player's hand and waits until it is filled in. */
+	private static ItemStack exploredMap(ClientGameTestContext context, TestSingleplayerContext world, int x, int z) {
+		world.getServer().runCommand("gamemode spectator @a");
+		world.getServer().runCommand("tp @a " + x + " 160 " + z);
+		world.getServer().runOnServer(server -> {
+			ServerPlayer player = server.getPlayerList().getPlayers().getFirst();
+			player.setItemInHand(InteractionHand.MAIN_HAND, MapItem.create(player.level(), x, z, (byte) 0, true, false));
+		});
+		context.waitFor(mc -> {
+			MapId id = mc.player.getMainHandItem().get(DataComponents.MAP_ID);
+			MapItemSavedData data = id == null ? null : mc.level.getMapData(id);
+			if (data == null) return false;
+			for (byte color : data.colors) {
+				if (color == 0) return false;
+			}
+			return true;
+		}, 20 * 120);
+		return context.computeOnClient(mc -> mc.player.getMainHandItem().copy());
+	}
+
+	private static MapDecorations sampleMarkers() {
+		Map<String, MapDecorations.Entry> markers = new LinkedHashMap<>();
+		markers.put("treasure", marker(MapDecorationTypes.RED_X, 7, 30));
+		markers.put("base", marker(MapDecorationTypes.BLUE_BANNER, -37, -28));
+		markers.put("mine", marker(MapDecorationTypes.MINESHAFT, 38, -14));
+		markers.put("monument", marker(MapDecorationTypes.OCEAN_MONUMENT, -32, 44));
+		markers.put("trial_chambers", marker(MapDecorationTypes.TRIAL_CHAMBERS, 46, 22));
+		return new MapDecorations(markers);
+	}
+
+	/** A marker dx/dz blocks from the centre of the map. */
+	private static MapDecorations.Entry marker(Holder<MapDecorationType> type, int dx, int dz) {
+		return new MapDecorations.Entry(type, MAP_X + dx + 0.5, MAP_Z + dz + 0.5, 180f);
+	}
+
+	/** Sets window size and GUI scale; returns the folder for this profile's screenshots. */
+	private static Path setWindow(ClientGameTestContext context, Profile p) {
 		context.runOnClient(mc -> {
 			mc.options.guiScale().set(p.guiScale());
 			// fixed window size: screens lay out for this size, so every run gives the same images
@@ -108,10 +175,14 @@ public class ScreenshotTest implements FabricClientGameTest {
 		});
 		context.waitFor(mc -> mc.getWindow().getWidth() == p.width() && mc.getWindow().getHeight() == p.height());
 		context.waitTicks(5);
-		Path dir = context.computeOnClient(mc -> {
+		return context.computeOnClient(mc -> {
 			Path root = mc.gameDirectory.toPath().resolve("screenshots");
 			return p.dir() == null ? root : root.resolve(p.dir());
 		});
+	}
+
+	private static void shootAll(ClientGameTestContext context, Profile p, ItemStack sword, ItemStack banner) {
+		Path dir = setWindow(context, p);
 		Shooter show = (name, screen) -> show(context, p, dir, name, screen);
 
 		// Inspector start page (Quick Setup) and with a component selected
@@ -156,6 +227,20 @@ public class ScreenshotTest implements FabricClientGameTest {
 
 		// Book Studio with real pages
 		show.take("book_studio", () -> BookStudioScreen.written(null, null, sampleBook(), b -> { }));
+
+		// Sound Studio: search for "dragon", a sound with several variants, stopped partway through
+		show(context, p, dir, "sound_studio", () -> {
+			SoundStudioScreen.open(null, Choices.sounds(), "minecraft:entity.ender_dragon.growl", true, e -> { });
+			return Minecraft.getInstance().gui.screen();
+		}, () -> {
+			context.waitFor(mc -> soundPlayer(mc.gui.screen()).ready());
+			context.runOnClient(mc -> {
+				SoundPreviewPlayer player = soundPlayer(mc.gui.screen());
+				player.seek(player.duration() * 0.4);
+				mc.gui.screen().children().stream().filter(EditBox.class::isInstance).map(EditBox.class::cast)
+					.findFirst().orElseThrow().setValue("dragon");
+			});
+		});
 	}
 
 	private interface Shooter {
@@ -177,6 +262,16 @@ public class ScreenshotTest implements FabricClientGameTest {
 		return screen;
 	}
 
+	private static SoundPreviewPlayer soundPlayer(Screen screen) {
+		try {
+			Field f = SoundStudioScreen.class.getDeclaredField("player");
+			f.setAccessible(true);
+			return (SoundPreviewPlayer) f.get(screen);
+		} catch (ReflectiveOperationException e) {
+			throw new RuntimeException(e);
+		}
+	}
+
 	private static WrittenBookContent sampleBook() {
 		List<Filterable<Component>> pages = List.of(
 			Filterable.passThrough(MiniMessageParser.parse(
@@ -190,6 +285,11 @@ public class ScreenshotTest implements FabricClientGameTest {
 	}
 
 	private static void show(ClientGameTestContext context, Profile p, Path dir, String name, Supplier<Screen> screen) {
+		show(context, p, dir, name, screen, () -> { });
+	}
+
+	/** {@code prepare} runs once the screen is open, before the screenshot (e.g. to wait for something to load). */
+	private static void show(ClientGameTestContext context, Profile p, Path dir, String name, Supplier<Screen> screen, Runnable prepare) {
 		context.runOnClient(mc -> {
 			if (mc.getWindow().getWidth() != p.width() || mc.getWindow().getHeight() != p.height()) {
 				throw new IllegalStateException("Window is " + mc.getWindow().getWidth() + "x" + mc.getWindow().getHeight()
@@ -198,7 +298,9 @@ public class ScreenshotTest implements FabricClientGameTest {
 			Screen s = screen.get();
 			if (mc.gui.screen() != s) mc.gui.setScreen(s);
 		});
+		prepare.run();
 		context.waitTicks(10);
+		context.runOnClient(mc -> mc.gui.toastManager().clear()); // e.g. "New Recipe(s) Unlocked"
 		context.takeScreenshot(TestScreenshotOptions.of(name).disableCounterPrefix()
 			.withSize(p.width(), p.height()).withDestinationDir(dir));
 		context.runOnClient(mc -> mc.gui.setScreen(null));

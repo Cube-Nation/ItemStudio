@@ -45,7 +45,8 @@ public class MapMarkerStudioScreen extends Screen {
 	private static final int COL_GREEN = 0xFF22C55E;
 	private static final int COL_RED = 0xFFEF4444;
 	private static final int ROW_H = 18;
-	private static final int CELL = 18;
+	/** Palette cell size: shrinks from max to min when the window is too small for both map and palette. */
+	private static final int CELL_MAX = 18, CELL_MIN = 12;
 
 	private final Screen parent;
 	private final HolderLookup.Provider registries;
@@ -64,7 +65,7 @@ public class MapMarkerStudioScreen extends Screen {
 	private int leftX, leftY, leftW, leftH;
 	private int rightX, rightY, rightW, rightH;
 	private int listX, listY, listW, listH;
-	private int paletteX, paletteY, paletteCols;
+	private int paletteX, paletteY, paletteCols, cell = CELL_MAX;
 	private MapMarkerCanvas canvas;
 	private String hoverRow;
 	private int paletteDrag = -1;
@@ -206,20 +207,20 @@ public class MapMarkerStudioScreen extends Screen {
 		int availW = rightW - 16;
 		int availH = rightH - 30;
 		int n = Math.max(1, types.size());
-		// biggest map that fits next to its palette (the palette gets more columns when the map is shorter)
-		int size = -1;
-		for (int m = availH; m >= 64; m--) {
-			int cols = (int) Math.ceil(n / (double) Math.max(1, m / CELL));
-			if (m + 10 + cols * CELL <= availW) {
-				size = m;
+		// The palette uses the full height, the map gets the rest of the width. Smaller cells (fewer columns) only when
+		// the map would otherwise get too little of it.
+		int size = 0;
+		for (int c = CELL_MAX; c >= CELL_MIN; c -= 2) {
+			int cols = (int) Math.ceil(n / (double) Math.max(1, availH / c));
+			int s = Math.min(availH, availW - 10 - cols * c);
+			if (s > size) {
+				size = s;
+				cell = c;
 				paletteCols = cols;
-				break;
 			}
+			if (size >= Math.min(availH, availW * 3 / 5)) break;
 		}
-		if (size < 0) {
-			paletteCols = 3;
-			size = Math.max(64, Math.min(availH, availW - 10 - 3 * CELL));
-		}
+		size = Math.max(64, size);
 		int mapX = rightX + 8;
 		int mapY = rightY + 24;
 		paletteX = mapX + size + 10;
@@ -382,7 +383,7 @@ public class MapMarkerStudioScreen extends Screen {
 		String head = "Markers (" + markers.size() + ")" + (selection.size() > 1 ? " · " + selection.size() + " selected" : "");
 		graphics.text(this.font, head, leftX + 6, leftY + 7, FormBuilder.COL_HEADING);
 		if (canvas != null) {
-			graphics.text(this.font, this.font.plainSubstrByWidth(canvas.areaInfo(), rightW - 16 - 90), rightX + 8, rightY + 8, COL_MUTED);
+			graphics.text(this.font, FormBuilder.cut(this.font, canvas.areaInfo(), rightW - 16 - 90), rightX + 8, rightY + 8, COL_MUTED);
 		}
 		renderList(graphics, mouseX, mouseY);
 		renderPalette(graphics, mouseX, mouseY);
@@ -426,11 +427,11 @@ public class MapMarkerStudioScreen extends Screen {
 			String type = Choices.pretty(Choices.shortId(Choices.id(e.type())));
 			int textX = listX + 20;
 			int avail = listW - 24;
-			String name = this.font.plainSubstrByWidth(en.getKey(), avail);
+			String name = FormBuilder.cut(this.font, en.getKey(), avail);
 			g.text(this.font, name, textX, ry + 5, COL_TEXT);
 			int restX = textX + this.font.width(name) + 6;
 			if (restX < listX + listW - 10) {
-				g.text(this.font, this.font.plainSubstrByWidth(type, listX + listW - 4 - restX), restX, ry + 5, COL_MUTED);
+				g.text(this.font, FormBuilder.cut(this.font, type, listX + listW - 7 - restX), restX, ry + 5, COL_MUTED);
 			}
 		}
 		g.disableScissor();
@@ -439,7 +440,7 @@ public class MapMarkerStudioScreen extends Screen {
 
 	private int paletteIndexAt(double mx, double my) {
 		if (mx < paletteX || my < paletteY) return -1;
-		int c = (int) ((mx - paletteX) / CELL), r = (int) ((my - paletteY) / CELL);
+		int c = (int) ((mx - paletteX) / cell), r = (int) ((my - paletteY) / cell);
 		if (c >= paletteCols) return -1;
 		int i = r * paletteCols + c;
 		return i < types.size() ? i : -1;
@@ -449,11 +450,11 @@ public class MapMarkerStudioScreen extends Screen {
 		String common = commonTypeId();
 		int hover = paletteIndexAt(mouseX, mouseY);
 		for (int i = 0; i < types.size(); i++) {
-			int cx = paletteX + (i % paletteCols) * CELL, cy = paletteY + (i / paletteCols) * CELL;
+			int cx = paletteX + (i % paletteCols) * cell, cy = paletteY + (i / paletteCols) * cell;
 			boolean current = common != null && common.equals(Choices.id(types.get(i)));
-			g.fill(cx, cy, cx + CELL - 2, cy + CELL - 2, current ? 0x772563EB : i == hover ? 0x55334155 : 0x33000000);
-			if (current) g.outline(cx, cy, CELL - 2, CELL - 2, 0xFFFACC15);
-			MapMarkerCanvas.drawIcon(g, types.get(i), cx + (CELL - 2) / 2f, cy + (CELL - 2) / 2f, 14, 0, 0xFFFFFFFF);
+			g.fill(cx, cy, cx + cell - 2, cy + cell - 2, current ? 0x772563EB : i == hover ? 0x55334155 : 0x33000000);
+			if (current) g.outline(cx, cy, cell - 2, cell - 2, 0xFFFACC15);
+			MapMarkerCanvas.drawIcon(g, types.get(i), cx + (cell - 2) / 2f, cy + (cell - 2) / 2f, cell - 4, 0, 0xFFFFFFFF);
 		}
 		if (hover >= 0 && paletteDrag < 0) {
 			int n = selection.size();

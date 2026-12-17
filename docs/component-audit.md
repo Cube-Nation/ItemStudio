@@ -142,7 +142,7 @@ Kacheln für häufige Ziele. Jede schreibt alle nötigen Komponenten auf einmal 
 Ersetzt jede Sound-Auswahl (alle Listen aus `Choices.sounds()`, erkannt am Typ `Choices.SoundList`; dazu der Knopf „♪ Sound Studio…“ bei `note_block_sound`): `break_sound`, Verbrauchs- und Anlege-Sounds, Block-/Lanzen-Sounds, Quick Setup.
 
 - Links alle Sounds der Registry plus Sounds, die nur Ressourcenpakete definieren; „Use typed ID“ für beliebige IDs.
-- Rechts die Dateien des Sounds als Varianten (verschachtelte Event-Verweise aufgelöst, Accessor `WeighedSoundEventsAccessor`), mit Gewicht, Lautstärke und Tonhöhe aus der `sounds.json`.
+- Rechts die Dateien des Sounds als Varianten (verschachtelte Event-Verweise aufgelöst, Accessor `WeighedSoundEventsAccessor`), mit Gewicht, Lautstärke und Tonhöhe aus der `sounds.json`. Passen nicht alle Varianten in die Zeile, blättern `<` und `>` seitenweise.
 - Wellenform (Spitzen pro 1/200 s), Länge, Mono/Stereo, Abtastrate; Klicken oder Ziehen springt, Abspielmarke und Zeit unter dem Mauszeiger.
 - Wiedergabe direkt über OpenAL (`SoundPreviewPlayer`), weil die Sound-Engine nur von vorn abspielen kann: ⏮, −1 s, ▶/⏸, +1 s; Leertaste, ←/→ (Shift: 5 s), Pos1. Tonhöhe 0,5–2 nur als Vorschau, mit der Länge bei dieser Tonhöhe. Lautstärke: Wert aus der sounds.json mal „Master“.
 - Dekodieren im Hintergrund (`SoundClips`, Minecrafts `JOrbisAudioStream`), Cache bis ca. 40 Mio. Samples. Fehlt die Datei auf dem Client, kommt ein Hinweis statt Wellenform.

@@ -41,7 +41,7 @@ Mod id `cnstudio`, package `com.cnstudio` (renamed from CNEditClient / `cn-edit-
 ## Screenshots
 
 `src/gametest/java/com/cnstudio/gametest/ScreenshotTest.java` creates a test world, gives itself a sample item
-and opens the main screens, saving a PNG of each for three GUI sizes (`Profile`):
+and opens the main screens (Map Marker Studio in a second world with real terrain), saving a PNG of each for three GUI sizes (`Profile`):
 
 - 800×450 → `build/run/clientGameTest/screenshots/` (README images)
 - 480×270 (1080p at auto GUI scale) and 427×240 (minimum) → `.../screenshots/layout/<size>/`

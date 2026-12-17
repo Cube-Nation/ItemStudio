@@ -50,6 +50,12 @@ public class FormBuilder {
 		this.labelW = stacked ? width : labelW;
 	}
 
+	/** The text, cut with "…" when it is wider than {@code maxWidth}. */
+	public static String cut(Font font, String text, int maxWidth) {
+		if (font.width(text) <= maxWidth) return text;
+		return font.plainSubstrByWidth(text, Math.max(0, maxWidth - font.width("…"))) + "…";
+	}
+
 	public int y() {
 		return y;
 	}

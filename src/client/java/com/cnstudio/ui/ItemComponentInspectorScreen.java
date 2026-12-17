@@ -597,12 +597,18 @@ public class ItemComponentInspectorScreen extends Screen {
 		return mx >= panelX + 10 && mx <= tx + titleW + 2 && my >= panelY + 8 && my <= panelY + 20;
 	}
 
-	/** Width available for the title/subtitle: up to the Rename button left of the count stepper. */
+	/** Over the item id, the line below the title. */
+	private boolean isOverItemId(double mx, double my, String id) {
+		int tx = headerTextX();
+		return mx >= tx && mx <= tx + Math.min(this.font.width(id), titleMaxWidth()) + 2 && my >= panelY + 22 && my <= panelY + 34;
+	}
+
 	/** Button width for a label: text plus padding, at least 18. */
 	private int btnW(Component label) {
 		return Math.max(18, this.font.width(label) + 14);
 	}
 
+	/** Width available for the title/subtitle: up to the Rename button left of the count stepper. */
 	private int titleMaxWidth() {
 		boolean compact = headerButtonsCompact();
 		int buttonsW = compact ? COMPACT_BTN_W * 2 : RENAME_BTN_W + LORE_BTN_W;
@@ -1146,9 +1152,19 @@ public class ItemComponentInspectorScreen extends Screen {
 		String titleStr = trimText(workingStack.getHoverName().getString(), maxTextW);
 		graphics.text(this.font, titleStr, ix + 26, panelY + 10, COL_TEXT_PRIMARY);
 		if (isOverTitle(mouseX, mouseY)) {
-			graphics.setTooltipForNextFrame(this.font, Component.literal("Right-click to rename"), mouseX, mouseY);
+			List<net.minecraft.util.FormattedCharSequence> tip = new ArrayList<>();
+			// the full name (wrapped) when the header cuts it
+			if (this.font.width(workingStack.getHoverName().getString()) > maxTextW) {
+				tip.addAll(this.font.split(workingStack.getHoverName(), Math.min(260, this.width - 40)));
+			}
+			tip.add(Component.literal("Right-click to rename").withStyle(net.minecraft.ChatFormatting.GRAY).getVisualOrderText());
+			graphics.setTooltipForNextFrame(this.font, tip, mouseX, mouseY);
 		}
-		graphics.text(this.font, trimText(itemId.toString(), maxTextW), ix + 26, panelY + 24, COL_TEXT_MUTED);
+		String idStr = itemId.toString();
+		graphics.text(this.font, trimText(idStr, maxTextW), ix + 26, panelY + 24, COL_TEXT_MUTED);
+		if (this.font.width(idStr) > maxTextW && isOverItemId(mouseX, mouseY, idStr)) {
+			graphics.setTooltipForNextFrame(this.font, Component.literal(idStr), mouseX, mouseY);
+		}
 	}
 
 	private void renderComponentList(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {

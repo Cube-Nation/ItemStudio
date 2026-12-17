@@ -14,6 +14,8 @@ A client-side Fabric mod for Minecraft 26.3 that lets you inspect and edit items
   - effects and visuals: Consumable, Potion, Fireworks, Banner, Custom model data, Map markers
   - other: Sound, item lists and containers
 - **Text Studio:** a WYSIWYG rich-text editor with colors, gradients, shadows and fonts. It also handles hover and click events, sprites, keybinds, scores, selectors, translations and player heads. It exports to `/tellraw`, `/title`, JSON, SNBT, MiniMessage, `&` codes or `§` codes. Book pages, lore and signs show a live preview next to the editor.
+- **Sound Studio:** search every sound, including those from resource packs, and listen before you pick one. It shows the waveform of each variant; click in it to jump, or try another pitch.
+- **Map Marker Studio:** place markers on the real map picture by dragging icons onto it, then move, rotate or duplicate several at once.
 - **Chat button:** opens Text Studio from the chat and puts the result into the input line.
 - **Copy and paste:** copy `/give` commands, or copy components from one item and paste them onto another.
 
@@ -26,6 +28,8 @@ A client-side Fabric mod for Minecraft 26.3 that lets you inspect and edit items
 | ![Quick setup for a weapon](docs/screenshots/quick_setup_weapon.png) | ![Sign text](docs/screenshots/sign_studio.png) |
 | **Book Studio** | **Banner Studio** |
 | ![Book Studio](docs/screenshots/book_studio.png) | ![Banner Studio](docs/screenshots/banner_studio.png) |
+| **Sound Studio** | **Map Marker Studio** |
+| ![Sound Studio](docs/screenshots/sound_studio.png) | ![Map Marker Studio](docs/screenshots/map_studio.png) |
 
 ## Usage
 
