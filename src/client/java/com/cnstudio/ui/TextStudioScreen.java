@@ -2822,11 +2822,8 @@ public class TextStudioScreen extends Screen {
 			Component comp = tok.toPreviewComponent();
 			renderedComponents.add(comp);
 			int w = this.font.width(comp);
-			if (tok.kind != DocToken.Kind.CHAR) {
-				w = Math.max(10, w);
-			} else if (w <= 0) {
-				w = 4;
-			}
+			// real width, as in game; only empty tokens get some space so they stay clickable
+			if (w <= 0) w = tok.kind == DocToken.Kind.CHAR ? 4 : 10;
 			if (cx + w > maxLineX && cx > startX) {
 				lineLayouts.add(new LineLayout(lineIdx, cy, lineStartTok, i, cx));
 				lineIdx++;
