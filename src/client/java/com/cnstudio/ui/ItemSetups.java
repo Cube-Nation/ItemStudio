@@ -3,11 +3,11 @@ package com.cnstudio.ui;
 import java.util.List;
 
 /** All "Make item" tiles in menu order (fresh instances: setups keep form state). */
-final class ItemSetups {
+public final class ItemSetups {
 	private ItemSetups() {
 	}
 
-	static List<ItemSetup> all() {
+	public static List<ItemSetup> all() {
 		return List.of(
 			new GearSetups.Weapon(),
 			new GearSetups.Wearable(),

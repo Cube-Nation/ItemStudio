@@ -29,6 +29,7 @@ public class CNStudio implements ClientModInitializer {
 	public void onInitializeClient() {
 		ModConfig.load();
 		com.cnstudio.ui.ChatStudioButton.register();
+		com.cnstudio.ui.BannerPreviewRenderer.register();
 
 		KeyMapping.Category category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "general"));
 		inspectKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(

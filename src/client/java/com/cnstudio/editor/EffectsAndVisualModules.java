@@ -205,7 +205,8 @@ public final class EffectsAndVisualModules {
 
 		@Override
 		protected void openStudio(EditorContext ctx) {
-			Minecraft.getInstance().gui.setScreen(new BannerStudioScreen(currentScreen(), ctx.registries(), value(ctx), ctx.onValueChanged()::accept));
+			Minecraft.getInstance().gui.setScreen(new BannerStudioScreen(currentScreen(), ctx.registries(), value(ctx), ctx.onValueChanged()::accept)
+				.withBaseColor(BannerStudioScreen.baseColorOf(ctx.stack().get())));
 		}
 	}
 

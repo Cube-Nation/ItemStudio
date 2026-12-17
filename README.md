@@ -22,8 +22,10 @@ A client-side Fabric mod for Minecraft 26.3 that lets you inspect and edit items
 | Text Studio | Lore with tooltip preview |
 | --- | --- |
 | ![Text Studio](docs/screenshots/text_studio.png) | ![Lore Studio](docs/screenshots/lore_studio.png) |
-| **Book Studio** | **Component editor** |
-| ![Book Studio](docs/screenshots/book_studio.png) | ![Enchantments in the inspector](docs/screenshots/inspector_enchantments.png) |
+| **Quick setup: weapon** | **Sign text with sign preview** |
+| ![Quick setup for a weapon](docs/screenshots/quick_setup_weapon.png) | ![Sign text](docs/screenshots/sign_studio.png) |
+| **Book Studio** | **Banner Studio** |
+| ![Book Studio](docs/screenshots/book_studio.png) | ![Banner Studio](docs/screenshots/banner_studio.png) |
 
 ## Usage
 

@@ -48,6 +48,11 @@ public class BannerStudioScreen extends Screen {
 	private int leftX, leftY, leftW, leftH;
 	private int rightX, rightY, rightW, rightH;
 	private int listX, listY, listW, listH;
+	/** Base colour of the banner (from the item: red_banner, or a shield's base_color); white if unknown. */
+	private DyeColor baseColor = DyeColor.WHITE;
+	private net.minecraft.client.model.object.banner.BannerFlagModel flag;
+	/** Live preview at the right edge of the right pane: banner box and the column it takes. */
+	private int previewX, previewY, previewW, previewH, previewColW;
 
 	public BannerStudioScreen(Screen parent, HolderLookup.Provider registries, BannerPatternLayers initial, Consumer<BannerPatternLayers> onSave) {
 		super(Component.literal("Banner Pattern Studio"));
@@ -58,9 +63,26 @@ public class BannerStudioScreen extends Screen {
 		this.selected = layers.isEmpty() ? -1 : 0;
 	}
 
+	/** Sets the base colour the preview is drawn on. */
+	public BannerStudioScreen withBaseColor(DyeColor color) {
+		this.baseColor = color != null ? color : DyeColor.WHITE;
+		return this;
+	}
+
+	/** Base colour of a banner or shield stack: the banner item's colour, else the base_color component, else white. */
+	public static DyeColor baseColorOf(net.minecraft.world.item.ItemStack stack) {
+		if (stack == null || stack.isEmpty()) return DyeColor.WHITE;
+		if (stack.getItem() instanceof net.minecraft.world.item.BannerItem banner) return banner.getColor();
+		return stack.getOrDefault(net.minecraft.core.component.DataComponents.BASE_COLOR, DyeColor.WHITE);
+	}
+
 	@Override
 	protected void init() {
 		this.clearWidgets();
+		if (flag == null) {
+			flag = new net.minecraft.client.model.object.banner.BannerFlagModel(this.minecraft.getEntityModels()
+				.bakeLayer(net.minecraft.client.model.geom.ModelLayers.STANDING_BANNER_FLAG));
+		}
 		int marginX = Math.max(8, Math.min(30, this.width / 16));
 		int marginY = Math.max(8, Math.min(20, this.height / 18));
 		panelX = marginX;
@@ -78,6 +100,13 @@ public class BannerStudioScreen extends Screen {
 		rightY = contentY;
 		rightW = panelX + panelW - rightX - 8;
 		rightH = contentH;
+
+		// Banner preview at the right edge of the right pane (1:2 like a banner), as large as the pane allows
+		previewW = Math.max(20, Math.min(60, Math.min((rightW - 160) / 3, (rightH - 50) / 2)));
+		previewH = previewW * 2;
+		previewColW = Math.max(previewW, this.font.width("Preview")) + 16;
+		previewX = rightX + rightW - 4 - previewColW / 2 - previewW / 2;
+		previewY = rightY + 22;
 
 		this.addRenderableWidget(new StyledButton(panelX + panelW - 70, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose)
 			.withTooltipText("Discard all changes made in this studio"));
@@ -172,7 +201,7 @@ public class BannerStudioScreen extends Screen {
 			rightScroll = 0;
 			rightScrollFor = selected;
 		}
-		rightPane = new ScrollPane(rightX, rightY, rightW, rightH);
+		rightPane = new ScrollPane(rightX, rightY, rightW - previewColW, rightH);
 		rightAdd = rightPane.adder(this::addRenderableWidget);
 		FormBuilder form = buildRightPaneContent();
 		int clamped = rightPane.finish(form.y(), rightScroll, v -> { rightScroll = v; this.init(); });
@@ -184,7 +213,7 @@ public class BannerStudioScreen extends Screen {
 
 	private FormBuilder buildRightPaneContent() {
 		int x = rightX + 8;
-		int w = rightW - 16;
+		int w = rightW - 16 - previewColW;
 		FormBuilder form = new FormBuilder(this.font, rightAdd, x, rightY + 8 - rightScroll, w);
 		if (selected < 0 || selected >= layers.size()) {
 			form.heading("No layer selected");
@@ -263,9 +292,26 @@ public class BannerStudioScreen extends Screen {
 		drawPanel(graphics, leftX, leftY, leftW, leftH, COL_BG_PANE);
 		drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANE);
 		renderList(graphics, mouseX, mouseY);
+		renderPreview(graphics);
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
 		if (rightPane != null) {
 			rightPane.renderScrollbar(graphics, rightScroll);
+		}
+	}
+
+	/** The banner as the loom shows it: base colour plus every layer, updated live. */
+	private void renderPreview(GuiGraphicsExtractor graphics) {
+		graphics.text(this.font, "Preview", previewX + previewW / 2 - this.font.width("Preview") / 2, rightY + 8, COL_MUTED);
+		graphics.fill(previewX - 3, previewY - 3, previewX + previewW + 3, previewY + previewH + 3, 0x66000000);
+		graphics.outline(previewX - 3, previewY - 3, previewW + 6, previewH + 6, COL_BORDER);
+		if (flag != null) {
+			BannerPreviewRenderer.draw(graphics, flag, baseColor, new BannerPatternLayers(List.copyOf(layers)),
+				previewX, previewY, previewW);
+		}
+		String base = Choices.pretty(baseColor.getSerializedName());
+		int bw = this.font.width(base);
+		if (bw <= previewColW) {
+			graphics.text(this.font, base, previewX + previewW / 2 - bw / 2, previewY + previewH + 6, COL_MUTED);
 		}
 	}
 
