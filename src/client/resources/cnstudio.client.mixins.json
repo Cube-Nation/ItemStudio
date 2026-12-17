@@ -1,0 +1,19 @@
+{
+	"required": true,
+	"package": "com.cnstudio.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"AbstractContainerScreenMixin",
+		"AbstractWidgetClipMixin",
+		"TextureAtlasAccessor",
+		"ChatScreenAccessor",
+		"ClientLevelMapsAccessor",
+		"WeighedSoundEventsAccessor",
+		"MultiLineEditBoxAccessor",
+		"MultilineTextFieldAccessor",
+		"KeyboardHandlerMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

@@ -14,7 +14,7 @@ loom {
 	splitEnvironmentSourceSets()
 
 	mods {
-		"cn-edit-client" {
+		"cnstudio" {
 			sourceSet sourceSets.main
 			sourceSet sourceSets.client
 		}

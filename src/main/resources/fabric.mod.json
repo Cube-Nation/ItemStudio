@@ -1,9 +1,9 @@
 {
 	"schemaVersion": 1,
-	"id": "cn-edit-client",
+	"id": "cnstudio",
 	"version": "${version}",
-	"name": "CNEditClient",
-	"description": "Client-side companion for inspecting & editing Minecraft Item Data Components and Rich-Text / MiniMessage.",
+	"name": "CNStudio",
+	"description": "Client-side item and text studio: inspect and edit item data components, rich text and MiniMessage. Works on any server; no plugin needed.",
 	"authors": [
 		"Tose"
 	],
@@ -11,15 +11,15 @@
 	"environment": "client",
 	"entrypoints": {
 		"client": [
-			"com.cneditclient.CNEditClient"
+			"com.cnstudio.CNStudio"
 		],
 		"modmenu": [
-			"com.cneditclient.ModMenuIntegration"
+			"com.cnstudio.ModMenuIntegration"
 		]
 	},
 	"mixins": [
 		{
-			"config": "cn-edit-client.client.mixins.json",
+			"config": "cnstudio.client.mixins.json",
 			"environment": "client"
 		}
 	],

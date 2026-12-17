@@ -9,4 +9,4 @@ pluginManagement {
 	}
 }
 
-rootProject.name = 'cn-edit-client'
+rootProject.name = 'cnstudio'
