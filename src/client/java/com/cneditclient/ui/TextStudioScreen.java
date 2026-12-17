@@ -208,6 +208,8 @@ public class TextStudioScreen extends Screen {
 	private String draftClickAction = "run_command";
 	private String draftClickValue = "";
 	private int insertRowY = -1;
+	/** Left edge of Import / templates in the document header (the legend sits left of it). */
+	private int docHeaderButtonsX;
 
 	// Hover popover (text / item / entity) and click insertion
 	private String draftHoverMode = "text";
@@ -544,11 +546,12 @@ public class TextStudioScreen extends Screen {
 		}
 		if (!wideRow1) {
 			insertRowY = toolbarY + 64;
-			buildToolbarRow4Insert(innerX, insertRowY, innerW);
+			buildToolbarRow4Insert(st, innerX, insertRowY, innerW);
 		} else {
 			insertRowY = -1;
 		}
 		buildExportFooter(innerX, footerY + 4, lowerW());
+		buildDocumentHeaderButtons();
 
 		if (activePopover != PopoverKind.NONE) {
 			buildActivePopover();
@@ -624,14 +627,6 @@ public class TextStudioScreen extends Screen {
 
 		cx = addDivider(cx);
 
-		// Interactive group: Hover…, Click… (now has plenty of room on Row 1!)
-		int hoverW = Math.max(46, this.font.width("Hover…") + 10);
-		cx = addToolBtn(TextCapabilities.Feature.HOVER_CLICK, cx, y, hoverW, h, Component.literal("Hover…"),
-			st.hasHover() || activePopover == PopoverKind.HOVER,
-			st.hasHover() ? COL_LEGEND_HOVER : 0,
-			"Add or edit Hover tooltip (MiniMessage) for selection or typing",
-			() -> togglePopover(PopoverKind.HOVER, -1));
-
 		// Top-right Undo / Redo + wide Close button in Row 1
 		// Same convention as every studio: primary action, then Cancel/Close at the far right
 		boolean applyMode = onApplyToItem != null || onApplyExport != null;
@@ -644,65 +639,16 @@ public class TextStudioScreen extends Screen {
 		int redoX = applyX - undoBtnW - 4;
 		int undoX = redoX - undoBtnW - 3;
 
-		int clickW = Math.max(44, this.font.width("Click\u2026") + 10);
-		if (cx + clickW <= undoX - 4) {
-			cx = addToolBtn(TextCapabilities.Feature.HOVER_CLICK, cx, y, clickW, h, Component.literal("Click…"),
-				st.hasClick() || activePopover == PopoverKind.CLICK,
-				st.hasClick() ? COL_LEGEND_CLICK : 0,
-				"Add or edit Click action (Run, Suggest, URL, Copy, Page, Dialog, Custom) and shift-click insertion",
-				() -> togglePopover(PopoverKind.CLICK, -1));
-		}
-
-		// Wide layout: center-right Insert group + Import with comfortable spacing
+		// Wide layout: the insert group (hover, click, sprite …) sits in row 1 after the font
 		if (wideRow1) {
-			Component spriteLbl = Component.empty()
-				.append(Component.object(new AtlasSprite(Identifier.withDefaultNamespace("items"), Identifier.withDefaultNamespace("item/diamond"))))
-				.append(Component.literal(" Sprite"));
-			int spriteW = Math.max(50, this.font.width(spriteLbl) + 10);
-			int keyW = Math.max(38, this.font.width("Key…") + 9);
-			int scoreW = Math.max(44, this.font.width("Score…") + 9);
-			int selW = Math.max(54, this.font.width("Selector…") + 9);
-			int transW = Math.max(44, this.font.width("Trans\u2026") + 9);
-			int headW = Math.max(42, this.font.width("Head\u2026") + 9);
-			int importW = Math.max(46, this.font.width("Import") + 10);
-			int tmplW = 18;
-			int insertGroupW = spriteW + 2 + keyW + 2 + scoreW + 2 + selW + 2 + transW + 2 + headW + 10 + importW + 2 + tmplW;
-
-			// Center the insert group nicely in the remaining space between Click… and Undo
 			int availLeft = cx + 10;
 			int availRight = undoX - 10;
-			int ix = availLeft + Math.max(0, (availRight - availLeft - insertGroupW) / 2);
+			int groupW = insertGroupWidth();
+			int ix = availLeft + Math.max(0, (availRight - availLeft - groupW) / 2);
 			if (ix > cx + 4) {
 				row1Dividers.add(ix - 5);
 			}
-
-			ix = addToolBtn(TextCapabilities.Feature.SPRITE, ix, y, spriteW, h, spriteLbl, false, COL_ACCENT_BLUE,
-				"Insert an inline Atlas Sprite at the cursor", () -> {
-					activePopover = PopoverKind.NONE;
-					this.minecraft.gui.setScreen(new SpritePickerScreen(this, tag -> {
-						doc.insertSprite(tag);
-						showToast("Inserted " + tag);
-					}));
-				});
-			ix = addToolBtn(TextCapabilities.Feature.KEYBIND, ix, y, keyW, h, Component.literal("Key…"), activePopover == PopoverKind.KEYBIND, 0,
-				"Insert an inline Keybind (e.g. key.jump)", () -> togglePopover(PopoverKind.KEYBIND, -1));
-			ix = addToolBtn(TextCapabilities.Feature.RESOLVED, ix, y, scoreW, h, Component.literal("Score…"), activePopover == PopoverKind.SCORE, 0,
-				"Insert a live Scoreboard value (e.g. @s : kills)", () -> togglePopover(PopoverKind.SCORE, -1));
-			ix = addToolBtn(TextCapabilities.Feature.RESOLVED, ix, y, selW, h, Component.literal("Selector…"), activePopover == PopoverKind.SELECTOR, 0,
-				"Insert an Entity Selector (e.g. @p, @s, @e[limit=1])", () -> togglePopover(PopoverKind.SELECTOR, -1));
-			ix = addToolBtn(TextCapabilities.Feature.TRANSLATE, ix, y, transW, h, Component.literal("Trans…"), activePopover == PopoverKind.TRANSLATABLE, 0,
-				"Insert a Translatable language key (e.g. item.minecraft.diamond)", () -> openTranslationPopover(-1));
-			ix = addToolBtn(TextCapabilities.Feature.SPRITE, ix, y, headW, h, Component.literal("Head\u2026"), activePopover == PopoverKind.HEAD, 0,
-				"Insert a player head (shows the skin's face inline)", () -> openHeadPopover(-1));
-
-			ix += 8;
-			this.addRenderableWidget(
-				new StyledButton(ix, y, importW, h, Component.literal("Import"), this::importFromClipboard, 0xFFA855F7)
-					.withTooltipText(IMPORT_TOOLTIP)
-			);
-			ix += importW + 2;
-			addToolBtn(ix, y, tmplW, h, Component.literal("\u2605"), activePopover == PopoverKind.TEMPLATES, 0xFFFBBF24,
-				"Templates & favorites: insert ready-made snippets or save your own", () -> togglePopover(PopoverKind.TEMPLATES, -1));
+			buildInsertGroup(st, ix, y, availRight);
 		}
 
 		StyledButton undoBtn = new StyledButton(undoX, y, undoBtnW, h, Component.literal("←"), () -> {
@@ -730,7 +676,7 @@ public class TextStudioScreen extends Screen {
 		if (onApplyExport != null) {
 			this.addRenderableWidget(
 				new StyledButton(applyX, y, applyW, h, Component.literal(applyLabel()), () -> onApplyExport.accept(computeCurrentExportString()),
-					COL_ACCENT_GREEN).withTooltipText("Put the " + formatName(exportFormatIdx) + " output into the chat input line"
+					COL_ACCENT_GREEN).withTooltipText("Insert into chat: put the " + formatName(exportFormatIdx) + " output into the chat input line"
 					+ "\n(choose the format in the footer; & codes need a chat-color plugin on the server)")
 			);
 		} else if (onApplyToItem != null) {
@@ -748,17 +694,51 @@ public class TextStudioScreen extends Screen {
 		}
 	}
 
-	private void buildToolbarRow4Insert(int x, int y, int width) {
-		int h = 17;
-		int maxRight = x + width;
-		int cx = x + 38; // Leave space for "Ins:" label
+	private void buildToolbarRow4Insert(TokenStyle st, int x, int y, int width) {
+		buildInsertGroup(st, x + 38, y, x + width); // leave space for the "Ins:" label
+	}
 
-		// Sprite
-		Component spriteLbl = Component.empty()
+	private int hoverBtnW() {
+		return Math.max(46, this.font.width("Hover…") + 10);
+	}
+
+	private int clickBtnW() {
+		return Math.max(44, this.font.width("Click…") + 10);
+	}
+
+	private Component spriteLabel() {
+		return Component.empty()
 			.append(Component.object(new AtlasSprite(Identifier.withDefaultNamespace("items"), Identifier.withDefaultNamespace("item/diamond"))))
 			.append(Component.literal(" Sprite"));
+	}
+
+	/** Width of hover, click and the insert buttons incl. gaps. */
+	private int insertGroupWidth() {
+		return hoverBtnW() + 2 + clickBtnW() + 8 + Math.max(50, this.font.width(spriteLabel()) + 10) + 2
+			+ Math.max(38, this.font.width("Key…") + 9) + 2 + Math.max(44, this.font.width("Score…") + 9) + 2
+			+ Math.max(54, this.font.width("Selector…") + 9) + 2 + Math.max(44, this.font.width("Trans…") + 9) + 2
+			+ Math.max(42, this.font.width("Head…") + 9);
+	}
+
+	/**
+	 * Hover and click (they attach to the selected text), then the inline inserts. Buttons that do not fit before
+	 * {@code maxRight} are left out (the narrowest windows only).
+	 */
+	private void buildInsertGroup(TokenStyle st, int x, int y, int maxRight) {
+		int h = 17;
+		int cx = x;
+		cx = addToolBtn(TextCapabilities.Feature.HOVER_CLICK, cx, y, hoverBtnW(), h, Component.literal("Hover…"),
+			st.hasHover() || activePopover == PopoverKind.HOVER, st.hasHover() ? COL_LEGEND_HOVER : 0,
+			"Add or edit Hover tooltip (MiniMessage) for selection or typing", () -> togglePopover(PopoverKind.HOVER, -1));
+		cx = addToolBtn(TextCapabilities.Feature.HOVER_CLICK, cx, y, clickBtnW(), h, Component.literal("Click…"),
+			st.hasClick() || activePopover == PopoverKind.CLICK, st.hasClick() ? COL_LEGEND_CLICK : 0,
+			"Add or edit Click action (Run, Suggest, URL, Copy, Page, Dialog, Custom) and shift-click insertion",
+			() -> togglePopover(PopoverKind.CLICK, -1));
+		cx += 6;
+
+		Component spriteLbl = spriteLabel();
 		int spriteW = Math.max(50, this.font.width(spriteLbl) + 10);
-		cx = addToolBtn(TextCapabilities.Feature.SPRITE, cx, y, spriteW, h, spriteLbl, false, COL_ACCENT_BLUE,
+		if (cx + spriteW <= maxRight) cx = addToolBtn(TextCapabilities.Feature.SPRITE, cx, y, spriteW, h, spriteLbl, false, COL_ACCENT_BLUE,
 			"Insert an inline Atlas Sprite at the cursor", () -> {
 				activePopover = PopoverKind.NONE;
 				this.minecraft.gui.setScreen(new SpritePickerScreen(this, tag -> {
@@ -766,41 +746,34 @@ public class TextStudioScreen extends Screen {
 					showToast("Inserted " + tag);
 				}));
 			});
-
-		// Keybind
 		int keyW = Math.max(38, this.font.width("Key…") + 9);
-		cx = addToolBtn(TextCapabilities.Feature.KEYBIND, cx, y, keyW, h, Component.literal("Key…"), activePopover == PopoverKind.KEYBIND, 0,
-			"Insert an inline Keybind (e.g. key.jump)", () -> togglePopover(PopoverKind.KEYBIND, -1));
-
-		// Score
+		if (cx + keyW <= maxRight) cx = addToolBtn(TextCapabilities.Feature.KEYBIND, cx, y, keyW, h, Component.literal("Key…"),
+			activePopover == PopoverKind.KEYBIND, 0, "Insert an inline Keybind (e.g. key.jump)", () -> togglePopover(PopoverKind.KEYBIND, -1));
 		int scoreW = Math.max(44, this.font.width("Score…") + 9);
-		cx = addToolBtn(TextCapabilities.Feature.RESOLVED, cx, y, scoreW, h, Component.literal("Score…"), activePopover == PopoverKind.SCORE, 0,
-			"Insert a live Scoreboard value (e.g. @s : kills)", () -> togglePopover(PopoverKind.SCORE, -1));
-
-		// Selector
+		if (cx + scoreW <= maxRight) cx = addToolBtn(TextCapabilities.Feature.RESOLVED, cx, y, scoreW, h, Component.literal("Score…"),
+			activePopover == PopoverKind.SCORE, 0, "Insert a live Scoreboard value (e.g. @s : kills)", () -> togglePopover(PopoverKind.SCORE, -1));
 		int selW = Math.max(54, this.font.width("Selector…") + 9);
-		cx = addToolBtn(TextCapabilities.Feature.RESOLVED, cx, y, selW, h, Component.literal("Selector…"), activePopover == PopoverKind.SELECTOR, 0,
-			"Insert an Entity Selector (e.g. @p, @s, @e[type=pig])", () -> togglePopover(PopoverKind.SELECTOR, -1));
-
-		// Translatable, head
+		if (cx + selW <= maxRight) cx = addToolBtn(TextCapabilities.Feature.RESOLVED, cx, y, selW, h, Component.literal("Selector…"),
+			activePopover == PopoverKind.SELECTOR, 0, "Insert an Entity Selector (e.g. @p, @s, @e[type=pig])", () -> togglePopover(PopoverKind.SELECTOR, -1));
 		int transW = Math.max(44, this.font.width("Trans\u2026") + 9);
+		if (cx + transW <= maxRight) cx = addToolBtn(TextCapabilities.Feature.TRANSLATE, cx, y, transW, h, Component.literal("Trans\u2026"),
+			activePopover == PopoverKind.TRANSLATABLE, 0, "Insert a Translatable language key (e.g. item.minecraft.diamond)", () -> openTranslationPopover(-1));
 		int headW = Math.max(42, this.font.width("Head\u2026") + 9);
-		int importW = Math.max(46, this.font.width("Import") + 10);
-		int tmplW = 18;
-		int tmplX = maxRight - tmplW;
-		int importX = tmplX - 2 - importW;
-		if (cx + transW <= importX - 6) {
-			cx = addToolBtn(TextCapabilities.Feature.TRANSLATE, cx, y, transW, h, Component.literal("Trans\u2026"), activePopover == PopoverKind.TRANSLATABLE, 0,
-				"Insert a Translatable language key (e.g. item.minecraft.diamond)", () -> openTranslationPopover(-1));
-		}
-		if (cx + headW <= importX - 6) {
-			addToolBtn(TextCapabilities.Feature.SPRITE, cx, y, headW, h, Component.literal("Head\u2026"), activePopover == PopoverKind.HEAD, 0,
-				"Insert a player head (shows the skin's face inline)", () -> openHeadPopover(-1));
-		}
+		if (cx + headW <= maxRight) addToolBtn(TextCapabilities.Feature.SPRITE, cx, y, headW, h, Component.literal("Head\u2026"),
+			activePopover == PopoverKind.HEAD, 0, "Insert a player head (shows the skin's face inline)", () -> openHeadPopover(-1));
+	}
 
-		// Right-aligned separated Import + templates
+	/** Import and templates fill or replace the whole document: they sit in the document header, right of the legend. */
+	private void buildDocumentHeaderButtons() {
+		int h = 13;
+		int y = canvasY + 3;
+		int tmplW = 16;
+		int tmplX = canvasX + canvasW - 6 - tmplW;
+		int importW = Math.max(40, this.font.width("Import…") + 8);
+		int importX = tmplX - 3 - importW;
+		docHeaderButtonsX = importX;
 		this.addRenderableWidget(
-			new StyledButton(importX, y, importW, h, Component.literal("Import"), this::importFromClipboard, 0xFFA855F7)
+			new StyledButton(importX, y, importW, h, Component.literal("Import…"), this::importFromClipboard, 0xFFA855F7)
 				.withTooltipText(IMPORT_TOOLTIP)
 		);
 		addToolBtn(tmplX, y, tmplW, h, Component.literal("\u2605"), activePopover == PopoverKind.TEMPLATES, 0xFFFBBF24,
@@ -1013,7 +986,7 @@ public class TextStudioScreen extends Screen {
 	}
 
 	private String applyLabel() {
-		if (onApplyExport != null) return "Insert into Chat";
+		if (onApplyExport != null) return "Insert";
 		return caps.itemText() ? "Apply to Item" : "Apply";
 	}
 
@@ -2637,7 +2610,7 @@ public class TextStudioScreen extends Screen {
 		int legY = canvasY + 6;
 		int clickLblW = this.font.width("Click");
 		int hoverLblW = this.font.width("Hover");
-		int clickX = canvasX + canvasW - 10 - clickLblW;
+		int clickX = docHeaderButtonsX - 10 - clickLblW;
 		int hoverX = clickX - 20 - hoverLblW;
 		if (hoverX > canvasX + 150) {
 			graphics.fill(hoverX - 11, legY, hoverX - 2, legY + 2, COL_LEGEND_HOVER);
@@ -3182,7 +3155,7 @@ public class TextStudioScreen extends Screen {
 				return super.mouseClicked(event, doubleClick);
 			}
 			// Allow toolbar clicks to switch popovers cleanly, otherwise close popover
-			if (my >= toolbarY && my <= toolbarY + toolbarH) {
+			if (my >= toolbarY && my <= toolbarY + toolbarH || my >= canvasY && my < canvasY + 18 && mx >= docHeaderButtonsX) {
 				boolean handled = super.mouseClicked(event, doubleClick);
 				if (handled) return true;
 			}

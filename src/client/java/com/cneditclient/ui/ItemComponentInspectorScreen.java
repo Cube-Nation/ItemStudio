@@ -172,7 +172,8 @@ public class ItemComponentInspectorScreen extends Screen {
 		rightW = panelW - leftW - 12;
 		rightH = contentH;
 
-		// Header right: Rename + count stepper [-  N  +]. Apply/Close live bottom right in the footer.
+		// Header: Rename + Lore right after the item name; count stepper [-  N  +], then Apply and Close top right
+		// (the same place as in every studio).
 		int studioX = headerActionsX();
 
 		int countBoxW = 28;
@@ -249,11 +250,12 @@ public class ItemComponentInspectorScreen extends Screen {
 		});
 		this.addRenderableWidget(countBox);
 
-		// Rename: the most used action — opens Text Studio on custom_name directly
-		this.addRenderableWidget(new StyledButton(countMinusX - RENAME_BTN_W - 6, panelY + 13, RENAME_BTN_W, 18,
+		// Rename and Lore edit the name and tooltip shown left of them: they follow the item name
+		int renameX = headerTextX() + headerTextWidth() + 8;
+		this.addRenderableWidget(new StyledButton(renameX, panelY + 13, RENAME_BTN_W, 18,
 			Component.literal("✎ Rename"), this::openRename, COL_ACCENT_BLUE)
 			.withTooltipText("Rename the item (custom_name) in Text Studio — also: right-click the item name"));
-		this.addRenderableWidget(new StyledButton(countMinusX - RENAME_BTN_W - 6 - LORE_BTN_W - 4, panelY + 13, LORE_BTN_W, 18,
+		this.addRenderableWidget(new StyledButton(renameX + RENAME_BTN_W + 4, panelY + 13, LORE_BTN_W, 18,
 			Component.literal("✎ Lore"), this::openLore, COL_ACCENT_BLUE)
 			.withTooltipText("Edit all lore lines in one Text Studio (Enter starts a new line)"));
 		headerCountBox = countBox;
@@ -504,17 +506,32 @@ public class ItemComponentInspectorScreen extends Screen {
 		startScroll = 0;
 		rebuild();
 	}
-	private static final int APPLY_W = 84;
-	private static final int CLOSE_W = 52;
+	private static final int CLOSE_W = 48;
 
-	/** Apply sits bottom right in the footer, left of Close. */
-	private int applyX() {
-		return panelX + panelW - 8 - CLOSE_W - 4 - APPLY_W;
+	/** Apply is "Save to parent" for nested items (wider). */
+	private int applyW() {
+		return nestedSave != null ? 84 : 62;
 	}
 
-	/** Right edge reserved in the header; the count stepper sits left of it. */
+	/** Apply sits top right in the header, left of Close. */
+	private int applyX() {
+		return panelX + panelW - 8 - CLOSE_W - 4 - applyW();
+	}
+
+	/** Right edge reserved in the header for the count stepper: left of Apply. */
 	private int headerActionsX() {
-		return panelX + panelW - 4;
+		return applyX() - 4;
+	}
+
+	private int headerTextX() {
+		return panelX + 12 + 26;
+	}
+
+	/** Width of the item name / id block (whichever is wider, cut to the space left). */
+	private int headerTextWidth() {
+		Identifier itemId = BuiltInRegistries.ITEM.getKey(workingStack.getItem());
+		int w = Math.max(this.font.width(workingStack.getHoverName().getString()), this.font.width(itemId.toString()));
+		return Math.min(w, titleMaxWidth());
 	}
 	private int pendingCountAboveMax = 0;
 
@@ -579,7 +596,7 @@ public class ItemComponentInspectorScreen extends Screen {
 	private int titleMaxWidth() {
 		int studioX = headerActionsX();
 		int countMinusX = studioX - 16 - 6 - 28 - 16;
-		return Math.max(60, countMinusX - RENAME_BTN_W - 6 - LORE_BTN_W - 4 - (panelX + 12 + 26) - 8);
+		return Math.max(60, countMinusX - 8 - RENAME_BTN_W - 4 - LORE_BTN_W - 8 - headerTextX());
 	}
 
 	private void buildAddPicker() {
@@ -749,7 +766,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		if (nestedSave != null) {
 			canApplySync = true;
 			applyW = 0;
-			applyBtn = new StyledButton(applyX(), fy, APPLY_W, 20, Component.literal("Save to parent"), () -> {
+			applyBtn = new StyledButton(applyX(), panelY + 13, applyW(), 18, Component.literal("Save to parent"), () -> {
 				commitPendingCount();
 				nestedSave.accept(workingStack.copy());
 				this.minecraft.gui.setScreen(this.parent);
@@ -768,9 +785,9 @@ public class ItemComponentInspectorScreen extends Screen {
 		int applyW = 0;
 		applyBtn = new StyledButton(
 			applyX(),
-			fy,
-			APPLY_W,
-			20,
+			panelY + 13,
+			applyW(),
+			18,
 			Component.literal(status.canApply() ? "Apply" : "Read-only"),
 			() -> {
 				HolderLookup.Provider registries = getRegistries();
@@ -827,7 +844,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		String copyBtnTip = multiCount > 1
 			? "Copy the " + multiCount + " selected components (Ctrl+Click / Shift+Click in left list)"
 			: "Copy all custom components (tip: use Ctrl+Click or Shift+Click in left list to pick specific ones)";
-		if (bx + 58 <= applyX() - 6) {
+		if (bx + 58 <= panelX + panelW - 8) {
 			this.addRenderableWidget(
 				new StyledButton(bx, fy, 56, 20, Component.literal(copyBtnLabel), () -> {
 					DataComponentPatch patch = multiCount > 1
@@ -845,7 +862,7 @@ public class ItemComponentInspectorScreen extends Screen {
 			bx += 60;
 		}
 
-		if (copiedComponentsPatch != null && !copiedComponentsPatch.isEmpty() && bx + 62 <= applyX() - 6) {
+		if (copiedComponentsPatch != null && !copiedComponentsPatch.isEmpty() && bx + 62 <= panelX + panelW - 8) {
 			int n = copiedComponentsPatch.size();
 			this.addRenderableWidget(
 				new StyledButton(bx, fy, 62, 20, Component.literal("Paste (" + n + ")"), () -> {
@@ -857,7 +874,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		}
 
 		this.addRenderableWidget(
-			new StyledButton(panelX + panelW - 8 - CLOSE_W, fy, CLOSE_W, 20, Component.translatable("ici.button.close"), this::onClose)
+			new StyledButton(panelX + panelW - 8 - CLOSE_W, panelY + 13, CLOSE_W, 18, Component.translatable("ici.button.close"), this::onClose)
 				.withTooltipComponent(Component.translatable("ici.button.close.tooltip"))
 		);
 	}
