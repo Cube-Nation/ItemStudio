@@ -1,0 +1,55 @@
+# CNStudio — Agent Guide
+
+Client-side Fabric mod for Minecraft 26.3 (Java 25, Fabric Loom, Mojang mappings): item component inspector,
+studios for complex components, and Text Studio for rich text. No server plugin; it must work on any server.
+Mod id `cnstudio`, package `com.cnstudio` (renamed from CNEditClient / `cn-edit-client` in Dec 2026).
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `src/client/java/com/cnstudio/` | Entry point `CNStudio`, `ModConfig` (config `cnstudio.json`), `SyncHandler` (creative packet / `/item modify`), `MiniMessageParser`, `ComponentCodecHelper` |
+| `.../editor/` | Inline editor modules per data component (`EditorModules` registry, `*Modules` groups) |
+| `.../ui/` | Screens: `ItemComponentInspectorScreen`, `TextStudioScreen`, all `*StudioScreen`s, shared widgets (`StyledButton`, `FormBuilder`, …) |
+| `.../mixin/` | Accessors and small mixins; methods use the `cnstudio$` prefix (config `src/client/resources/cnstudio.client.mixins.json`) |
+| `src/main/resources/` | `fabric.mod.json`, `assets/cnstudio/lang/en_us.json` (legacy keys only) |
+| `src/gametest/` | Client game test that takes the screenshots (see below) |
+| `docs/component-audit.md` | Status of every data component editor; keep it in sync when an editor or studio changes |
+| `docs/screenshots/` | README images, generated — don't edit by hand |
+
+## Rules
+
+- **UI text is English, written directly in code.** No new lang keys; there is no German translation.
+- **Prefer general solutions** over special cases for one component or one screen.
+- **Layouts must work from a 427×240 GUI** (vanilla minimum) up to large screens: compute the right-hand
+  buttons first and give the rest to flexible elements; shorten labels or switch to icons (with the full text in the
+  tooltip) instead of letting widgets overlap. `StyledButton` already cuts labels that don't fit with "…".
+- **Consistent buttons:** primary action and Cancel/Close top right in every screen.
+- Java strings: don't produce literal newlines via shell heredocs; use `\n`. Source files contain real Unicode
+  characters (✎, ★, …) as well as `\uXXXX` escapes.
+- Commit and push only when the user asks.
+
+## Commands (Windows)
+
+```powershell
+./gradlew.bat build                 # compile + jar (compiler messages may be German: "Fehler")
+./gradlew.bat runClient             # dev client
+./gradlew.bat runClientGameTest     # screenshot test, opens a Minecraft window (~1 min)
+./gradlew.bat updateScreenshots     # copy the README images to docs/screenshots
+```
+
+## Screenshots
+
+`src/gametest/java/com/cnstudio/gametest/ScreenshotTest.java` creates a test world, gives itself a sample item
+and opens the main screens, saving a PNG of each for three GUI sizes (`Profile`):
+
+- 800×450 → `build/run/clientGameTest/screenshots/` (README images)
+- 480×270 (1080p at auto GUI scale) and 427×240 (minimum) → `.../screenshots/layout/<size>/`
+
+It is **not** part of `build` and is only run by hand after deliberate UI changes. After a UI change:
+1. Run `runClientGameTest` (tell the user a Minecraft window will open; clicking into it can break the run).
+2. Look at the `layout/` images for overlaps or clipped text and fix them.
+3. Run `updateScreenshots` and commit the changed `docs/screenshots/*.png` together with the UI change.
+
+To show a new screen in the README, add a `show.take("name", () -> screen)` call in `shootAll` and reference
+`docs/screenshots/name.png` in `README.md`. Private fields can be set by reflection (see `inspector(...)`).

@@ -2,6 +2,8 @@
 
 A client-side Fabric mod for Minecraft 26.3 that lets you inspect and edit items and write rich text, all in game. It works on any server and doesn't need a plugin.
 
+![Item inspector with Quick Setup](docs/screenshots/inspector.png)
+
 ## Features
 
 - **Item inspector:** lists every data component of an item. Each component has its own editor, and you can switch to raw SNBT with live validation at any time.
@@ -14,6 +16,14 @@ A client-side Fabric mod for Minecraft 26.3 that lets you inspect and edit items
 - **Text Studio:** a WYSIWYG rich-text editor with colors, gradients, shadows and fonts. It also handles hover and click events, sprites, keybinds, scores, selectors, translations and player heads. It exports to `/tellraw`, `/title`, JSON, SNBT, MiniMessage, `&` codes or `§` codes. Book pages, lore and signs show a live preview next to the editor.
 - **Chat button:** opens Text Studio from the chat and puts the result into the input line.
 - **Copy and paste:** copy `/give` commands, or copy components from one item and paste them onto another.
+
+## Screenshots
+
+| Text Studio | Lore with tooltip preview |
+| --- | --- |
+| ![Text Studio](docs/screenshots/text_studio.png) | ![Lore Studio](docs/screenshots/lore_studio.png) |
+| **Book Studio** | **Component editor** |
+| ![Book Studio](docs/screenshots/book_studio.png) | ![Enchantments in the inspector](docs/screenshots/inspector_enchantments.png) |
 
 ## Usage
 
@@ -38,13 +48,9 @@ The settings are in [Mod Menu](https://modrinth.com/mod/modmenu), if you have it
 - Java 25
 - Mod Menu (optional)
 
-## Building
+## Building from source
 
-```sh
-./gradlew build
-```
-
-The jar ends up in `build/libs/`. `./gradlew runClient` starts a development client.
+Run `./gradlew build`; the jar ends up in `build/libs/`. Notes for contributors are in [AGENTS.md](AGENTS.md).
 
 ## Related
 

@@ -218,6 +218,13 @@ public class StyledButton extends AbstractButton {
 		} else if (rawLabel != null) {
 			net.minecraft.util.FormattedCharSequence seq = net.minecraft.util.FormattedCharSequence.forward(rawLabel, net.minecraft.network.chat.Style.EMPTY);
 			graphics.text(font, seq, x + (w - font.width(seq)) / 2, textY, textColor);
+		} else if (font.width(this.getMessage()) > w - 6 && w > 16) {
+			// Label wider than the button (narrow windows): cut it with "…" instead of drawing over the neighbors
+			int ellipsisW = font.width("…");
+			net.minecraft.network.chat.FormattedText cut = font.substrByWidth(this.getMessage(), w - 6 - ellipsisW);
+			net.minecraft.util.FormattedCharSequence seq = net.minecraft.locale.Language.getInstance().getVisualOrder(
+				net.minecraft.network.chat.FormattedText.composite(cut, net.minecraft.network.chat.FormattedText.of("…")));
+			graphics.text(font, seq, x + (w - font.width(seq)) / 2, textY, textColor);
 		} else {
 			graphics.centeredText(font, this.getMessage(), x + w / 2, textY, textColor);
 		}

@@ -251,13 +251,17 @@ public class ItemComponentInspectorScreen extends Screen {
 		this.addRenderableWidget(countBox);
 
 		// Rename and Lore edit the name and tooltip shown left of them: they follow the item name
+		// Narrow windows: icon-only buttons (full labels in the tooltip)
+		boolean compact = headerButtonsCompact();
+		int renameW = compact ? COMPACT_BTN_W : RENAME_BTN_W;
+		int loreW = compact ? COMPACT_BTN_W : LORE_BTN_W;
 		int renameX = headerTextX() + headerTextWidth() + 8;
-		this.addRenderableWidget(new StyledButton(renameX, panelY + 13, RENAME_BTN_W, 18,
-			Component.literal("✎ Rename"), this::openRename, COL_ACCENT_BLUE)
+		this.addRenderableWidget(new StyledButton(renameX, panelY + 13, renameW, 18,
+			Component.literal(compact ? "✎" : "✎ Rename"), this::openRename, COL_ACCENT_BLUE)
 			.withTooltipText("Rename the item (custom_name) in Text Studio — also: right-click the item name"));
-		this.addRenderableWidget(new StyledButton(renameX + RENAME_BTN_W + 4, panelY + 13, LORE_BTN_W, 18,
-			Component.literal("✎ Lore"), this::openLore, COL_ACCENT_BLUE)
-			.withTooltipText("Edit all lore lines in one Text Studio (Enter starts a new line)"));
+		this.addRenderableWidget(new StyledButton(renameX + renameW + 4, panelY + 13, loreW, 18,
+			Component.literal(compact ? "≡" : "✎ Lore"), this::openLore, COL_ACCENT_BLUE)
+			.withTooltipText("Edit lore: all lines in one Text Studio (Enter starts a new line)"));
 		headerCountBox = countBox;
 
 		headerMinusBtn = new StyledButton(countMinusX, panelY + 13, stepBtnW, 18, Component.literal("-"), () -> {
@@ -474,6 +478,7 @@ public class ItemComponentInspectorScreen extends Screen {
 
 	private static final int RENAME_BTN_W = 58;
 	private static final int LORE_BTN_W = 46;
+	private static final int COMPACT_BTN_W = 18;
 	private EditBox headerCountBox;
 
 
@@ -593,10 +598,24 @@ public class ItemComponentInspectorScreen extends Screen {
 	}
 
 	/** Width available for the title/subtitle: up to the Rename button left of the count stepper. */
+	/** Button width for a label: text plus padding, at least 18. */
+	private int btnW(Component label) {
+		return Math.max(18, this.font.width(label) + 14);
+	}
+
 	private int titleMaxWidth() {
-		int studioX = headerActionsX();
-		int countMinusX = studioX - 16 - 6 - 28 - 16;
-		return Math.max(60, countMinusX - 8 - RENAME_BTN_W - 4 - LORE_BTN_W - 8 - headerTextX());
+		boolean compact = headerButtonsCompact();
+		int buttonsW = compact ? COMPACT_BTN_W * 2 : RENAME_BTN_W + LORE_BTN_W;
+		return Math.max(40, headerCountMinusX() - 8 - buttonsW - 4 - 8 - headerTextX());
+	}
+
+	private int headerCountMinusX() {
+		return headerActionsX() - 16 - 6 - 28 - 16;
+	}
+
+	/** Rename / Lore shrink to icons when the full labels would leave the item name less than 90 px. */
+	private boolean headerButtonsCompact() {
+		return headerCountMinusX() - 8 - RENAME_BTN_W - 4 - LORE_BTN_W - 8 - headerTextX() < 90;
 	}
 
 	private void buildAddPicker() {
@@ -634,46 +653,72 @@ public class ItemComponentInspectorScreen extends Screen {
 		boolean hasSpecialized = !isRemoved && EditorModules.hasSpecialized(selectedType, currentVal);
 
 		int btnY = rightY + 32;
+		int snbtW = 50;
+		int rowRight = hasSpecialized ? rightX + rightW - snbtW - 8 - 4 : rightX + rightW - 8;
+		boolean canRemove = !isRemoved;
+		boolean canCopy = !isRemoved && currentVal != null && registries != null;
+		Component removeLbl = Component.translatable("ici.button.remove");
+		Component copySnbtLbl = Component.translatable("ici.button.copy_snbt");
+		Component copyLbl = Component.literal("Copy");
+		Component resetLbl = Component.translatable("ici.button.reset_default");
+		// Narrow panel, step by step until the row fits: "Reset Default" -> "Reset", drop the internal "Copy",
+		// "Copy SNBT" -> "Copy" (the tooltip still says SNBT), "Remove" -> "✕"
+		boolean showCopy = canCopy;
+		for (int step = 0; step <= 4; step++) {
+			int need = (canRemove ? btnW(removeLbl) + 4 : 0) + (isPatched ? btnW(resetLbl) + 4 : 0)
+				+ (canCopy ? btnW(copySnbtLbl) + 4 : 0) + (showCopy ? btnW(copyLbl) + 4 : 0);
+			if (rightX + 8 + need - 4 <= rowRight) break;
+			switch (step) {
+				case 0 -> resetLbl = Component.literal("Reset");
+				case 1 -> showCopy = false;
+				case 2 -> copySnbtLbl = Component.literal("Copy");
+				case 3 -> removeLbl = Component.literal("✕");
+				default -> { }
+			}
+		}
 		int bx = rightX + 8;
 
-		if (!isRemoved) {
+		if (canRemove) {
+			int w = btnW(removeLbl);
 			this.addRenderableWidget(
-				new StyledButton(bx, btnY, 62, 17, Component.translatable("ici.button.remove"), () -> {
+				new StyledButton(bx, btnY, w, 17, removeLbl, () -> {
 					workingStack.remove(selectedType);
 					showToast(Component.translatable("ici.toast.removed", ComponentCodecHelper.getShortComponentId(selectedType)).getString(), false);
 					rebuild();
 				}, COL_ACCENT_RED).withTooltipComponent(Component.translatable("ici.button.remove.tooltip"))
 			);
-			bx += 66;
+			bx += w + 4;
 		}
 
 		if (isPatched) {
+			int w = btnW(resetLbl);
 			this.addRenderableWidget(
-				new StyledButton(bx, btnY, 76, 17, Component.translatable("ici.button.reset_default"), () -> {
+				new StyledButton(bx, btnY, w, 17, resetLbl, () -> {
 					resetComponentToDefault(selectedType);
 					showToast(Component.translatable("ici.toast.reset_default").getString(), false);
 					rebuild();
 				}, COL_ACCENT_AMBER).withTooltipComponent(Component.translatable("ici.button.reset_default.tooltip"))
 			);
-			bx += 80;
+			bx += w + 4;
 		}
 
-		if (!isRemoved && currentVal != null && registries != null) {
+		if (canCopy) {
+			int w = btnW(copySnbtLbl);
 			this.addRenderableWidget(
-				new StyledButton(bx, btnY, 74, 17, Component.translatable("ici.button.copy_snbt"), () -> {
+				new StyledButton(bx, btnY, w, 17, copySnbtLbl, () -> {
 					String snbt = ComponentCodecHelper.encodeToSnbt(selectedType, currentVal, registries);
 					this.minecraft.keyboardHandler.setClipboard(snbt);
 					showToast(Component.translatable("ici.toast.copied_snbt").getString(), false);
 				}).withTooltipComponent(Component.translatable("ici.button.copy_snbt.tooltip"))
 			);
-			bx += 78;
+			bx += w + 4;
 
 			// Modular single-component copy to internal clipboard
 			DataComponentType<?> typeToCopy = selectedType;
 			Object valToCopy = currentVal;
-			if (bx + 36 <= rightX + rightW - 58) {
+			if (showCopy) {
 				this.addRenderableWidget(
-					new StyledButton(bx, btnY, 36, 17, Component.literal("Copy"), () -> {
+					new StyledButton(bx, btnY, btnW(copyLbl), 17, copyLbl, () -> {
 						copiedComponentsPatch = buildSingleComponentPatch(typeToCopy, valToCopy);
 						showToast("Copied component: " + ComponentCodecHelper.getShortComponentId(typeToCopy), false);
 						rebuild();
@@ -683,7 +728,6 @@ public class ItemComponentInspectorScreen extends Screen {
 		}
 
 		if (hasSpecialized) {
-			int snbtW = 50;
 			this.addRenderableWidget(
 				new StyledButton(
 					rightX + rightW - snbtW - 8,

@@ -600,11 +600,29 @@ public class TextStudioScreen extends Screen {
 
 		cx = addDivider(cx);
 
+		// Right side first (Undo/Redo, primary action, Cancel/Close): the font dropdown takes what is left.
+		// Same convention as every studio: primary action, then Cancel/Close at the far right.
+		boolean applyMode = onApplyToItem != null || onApplyExport != null;
+		Component closeLbl = applyMode ? Component.literal("Cancel") : Component.translatable("ici.button.close");
+		int closeW = Math.max(44, this.font.width(closeLbl) + 12);
+		int closeX = maxRight - closeW;
+		int undoBtnW = 19;
+		String applyText = applyLabel();
+		int applyW = applyMode ? Math.max(78, this.font.width(applyText) + 12) : 0;
+		// Narrow window: "Apply to Item" becomes "Apply" before the font dropdown gets too small
+		if (applyMode && closeX - applyW - 4 - 2 * undoBtnW - 7 - 8 - cx < 54) {
+			applyText = "Apply";
+			applyW = Math.max(44, this.font.width(applyText) + 12);
+		}
+		int applyX = closeX - (applyW > 0 ? applyW + 4 : 0);
+		int redoX = applyX - undoBtnW - 4;
+		int undoX = redoX - undoBtnW - 3;
+
 		// Font dropdown: the 4 vanilla fonts or any typed font id (resource packs)
 		int fontIdx = getFontIdx(st.fontId());
 		String fontName = fontIdx >= 0 ? RichTextDocument.FONT_LABELS[fontIdx] : st.fontId();
 		String fontText = width >= 470 ? ("Font: " + fontName) : fontName;
-		int fontW = Math.max(54, Math.min(110, this.font.width(fontText) + 22));
+		int fontW = Math.max(30, Math.min(Math.min(110, this.font.width(fontText) + 22), undoX - 8 - cx));
 		List<com.cnstudio.editor.RegistrySearchList.Entry> fontOptions = new ArrayList<>();
 		for (int i = 0; i < RichTextDocument.FONT_IDS.length; i++) {
 			fontOptions.add(com.cnstudio.editor.RegistrySearchList.Entry.of(RichTextDocument.FONT_IDS[i],
@@ -627,17 +645,6 @@ public class TextStudioScreen extends Screen {
 
 		cx = addDivider(cx);
 
-		// Top-right Undo / Redo + wide Close button in Row 1
-		// Same convention as every studio: primary action, then Cancel/Close at the far right
-		boolean applyMode = onApplyToItem != null || onApplyExport != null;
-		Component closeLbl = applyMode ? Component.literal("Cancel") : Component.translatable("ici.button.close");
-		int closeW = Math.max(52, this.font.width(closeLbl) + 12);
-		int closeX = maxRight - closeW;
-		int applyW = applyMode ? Math.max(78, this.font.width(applyLabel()) + 12) : 0;
-		int applyX = closeX - (applyW > 0 ? applyW + 4 : 0);
-		int undoBtnW = 19;
-		int redoX = applyX - undoBtnW - 4;
-		int undoX = redoX - undoBtnW - 3;
 
 		// Wide layout: the insert group (hover, click, sprite …) sits in row 1 after the font
 		if (wideRow1) {
@@ -675,13 +682,13 @@ public class TextStudioScreen extends Screen {
 		);
 		if (onApplyExport != null) {
 			this.addRenderableWidget(
-				new StyledButton(applyX, y, applyW, h, Component.literal(applyLabel()), () -> onApplyExport.accept(computeCurrentExportString()),
+				new StyledButton(applyX, y, applyW, h, Component.literal(applyText), () -> onApplyExport.accept(computeCurrentExportString()),
 					COL_ACCENT_GREEN).withTooltipText("Insert into chat: put the " + formatName(exportFormatIdx) + " output into the chat input line"
 					+ "\n(choose the format in the footer; & codes need a chat-color plugin on the server)")
 			);
 		} else if (onApplyToItem != null) {
 			this.addRenderableWidget(
-				new StyledButton(applyX, y, applyW, h, Component.literal(applyLabel()), () -> {
+				new StyledButton(applyX, y, applyW, h, Component.literal(applyText), () -> {
 					if (onApplyPlain != null) {
 						onApplyPlain.accept(doc.toLegacyString());
 					} else {

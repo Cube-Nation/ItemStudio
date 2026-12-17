@@ -21,6 +21,18 @@ loom {
 	}
 }
 
+// Client game tests (src/gametest): open the main screens in a test world and save screenshots for the README.
+// Run with ./gradlew runClientGameTest, then ./gradlew updateScreenshots copies them to docs/screenshots.
+fabricApi {
+	configureTests {
+		createSourceSet = true
+		modId = "cnstudio-gametest"
+		enableGameTests = false
+		enableClientGameTests = true
+		eula = true
+	}
+}
+
 dependencies {
 	minecraft "com.mojang:minecraft:${project.minecraft_version}"
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
@@ -57,4 +69,19 @@ jar {
 	from("LICENSE") {
 		rename { "${it}_$projectName"}
 	}
+}
+
+sourceSets {
+	gametest {
+		compileClasspath += sourceSets.client.output + sourceSets.client.compileClasspath
+		runtimeClasspath += sourceSets.client.output
+	}
+}
+
+tasks.register("updateScreenshots", Copy) {
+	description = "Copies the screenshots of the last runClientGameTest into docs/screenshots."
+	from(layout.buildDirectory.dir("run/clientGameTest/screenshots")) {
+		include "*.png"
+	}
+	into(layout.projectDirectory.dir("docs/screenshots"))
 }
