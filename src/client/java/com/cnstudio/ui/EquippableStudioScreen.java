@@ -106,9 +106,8 @@ public class EquippableStudioScreen extends Screen {
 		leftAdd = leftPane.adder(this::addRenderableWidget);
 		FormBuilder left = new FormBuilder(this.font, leftAdd, leftX + 8, colY + 8 - leftScroll, colW - 16);
 		left.heading("Where & how it looks");
-		left.dropdown("Slot", "Equipment slot the item goes into.", Choices.ofEnum(EquipmentSlot.values()),
-			slot.getSerializedName(), Choices.pretty(slot.getSerializedName()), false,
-			e -> slot = Choices.findEnum(EquipmentSlot.values(), e.id(), slot));
+		left.slotPicker("Slot", "Equipment slot the item goes into.", java.util.Set.of(slot.getSerializedName()), false, null,
+			set -> slot = Choices.findEnum(EquipmentSlot.values(), set.iterator().next(), slot));
 		left.dropdown("Equip sound", "Sound played when the item is equipped.", Choices.sounds(), Choices.id(equipSound),
 			Choices.shortId(equipSound), true, e -> {
 				Holder<SoundEvent> h = sound(e.id());

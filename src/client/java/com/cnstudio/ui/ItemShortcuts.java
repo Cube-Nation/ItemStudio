@@ -23,7 +23,7 @@ import java.util.List;
 import java.util.function.Predicate;
 
 /**
- * "For this item" tiles: the component that makes this particular item special (a head's owner, a rocket's
+ * "Common" tiles (components every item can use, shown first) and "For this item" tiles: the component that makes this particular item special (a head's owner, a rocket's
  * explosions, a map's markers, …). A tile opens that component's editor directly instead of a setup form.
  * A tile shows when the item is of the matching kind, or when the item already carries the component.
  */
@@ -37,7 +37,11 @@ public final class ItemShortcuts {
 		private final Predicate<ItemStack> kind;
 
 		Shortcut(String name, String description, String iconItem, DataComponentType<?> type, Predicate<ItemStack> kind) {
-			super(name, "For this item", description, iconItem);
+			this(name, "For this item", description, iconItem, type, kind);
+		}
+
+		Shortcut(String name, String group, String description, String iconItem, DataComponentType<?> type, Predicate<ItemStack> kind) {
+			super(name, group, description, iconItem);
 			this.type = type;
 			this.kind = kind;
 		}
@@ -192,7 +196,12 @@ public final class ItemShortcuts {
 		new Shortcut("Trim Material", "Color it gives a trim", "minecraft:amethyst_shard", DataComponents.PROVIDES_TRIM_MATERIAL,
 			WHEN_PRESENT),
 		new Shortcut("Block State", "How it is placed", "minecraft:oak_stairs", DataComponents.BLOCK_STATE,
-			ItemShortcuts::hasBlockState)
+			ItemShortcuts::hasBlockState),
+		// last: the "Common" group (every item) comes after the tiles that are special to this item
+		new Shortcut("Attributes", "Common", "Damage, speed, health, reach \u2026", "minecraft:diamond_sword", DataComponents.ATTRIBUTE_MODIFIERS,
+			s -> true),
+		new Shortcut("Enchantments", "Common", "Add, remove, set levels", "minecraft:enchanted_book", DataComponents.ENCHANTMENTS,
+			s -> true)
 	);
 
 	/** The tiles that fit this item, in table order. */

@@ -256,9 +256,9 @@ final class GearSetups {
 
 		@Override
 		public void build(FormBuilder form, SetupContext ctx) {
-			form.dropdown("Slot", "Where it is worn. Head items can be any item (e.g. a block or a flower as a hat).", SLOTS, slot,
-				SetupKit.label(SLOTS, slot), false, e -> {
-					slot = e.id();
+			form.slotPicker("Slot", "Where it is worn. Head items can be any item (e.g. a block or a flower as a hat).",
+				java.util.Set.of(slot), false, java.util.Set.of("head", "chest", "legs", "feet"), set -> {
+					slot = set.iterator().next();
 					ctx.rebuild().run();
 				});
 			List<RegistrySearchList.Entry> mats = new ArrayList<>();

@@ -2,6 +2,7 @@ package com.cnstudio.gametest;
 
 import com.cnstudio.MiniMessageParser;
 import com.cnstudio.SyncHandler;
+import com.cnstudio.ui.AttributeStudioScreen;
 import com.cnstudio.ui.BannerStudioScreen;
 import com.cnstudio.ui.BookStudioScreen;
 import com.cnstudio.ui.Choices;
@@ -12,6 +13,7 @@ import com.cnstudio.ui.ItemComponentInspectorScreen;
 import com.cnstudio.ui.LoreText;
 import com.cnstudio.ui.MapMarkerStudioScreen;
 import com.cnstudio.ui.SignPreview;
+import com.cnstudio.ui.SlotPickerScreen;
 import com.cnstudio.ui.TextCapabilities;
 import com.cnstudio.ui.TextPreview;
 import com.cnstudio.ui.TextStudioScreen;
@@ -211,6 +213,14 @@ public class ScreenshotTest implements FabricClientGameTest {
 			HolderLookup.Provider regs = Minecraft.getInstance().level.registryAccess();
 			return new ItemSetupScreen(null, null, weapon, new ItemStack(Items.IRON_SWORD), regs, st -> { });
 		});
+
+		// Attribute Studio with the sword's own modifiers
+		show.take("attribute_studio", () -> new AttributeStudioScreen(null,
+			sword.getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, net.minecraft.world.item.component.ItemAttributeModifiers.EMPTY), m -> { })
+			.withPreviewBase(sword));
+
+		// Slot picker (multi mode) as used by the Attribute Studio
+		show.take("slot_picker", () -> new SlotPickerScreen(null, "Select slot", java.util.Set.of("mainhand", "head"), true, null, set -> { }));
 
 		// Sign text in Text Studio with the real sign as preview
 		show.take("sign_studio", () -> new TextStudioScreen(null,

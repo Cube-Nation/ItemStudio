@@ -212,6 +212,27 @@ public class FormBuilder {
 	}
 
 	/**
+	 * Slot field: shows the chosen slots and opens the {@link SlotPickerScreen}. {@code multi} allows several slots;
+	 * {@code allowed} limits the choice (null = all slots).
+	 */
+	public StyledButton slotPicker(String label, String tooltip, java.util.Set<String> selected, boolean multi,
+								   java.util.Set<String> allowed, Consumer<java.util.Set<String>> onApply) {
+		int cy = beginRow(label, tooltip);
+		int w = controlW();
+		String shown = SlotPickerScreen.summary(selected);
+		String text = font.plainSubstrByWidth(shown, Math.max(10, w - 24));
+		StyledButton btn = new StyledButton(controlX(), cy, w, 18, Component.literal(text + (text.length() < shown.length() ? "…" : "")),
+			() -> SlotPickerScreen.open("Select " + label.toLowerCase(java.util.Locale.ROOT), selected, multi, allowed, onApply), 0xFF38BDF8)
+			.withDropdownArrow();
+		if (tooltip != null) {
+			btn.withTooltipText(tooltip);
+		}
+		adder.accept(btn);
+		endRow();
+		return btn;
+	}
+
+	/**
 	 * Picker button for an action such as "+ Add effect": it has no current value, so it never reacts to the mouse
 	 * wheel (a wheel step must not add anything). Use {@link #dropdownButton} for buttons that show a value.
 	 */

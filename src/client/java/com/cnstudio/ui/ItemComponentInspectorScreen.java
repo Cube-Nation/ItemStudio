@@ -212,11 +212,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		};
 		countBox.setMaxLength(2);
 		countBox.setValue(Integer.toString(workingStack.getCount()));
-		countBox.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
-			"Stack count (max stack size: " + Math.max(1, workingStack.getMaxStackSize()) + ")\n"
-				+ "Scroll: change the count (scroll again at the max to go above it)\n"
-				+ "Right-click: fill to max stack size\n"
-				+ "Above the max (up to 99): Enter, right-click or Apply raises max_stack_size")));
+		countBox.setTooltip(countTooltip());
 		pendingCountAboveMax = 0;
 		countBox.setResponder(text -> {
 			int max = Math.max(1, workingStack.getMaxStackSize());
@@ -406,6 +402,27 @@ public class ItemComponentInspectorScreen extends Screen {
 	}
 
 	private void openSetup(ItemSetup setup) {
+		if (setup.opensComponent() == DataComponents.ATTRIBUTE_MODIFIERS) {
+			// straight into the studio; no detour over the component editor
+			net.minecraft.world.item.component.ItemAttributeModifiers current =
+				workingStack.getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, net.minecraft.world.item.component.ItemAttributeModifiers.EMPTY);
+			this.minecraft.gui.setScreen(new AttributeStudioScreen(this, current, updated -> {
+				setTypedComponent(workingStack, DataComponents.ATTRIBUTE_MODIFIERS, updated);
+				refreshComponentRows();
+				updateDirtyButtons();
+			}).withPreviewBase(workingStack));
+			return;
+		}
+		if (setup.opensComponent() == DataComponents.ENCHANTMENTS) {
+			net.minecraft.world.item.enchantment.ItemEnchantments current =
+				workingStack.getOrDefault(DataComponents.ENCHANTMENTS, net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY);
+			this.minecraft.gui.setScreen(new EnchantmentStudioScreen(this, getRegistries(), current, updated -> {
+				setTypedComponent(workingStack, DataComponents.ENCHANTMENTS, updated);
+				refreshComponentRows();
+				updateDirtyButtons();
+			}));
+			return;
+		}
 		if (setup.opensComponent() != null) {
 			if (isComponentPresent(setup.opensComponent())) {
 				selectedType = setup.opensComponent();
@@ -539,6 +556,43 @@ public class ItemComponentInspectorScreen extends Screen {
 		return Math.min(w, titleMaxWidth());
 	}
 	private int pendingCountAboveMax = 0;
+
+	/** Damageable items (max_damage) can't stack: the count is locked at 1 until max_damage is removed. */
+	private boolean countLocked() {
+		return workingStack.has(DataComponents.MAX_DAMAGE);
+	}
+
+	private net.minecraft.client.gui.components.Tooltip countTooltip() {
+		if (countLocked()) {
+			return net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+				"Stack count (locked at 1)\n"
+					+ "Damageable items can't stack: the max_damage component forces a stack size of 1.\n"
+					+ "Remove max_damage to change the count."));
+		}
+		return net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+			"Stack count (max stack size: " + Math.max(1, workingStack.getMaxStackSize()) + ")\n"
+				+ "Scroll: change the count (scroll again at the max to go above it)\n"
+				+ "Right-click: fill to max stack size\n"
+				+ "Above the max (up to 99): Enter, right-click or Apply raises max_stack_size"));
+	}
+
+	/** Small padlock in the right part of the count box while the count is locked. */
+	private void drawCountLock(GuiGraphicsExtractor graphics) {
+		if (!countLocked() || headerCountBox == null) {
+			return;
+		}
+		// centred in the space right of the number
+		int textEnd = headerCountBox.getX() + 4 + this.font.width(headerCountBox.getValue());
+		int right = headerCountBox.getX() + headerCountBox.getWidth();
+		int x = textEnd + Math.max(1, (right - textEnd - 7) / 2);
+		int y = headerCountBox.getY() + 4;
+		int c = 0xFFFBBF24;
+		graphics.fill(x + 2, y, x + 5, y + 1, c);
+		graphics.fill(x + 1, y + 1, x + 2, y + 4, c);
+		graphics.fill(x + 5, y + 1, x + 6, y + 4, c);
+		graphics.fill(x, y + 3, x + 7, y + 9, c);
+		graphics.fill(x + 3, y + 5, x + 4, y + 7, 0xFF000000);
+	}
 
 	/** A count typed/scrolled above the max is only written (raising max_stack_size) on Enter, right-click or Apply. */
 	private void commitPendingCount() {
@@ -798,6 +852,9 @@ public class ItemComponentInspectorScreen extends Screen {
 		if (headerPlusBtn != null) {
 			headerPlusBtn.active = workingStack.getCount() < max;
 			headerPlusBtn.withTooltipText("Increase stack count (max " + max + ")");
+		}
+		if (headerCountBox != null) {
+			headerCountBox.setTooltip(countTooltip());
 		}
 
 		boolean dirty = hasUnsavedChanges();
@@ -1101,6 +1158,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		graphics.fill(panelX + 1, panelY + panelH - footerH, panelX + panelW - 1, panelY + panelH - footerH + 1, COL_BORDER);
 
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+		drawCountLock(graphics);
 		if (!addPickerOpen && selectedType == null && startPane != null) startPane.renderScrollbar(graphics, startScroll);
 
 		if (toastMessage != null && System.currentTimeMillis() < toastUntilMs) {
@@ -1128,11 +1186,13 @@ public class ItemComponentInspectorScreen extends Screen {
 		boolean iconHovered = mouseX >= ix - 2 && mouseX <= ix + 18 && mouseY >= iy - 2 && mouseY <= iy + 18;
 		drawPanel(graphics, ix - 2, iy - 2, 20, 20, 0xFF0B1120, iconHovered ? COL_ACCENT_BLUE : COL_BORDER);
 		graphics.item(workingStack, ix, iy);
+		// the pencil is always visible: the icon is clickable (change the item model)
+		graphics.fill(ix + 10, iy + 9, ix + 18, iy + 18, 0xCC0B1120);
+		graphics.text(this.font, "\u270e", ix + 11, iy + 10, iconHovered ? COL_ACCENT_BLUE : COL_TEXT_MUTED);
 		if (iconHovered) {
-			graphics.text(this.font, "\u270e", ix + 11, iy + 10, COL_ACCENT_BLUE);
 			List<Component> tip = new ArrayList<>(TextPreview.tooltip(workingStack));
 			tip.add(Component.empty());
-			tip.add(Component.literal("Click: change the item model (look)").withStyle(net.minecraft.ChatFormatting.AQUA));
+			tip.add(Component.literal("Click: change how the item looks (item_model)").withStyle(net.minecraft.ChatFormatting.AQUA));
 			graphics.setComponentTooltipForNextFrame(this.font, tip, mouseX, mouseY);
 		}
 

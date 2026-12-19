@@ -128,30 +128,6 @@ public class AttributeStudioScreen extends Screen {
 		return out;
 	}
 
-	private static String slotDescription(EquipmentSlotGroup g) {
-		return switch (g) {
-			case ANY -> "Any slot (hands, armor, body, saddle)";
-			case MAINHAND -> "Main hand";
-			case OFFHAND -> "Off hand";
-			case HAND -> "Either hand";
-			case FEET -> "Feet (boots)";
-			case LEGS -> "Legs (leggings)";
-			case CHEST -> "Chest (chestplate)";
-			case HEAD -> "Head (helmet)";
-			case ARMOR -> "Any armor slot";
-			case BODY -> "Body (horse / wolf / llama armor)";
-			case SADDLE -> "Saddle slot";
-		};
-	}
-
-	private static List<RegistrySearchList.Entry> slotEntries() {
-		List<RegistrySearchList.Entry> out = new ArrayList<>();
-		for (EquipmentSlotGroup g : EquipmentSlotGroup.values()) {
-			out.add(RegistrySearchList.Entry.of(g.getSerializedName(), slotDescription(g) + "  (" + g.getSerializedName() + ")"));
-		}
-		return out;
-	}
-
 	private static String displayLabel(ItemAttributeModifiers.Display.Type t) {
 		return switch (t) {
 			case DEFAULT -> "Default tooltip line";
@@ -226,6 +202,23 @@ public class AttributeStudioScreen extends Screen {
 			idDraft = null;
 		}
 		entries.set(selected, entry(attr, new AttributeModifier(id, m.amount(), m.operation()), slot, e.display()));
+	}
+
+	/** The slot picker's result: this entry takes the first slot group, every further group becomes a copy right after it. */
+	private void applySlots(java.util.Set<String> slots) {
+		if (!hasSelection()) return;
+		List<String> groups = SlotPickerScreen.groups(slots);
+		if (groups.isEmpty()) return;
+		EquipmentSlotGroup first = Choices.findEnum(EquipmentSlotGroup.values(), groups.getFirst(), null);
+		if (first != null) changeAttrOrSlot(cur().attribute(), first);
+		int insertAt = selected + 1;
+		for (int i = 1; i < groups.size(); i++) {
+			EquipmentSlotGroup g = Choices.findEnum(EquipmentSlotGroup.values(), groups.get(i), null);
+			if (g == null) continue;
+			ItemAttributeModifiers.Entry e = cur();
+			AttributeModifier m = e.modifier();
+			entries.add(insertAt++, entry(e.attribute(), new AttributeModifier(uniqueId(e.attribute(), g, -1), m.amount(), m.operation()), g, e.display()));
+		}
 	}
 
 	private int duplicateIdIndex() {
@@ -393,6 +386,18 @@ public class AttributeStudioScreen extends Screen {
 			this.init();
 		}).withTooltipText("Generate a unique id from attribute + slot (cnstudio:<attribute>_<slot>)"));
 		form.dynamicNote(this::idStatus);
+		Identifier baseId = baseIdFor(e.attribute());
+		if (baseId != null && !baseId.equals(e.modifier().id())) {
+			form.button("Use the vanilla base id", "Weapon look: with " + baseId + " the tooltip merges this modifier into the green "
+				+ "\"x Attack ...\" line like a vanilla weapon (the player's base value is added to the amount) instead of a separate blue \"+x\" line.",
+				0xFF38BDF8, () -> {
+					update(en -> entry(en.attribute(), new AttributeModifier(baseId, en.modifier().amount(), en.modifier().operation()), en.slot(), en.display()));
+					idDraft = null;
+					this.init();
+				});
+		} else if (baseId != null) {
+			form.note("Vanilla base id: the tooltip adds the player's base value to the amount and shows one total line.");
+		}
 
 		// Amount
 		form.number("Amount", "Modifier value. For the two % operations the value is a fraction: 0.5 = 50%, -0.25 = -25%.",
@@ -410,11 +415,9 @@ public class AttributeStudioScreen extends Screen {
 		form.dynamicNote(() -> hasSelection() ? Component.literal("→ " + effectText(cur())) : null);
 
 		// Slot
-		form.dropdown("Slot", "Equipment slot(s) the item must be in for the modifier to apply.", slotEntries(),
-			e.slot().getSerializedName(), slotDescription(e.slot()), false, pick -> {
-				EquipmentSlotGroup g = Choices.findEnum(EquipmentSlotGroup.values(), pick.id(), null);
-				if (g != null && hasSelection()) changeAttrOrSlot(cur().attribute(), g);
-			});
+		form.slotPicker("Slot", "Equipment slot(s) the item must be in for the modifier to apply. Picking several slots adds a copy "
+				+ "of this modifier for each group (both hands = one entry, all armor = one entry).",
+			SlotPickerScreen.expand(e.slot().getSerializedName()), true, null, this::applySlots);
 
 		// Display
 		ItemAttributeModifiers.Display.Type dtype = e.display().type();
@@ -449,6 +452,13 @@ public class AttributeStudioScreen extends Screen {
 			return form.y() + 12;
 		}
 		return form.y();
+	}
+
+	/** The vanilla id that makes the tooltip show attack damage/speed as one merged weapon line (null for other attributes). */
+	private static Identifier baseIdFor(Holder<Attribute> attr) {
+		if (attr.is(Attributes.ATTACK_DAMAGE)) return net.minecraft.world.item.Item.BASE_ATTACK_DAMAGE_ID;
+		if (attr.is(Attributes.ATTACK_SPEED)) return net.minecraft.world.item.Item.BASE_ATTACK_SPEED_ID;
+		return null;
 	}
 
 	private Component idStatus() {
@@ -501,10 +511,28 @@ public class AttributeStudioScreen extends Screen {
 		if (!hasSelection()) {
 			graphics.text(this.font, entries.isEmpty() ? "No modifiers yet." : "Select a modifier on the left.", rightX + 10, rightY + 10, COL_MUTED);
 			graphics.text(this.font, "Use \"+ Add modifier\" to create one.", rightX + 10, rightY + 24, COL_MUTED);
+			graphics.text(this.font, this.font.plainSubstrByWidth("Saving an empty list removes the item's vanilla attributes.", rightW - 20), rightX + 10, rightY + 38, COL_MUTED);
 		}
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
 		if (rightPane != null) {
 			rightPane.renderScrollbar(graphics, rightScroll);
+		}
+		renderTooltipPreview(graphics, mouseX, mouseY);
+	}
+
+	/** The item next to the title shows its real tooltip with the modifiers as they are right now. */
+	private void renderTooltipPreview(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+		if (previewBase == null) return;
+		int ix = panelX + 10 + this.font.width("Attribute Modifiers Studio") + 10;
+		int iy = panelY + 6;
+		net.minecraft.world.item.ItemStack stack = previewBase.copy();
+		stack.set(net.minecraft.core.component.DataComponents.ATTRIBUTE_MODIFIERS, new ItemAttributeModifiers(List.copyOf(entries)));
+		graphics.item(stack, ix, iy);
+		if (mouseX >= ix && mouseX < ix + 16 && mouseY >= iy && mouseY < iy + 16) {
+			List<Component> tip = new ArrayList<>(TextPreview.tooltip(stack));
+			tip.add(Component.empty());
+			tip.add(Component.literal("Live tooltip preview").withStyle(ChatFormatting.DARK_GRAY));
+			graphics.setComponentTooltipForNextFrame(this.font, tip, mouseX, mouseY);
 		}
 	}
 
