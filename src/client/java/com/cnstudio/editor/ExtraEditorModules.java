@@ -118,7 +118,7 @@ public final class ExtraEditorModules {
 			if (snbtError == null) {
 				graphics.text(ctx.font(), "SNBT (applied while you type):  ✓ valid", x, y + 42, 0xFF4ADE80);
 			} else {
-				graphics.text(ctx.font(), ctx.font().plainSubstrByWidth("✗ Not applied: " + snbtError, width), x, y + 42, 0xFFF87171);
+				graphics.text(ctx.font(), com.cnstudio.ui.FormBuilder.cut(ctx.font(), "✗ " + snbtError, width), x, y + 42, 0xFFF87171);
 			}
 		}
 	}

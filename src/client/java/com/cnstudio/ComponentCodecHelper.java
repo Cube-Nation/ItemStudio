@@ -42,7 +42,7 @@ public final class ComponentCodecHelper {
 	public static <T> DataResult<Tag> encodeToNbt(DataComponentType<T> type, Object value, HolderLookup.Provider registries) {
 		Codec<T> codec = type.codec();
 		if (codec == null) {
-			return DataResult.error(() -> "Komponente ist nicht serialisierbar (kein Codec).");
+			return DataResult.error(() -> "Component has no codec.");
 		}
 		var ops = registries.createSerializationContext(NbtOps.INSTANCE);
 		return codec.encodeStart(ops, (T) value);
@@ -52,7 +52,7 @@ public final class ComponentCodecHelper {
 	public static <T> DataResult<JsonElement> encodeToJson(DataComponentType<T> type, Object value, HolderLookup.Provider registries) {
 		Codec<T> codec = type.codec();
 		if (codec == null) {
-			return DataResult.error(() -> "Komponente ist nicht serialisierbar (kein Codec).");
+			return DataResult.error(() -> "Component has no codec.");
 		}
 		var ops = registries.createSerializationContext(JsonOps.INSTANCE);
 		return codec.encodeStart(ops, (T) value);
@@ -72,20 +72,51 @@ public final class ComponentCodecHelper {
 			.orElse("{}");
 	}
 
+	private static final java.util.regex.Pattern MISSING_ELEMENT = java.util.regex.Pattern.compile(
+		"Failed to get element (?:ResourceKey\\[.*?/\\s*)?([a-z0-9_.\\-]+:[a-z0-9_./\\-]+)\\]?\\s+from registry(.*)", java.util.regex.Pattern.DOTALL);
+	private static final java.util.regex.Pattern REGISTRY_ID = java.util.regex.Pattern.compile("([a-z0-9_.\\-]+:)?([a-z0-9_.\\-/]+)\\W*$");
+	private static final java.util.regex.Pattern BAD_ID = java.util.regex.Pattern.compile("Not a valid resource location: (\\S+).*", java.util.regex.Pattern.DOTALL);
+
+	/**
+	 * Shortens a codec/parser error for the one status line in the UI: well-known messages become a few words
+	 * ("Unknown enchantment: minecraft:foo"), everything else loses the details after "at:" and extra whitespace.
+	 */
+	public static String shortError(String message) {
+		if (message == null || message.isBlank()) {
+			return "Invalid value";
+		}
+		String m = message.strip();
+		var missing = MISSING_ELEMENT.matcher(m);
+		if (missing.find()) {
+			var reg = REGISTRY_ID.matcher(missing.group(2).strip());
+			String kind = reg.find() ? reg.group(2).substring(reg.group(2).lastIndexOf('/') + 1).replace('_', ' ') : "entry";
+			return "Unknown " + kind + ": " + missing.group(1);
+		}
+		var badId = BAD_ID.matcher(m);
+		if (badId.matches()) {
+			return "Invalid ID: " + badId.group(1);
+		}
+		int at = m.indexOf(" at: ");
+		if (at > 0) {
+			m = m.substring(0, at);
+		}
+		return m.replaceAll("\\s+", " ");
+	}
+
 	public static <T> DataResult<T> decodeFromSnbt(DataComponentType<T> type, String snbt, HolderLookup.Provider registries) {
 		Codec<T> codec = type.codec();
 		if (codec == null) {
-			return DataResult.error(() -> "Komponente ist nicht serialisierbar (kein Codec).");
+			return DataResult.error(() -> "Component has no codec.");
 		}
 		try {
 			Tag parsed = TagParser.parseCompoundFully("{v:" + snbt + "}").get("v");
 			if (parsed == null) {
-				return DataResult.error(() -> "Leerer SNBT-Wert.");
+				return DataResult.error(() -> "Empty value.");
 			}
 			var ops = registries.createSerializationContext(NbtOps.INSTANCE);
-			return codec.parse(ops, parsed);
+			return codec.parse(ops, parsed).mapError(ComponentCodecHelper::shortError);
 		} catch (Exception e) {
-			return DataResult.error(() -> "SNBT-Syntaxfehler: " + e.getMessage());
+			return DataResult.error(() -> "Syntax error: " + shortError(e.getMessage()));
 		}
 	}
 

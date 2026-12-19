@@ -953,8 +953,7 @@ public final class EditorModules {
 			if (valid) {
 				graphics.text(ctx.font(), Component.translatable("ici.module.snbt.valid"), x + 98, statusY, 0xFF4ADE80);
 			} else if (validationError != null) {
-				String trimmed = validationError.length() > 65 ? validationError.substring(0, 62) + "..." : validationError;
-				graphics.text(ctx.font(), "✗ " + trimmed, x + 98, statusY, 0xFFF87171);
+				graphics.text(ctx.font(), com.cnstudio.ui.FormBuilder.cut(ctx.font(), "✗ " + validationError, Math.max(20, width - 98)), x + 98, statusY, 0xFFF87171);
 			}
 		}
 	}

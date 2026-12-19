@@ -70,6 +70,10 @@ public final class SyncHandler {
 			if (slot == null) {
 				return new SlotTarget(-1, null, "Unbekannter Slot");
 			}
+			// Creative inventory: use the wrapped real slot (its container slot is the inventory index)
+			if (slot instanceof com.cnstudio.mixin.SlotWrapperAccessor wrapper) {
+				slot = wrapper.cnstudio$getTarget();
+			}
 			if (slot.container instanceof Inventory) {
 				int invIdx = slot.getContainerSlot();
 				if (invIdx >= 0 && invIdx <= 8) {
@@ -196,7 +200,7 @@ public final class SyncHandler {
 			if (stack.getCount() <= 1) {
 				itemArg += " 1";
 			}
-			String cmd = "item replace entity @s " + target.commandSlotName() + " with " + itemArg;
+			String cmd = itemCommand(mc) + " replace entity @s " + target.commandSlotName() + " with " + itemArg;
 			if (cmd.length() + 1 > MAX_CHAT_COMMAND_LENGTH) {
 				return new ApplyResult(false, "Item too large for /item replace (" + (cmd.length() + 1) + " > 256 chars). Use Creative mode.");
 			}
@@ -204,6 +208,22 @@ public final class SyncHandler {
 			return new ApplyResult(true, "Sent /item replace for " + target.displayLabel() + ".");
 		}
 		return new ApplyResult(false, "Needs Creative mode or OP rights to change your inventory.");
+	}
+
+	/**
+	 * Name of the /item command. Plugins such as Essentials replace /item with their own command; servers that
+	 * list the namespaced vanilla command (Paper/Spigot: "minecraft:item") get that one, everything else plain "item".
+	 */
+	private static String itemCommand(Minecraft mc) {
+		try {
+			if (mc.player != null && mc.player.connection != null
+				&& mc.player.connection.getCommands().getRoot().getChild("minecraft:item") != null) {
+				return "minecraft:item";
+			}
+		} catch (Throwable ignored) {
+			// fall through to the plain command
+		}
+		return "item";
 	}
 
 	private static boolean hasCommandPermission(Minecraft mc, LocalPlayer player) {
@@ -256,6 +276,7 @@ public final class SyncHandler {
 		if (mc.player == null || mc.player.connection == null) {
 			return new ApplyResult(false, "Keine Serververbindung aktiv.");
 		}
+		String itemCommand = itemCommand(mc);
 
 		DataComponentPatch.SplitResult oldSplit = originalStack.getComponentsPatch().split();
 		DataComponentPatch.SplitResult newSplit = editedStack.getComponentsPatch().split();
@@ -298,7 +319,7 @@ public final class SyncHandler {
 				}
 			}
 
-			String cmd = "item modify entity @s " + target.commandSlotName()
+			String cmd = itemCommand + " modify entity @s " + target.commandSlotName()
 				+ " {\"function\":\"minecraft:set_components\",\"components\":{" + entryJson + "}}";
 
 			if (cmd.length() + 1 > MAX_CHAT_COMMAND_LENGTH) {
@@ -310,7 +331,7 @@ public final class SyncHandler {
 
 		// Also sync stack count changes in Survival/Command mode via minecraft:set_count
 		if (editedStack.getCount() != originalStack.getCount()) {
-			String countCmd = "item modify entity @s " + target.commandSlotName()
+			String countCmd = itemCommand + " modify entity @s " + target.commandSlotName()
 				+ " {\"function\":\"minecraft:set_count\",\"count\":" + editedStack.getCount() + "}";
 			commands.add(countCmd);
 		}

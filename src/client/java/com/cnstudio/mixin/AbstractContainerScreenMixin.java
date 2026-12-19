@@ -35,7 +35,8 @@ public abstract class AbstractContainerScreenMixin extends Screen {
 			cir.setReturnValue(true);
 			return;
 		}
-		if (CNStudio.inspectKey.matches(event)) {
+		// In inventories the inspect key only opens the inspector for the hovered item (never Text Studio).
+		if (CNStudio.inspectKey.matches(event) && this.hoveredSlot != null && this.hoveredSlot.hasItem()) {
 			CNStudio.openForSlot(this.minecraft, this, this.hoveredSlot);
 			cir.setReturnValue(true);
 		}

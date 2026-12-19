@@ -306,7 +306,7 @@ public class NbtStudioScreen extends Screen {
 
 	private void errorLine(FormBuilder form, Supplier<String> error) {
 		rightAdd.accept(new TextLabel(form.x(), form.y() - 3, form.width(), 10,
-			() -> error.get() == null ? null : Component.literal("✗ " + error.get()), FormBuilder.COL_ERROR));
+			() -> error.get() == null ? null : Component.literal(FormBuilder.cut(this.font, "✗ " + com.cnstudio.ComponentCodecHelper.shortError(error.get()), form.width())), FormBuilder.COL_ERROR));
 		form.gap(9);
 	}
 
