@@ -2,17 +2,17 @@
 
 Client-side Fabric mod for Minecraft 26.3 (Java 25, Fabric Loom, Mojang mappings): item component inspector,
 studios for complex components, and Text Studio for rich text. No server plugin; it must work on any server.
-Display name Item Studio (by Cube Nation, renamed from CNStudio in Dec 2026); mod id `cnstudio`, package `com.cnstudio` (renamed from CNEditClient / `cn-edit-client` in Dec 2026).
+Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cubenation.itemstudio` (earlier names: CNStudio, CNEditClient; `fabric.mod.json` "breaks" the old mod ids so old jars are refused).
 
 ## Layout
 
 | Path | What |
 | --- | --- |
-| `src/client/java/com/cnstudio/` | Entry point `CNStudio`, `ModConfig` (config `cnstudio.json`), `SyncHandler` (creative packet / `/item modify`), `MiniMessageParser`, `ComponentCodecHelper` |
+| `src/client/java/de/cubenation/itemstudio/` | Entry point `ItemStudio`, `ModConfig` (config `itemstudio.json`), `SyncHandler` (creative packet / `/item modify`), `MiniMessageParser`, `ComponentCodecHelper` |
 | `.../editor/` | Inline editor modules per data component (`EditorModules` registry, `*Modules` groups) |
 | `.../ui/` | Screens: `ItemComponentInspectorScreen`, `TextStudioScreen`, all `*StudioScreen`s, shared widgets (`StyledButton`, `FormBuilder`, …) |
-| `.../mixin/` | Accessors and small mixins; methods use the `cnstudio$` prefix (config `src/client/resources/cnstudio.client.mixins.json`) |
-| `src/main/resources/` | `fabric.mod.json`, `assets/cnstudio/lang/en_us.json` (legacy keys only) |
+| `.../mixin/` | Accessors and small mixins; methods use the `itemstudio$` prefix (config `src/client/resources/itemstudio.client.mixins.json`) |
+| `src/main/resources/` | `fabric.mod.json`, `assets/itemstudio/lang/en_us.json` (legacy keys only) |
 | `src/gametest/` | Client game test that takes the screenshots (see below) |
 | `docs/component-audit.md` | Status of every data component editor; keep it in sync when an editor or studio changes |
 | `docs/screenshots/` | README images, generated — don't edit by hand |
@@ -40,7 +40,7 @@ Display name Item Studio (by Cube Nation, renamed from CNStudio in Dec 2026); mo
 
 ## Screenshots
 
-`src/gametest/java/com/cnstudio/gametest/ScreenshotTest.java` creates a test world, gives itself a sample item
+`src/gametest/java/de/cubenation/itemstudio/gametest/ScreenshotTest.java` creates a test world, gives itself a sample item
 and opens the main screens (Map Marker Studio in a second world with real terrain), saving a PNG of each for three GUI sizes (`Profile`):
 
 - 800×450 → `build/run/clientGameTest/screenshots/` (README images)

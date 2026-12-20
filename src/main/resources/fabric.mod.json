@@ -1,6 +1,6 @@
 {
 	"schemaVersion": 1,
-	"id": "cnstudio",
+	"id": "itemstudio",
 	"version": "${version}",
 	"name": "Item Studio",
 	"description": "Client-side item and text studio: inspect and edit item data components, rich text and MiniMessage. Works on any server; no plugin needed.",
@@ -12,15 +12,15 @@
 	"environment": "client",
 	"entrypoints": {
 		"client": [
-			"com.cnstudio.CNStudio"
+			"de.cubenation.itemstudio.ItemStudio"
 		],
 		"modmenu": [
-			"com.cnstudio.ModMenuIntegration"
+			"de.cubenation.itemstudio.ModMenuIntegration"
 		]
 	},
 	"mixins": [
 		{
-			"config": "cnstudio.client.mixins.json",
+			"config": "itemstudio.client.mixins.json",
 			"environment": "client"
 		}
 	],
@@ -29,6 +29,10 @@
 		"fabric-api": "*",
 		"minecraft": ">=26.3 <27.0",
 		"java": ">=25"
+	},
+	"breaks": {
+		"cn-edit-client": "*",
+		"cnstudio": "*"
 	},
 	"suggests": {
 		"modmenu": "*"

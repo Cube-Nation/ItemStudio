@@ -1,15 +1,15 @@
 {
 	"schemaVersion": 1,
-	"id": "cnstudio-gametest",
+	"id": "itemstudio-gametest",
 	"version": "1.0.0",
 	"name": "Item Studio screenshot tests",
 	"environment": "client",
 	"entrypoints": {
 		"fabric-client-gametest": [
-			"com.cnstudio.gametest.ScreenshotTest"
+			"de.cubenation.itemstudio.gametest.ScreenshotTest"
 		]
 	},
 	"depends": {
-		"cnstudio": "*"
+		"itemstudio": "*"
 	}
 }
