@@ -1,5 +1,6 @@
 package de.cubenation.itemstudio.gametest;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import de.cubenation.itemstudio.ui.EntityDataStudioScreen;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
@@ -16,16 +17,29 @@ import java.lang.reflect.Field;
  * profile gets that player's skin. Results go to the log ("[preview-test]"); a failure fails the test run.
  */
 public class PreviewInteractionTest implements FabricClientGameTest {
-	private static final int LEFT = 0; // GLFW_MOUSE_BUTTON_LEFT
+	// 26.3 numbers mouse buttons like SDL: left 1, middle 2, right 3 (InputConstants.MOUSE_BUTTON_*)
+	private static final int LEFT = 1;
+	private static final int RIGHT = 3;
 	@Override
 	public void runTest(ClientGameTestContext context) {
-		if (!ScreenshotTest.wantedCheck("preview")) return;
+		boolean preview = ScreenshotTest.wantedCheck("preview");
+		boolean slots = ScreenshotTest.wantedCheck("slots");
+		boolean search = ScreenshotTest.wantedCheck("search");
+		if (!preview && !slots && !search) return;
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
 			world.getServer().runCommand("gamemode creative @a");
 			context.waitFor(mc -> mc.player != null);
 			context.waitTicks(20);
-			checkDrag(context);
-			checkMannequinSkin(context);
+			if (search) checkCreativeSearch(context);
+			if (slots) {
+				checkSlots(context);
+				checkInventoryShadow(context, world);
+				checkInventoryTools(context, world);
+			}
+			if (preview) {
+				checkDrag(context);
+				checkMannequinSkin(context);
+			}
 		}
 	}
 
@@ -56,6 +70,299 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		System.out.println("[preview-test] drag: yaw " + before + " -> " + after);
 		context.runOnClient(mc -> mc.gui.setScreen(null));
 		if (before == after) throw new AssertionError("Dragging over the preview did not turn it (yaw stayed " + before + ")");
+	}
+
+	/** Slot controls: click picks up and puts down, right-click takes half, Shift+click from the search adds a copy. */
+	private static void checkSlots(ClientGameTestContext context) {
+		java.util.List<net.minecraft.world.item.ItemStack>[] result = new java.util.List[1];
+		context.runOnClient(mc -> mc.gui.setScreen(new de.cubenation.itemstudio.ui.ItemListStudioScreen(null,
+			de.cubenation.itemstudio.ui.ItemListStudioScreen.Mode.CONTAINER,
+			java.util.List.of(new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND, 12)), 27, l -> result[0] = l)));
+		context.waitTicks(5);
+		click(context, 0, LEFT);       // pick up 12 diamonds
+		click(context, 1, LEFT);       // put them into slot 2
+		click(context, 1, RIGHT);      // right-click: take half (6)
+		click(context, 2, LEFT);       // put the 6 into slot 3
+		String state = context.computeOnClient(mc -> {
+			java.util.List<?> stacks = (java.util.List<?>) get(mc.gui.screen(), "stacks");
+			return stacks.get(0) + " | " + stacks.get(1) + " | " + stacks.get(2);
+		});
+		System.out.println("[slots-test] after click/right-click: " + state);
+		context.runOnClient(mc -> mc.gui.setScreen(null));
+		if (!state.equals("0 minecraft:air | 6 minecraft:diamond | 6 minecraft:diamond")) {
+			throw new AssertionError("Slot controls gave " + state);
+		}
+	}
+
+	/**
+	 * Inventory shadow: clicking the shadowed slot again puts the stack back (no doubling), an edited slot gets a copy,
+	 * another inventory slot gets the stack moved.
+	 */
+	private static void checkInventoryShadow(ClientGameTestContext context, TestSingleplayerContext world) {
+		// the palette remembers its tab; another test (or the item_search screenshot) may have left it on Search
+		try {
+			java.lang.reflect.Field tab = de.cubenation.itemstudio.ui.ItemPalette.class.getDeclaredField("searchTab");
+			tab.setAccessible(true);
+			tab.set(null, false);
+			de.cubenation.itemstudio.ui.SlotBoard.DESTROYED.clear();
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
+		world.getServer().runCommand("clear @a");
+		world.getServer().runCommand("item replace entity @a inventory.0 with minecraft:emerald 5");
+		context.waitTicks(10);
+		context.runOnClient(mc -> mc.gui.setScreen(new de.cubenation.itemstudio.ui.ItemListStudioScreen(null,
+			de.cubenation.itemstudio.ui.ItemListStudioScreen.Mode.CONTAINER, java.util.List.of(), 27, l -> { })));
+		context.waitTicks(5);
+		click(context, "INVENTORY", 9, LEFT);   // take the emeralds (shadow stays)
+		click(context, "INVENTORY", 9, LEFT);   // back onto the shadow
+		String back = state(context);
+		click(context, "INVENTORY", 9, LEFT);
+		click(context, "EDIT", 0, LEFT);        // copy into the container
+		String copied = state(context);
+		click(context, "INVENTORY", 9, LEFT);
+		click(context, "INVENTORY", 10, LEFT);  // move within the inventory
+		context.waitTicks(5);
+		String moved = state(context);
+		click(context, "INVENTORY", 10, LEFT);
+		click(context, "TRASH", -1, LEFT);     // destroy slot: gone from the inventory too
+		context.waitTicks(5);
+		String trashed = state(context);
+		click(context, "TRASH", -1, RIGHT);    // show the recently destroyed items
+		context.waitTicks(2);
+		click(context, "BIN", 0, LEFT);        // take the emeralds back
+		String restored = state(context) + " bin=" + de.cubenation.itemstudio.ui.SlotBoard.DESTROYED.size();
+		click(context, "TRASH", -1, LEFT);
+		System.out.println("[slots-test] shadow: back=" + back + "  copied=" + copied + "  moved=" + moved + "  trashed=" + trashed + "  restored=" + restored);
+		context.runOnClient(mc -> mc.gui.setScreen(null));
+		String expectBack = "edit0=0 minecraft:air inv9=5 minecraft:emerald inv10=0 minecraft:air carried=0 minecraft:air";
+		String expectCopied = "edit0=5 minecraft:emerald inv9=5 minecraft:emerald inv10=0 minecraft:air carried=0 minecraft:air";
+		String expectMoved = "edit0=5 minecraft:emerald inv9=0 minecraft:air inv10=5 minecraft:emerald carried=0 minecraft:air";
+		String expectTrashed = "edit0=5 minecraft:emerald inv9=0 minecraft:air inv10=0 minecraft:air carried=0 minecraft:air";
+		if (!back.equals(expectBack) || !copied.equals(expectCopied) || !moved.equals(expectMoved) || !trashed.equals(expectTrashed)
+			|| !restored.equals("edit0=5 minecraft:emerald inv9=0 minecraft:air inv10=0 minecraft:air carried=5 minecraft:emerald bin=0")
+			|| de.cubenation.itemstudio.ui.SlotBoard.DESTROYED.size() != 1) {
+			throw new AssertionError("Inventory shadow: back=" + back + " copied=" + copied + " moved=" + moved + " trashed=" + trashed + " restored=" + restored);
+		}
+	}
+
+	private static String state(ClientGameTestContext context) {
+		return context.computeOnClient(mc -> {
+			java.util.List<?> stacks = (java.util.List<?>) get(mc.gui.screen(), "stacks");
+			var inv = mc.player.getInventory();
+			return "edit0=" + stacks.get(0) + " inv9=" + inv.getItem(9) + " inv10=" + inv.getItem(10)
+				+ " carried=" + get(get(mc.gui.screen(), "board"), "carried");
+		});
+	}
+
+	/** Creative search finds items by id without a colon (FullTextSearchTreeMixin), also with a space for "_". */
+	private static void checkCreativeSearch(ClientGameTestContext context) {
+		String found = context.computeOnClient(mc -> {
+			java.util.List<net.minecraft.world.item.ItemStack> items = java.util.List.of(
+				new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND_SWORD),
+				new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.STONE));
+			var tree = new net.minecraft.client.searchtree.FullTextSearchTree<net.minecraft.world.item.ItemStack>(
+				st -> java.util.stream.Stream.of(st.is(net.minecraft.world.item.Items.STONE) ? "Stein" : "Diamantschwert"), st -> java.util.stream.Stream.of(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(st.getItem())), items);
+			return tree.search("diamond").size() + "/" + tree.search("diamond sword").size() + "/" + tree.search("schwert").size();
+		});
+		System.out.println("[search-test] diamond/diamond sword/schwert: " + found);
+		if (!found.equals("1/1/1")) throw new AssertionError("Creative search by id: " + found);
+	}
+
+	/**
+	 * Inventory tools (ContainerTools) in the real inventory and a chest: Ctrl + middle click takes one, the trash can
+	 * deletes the cursor stack, Shift + middle click copies into the other inventory, the Delete key deletes.
+	 */
+	private static void checkInventoryTools(ClientGameTestContext context, TestSingleplayerContext world) {
+		de.cubenation.itemstudio.ui.SlotBoard.DESTROYED.clear();
+		world.getServer().runCommand("clear @a");
+		world.getServer().runCommand("item replace entity @a inventory.0 with minecraft:emerald 5");
+		// a chest next to the player (in Creative the plain inventory screen turns into the creative one)
+		world.getServer().runCommand("execute at @p run setblock ~2 ~ ~ minecraft:chest");
+		world.getServer().runCommand("execute at @p run item replace block ~2 ~ ~ container.0 with minecraft:diamond 3");
+		context.waitTicks(10);
+		context.runOnClient(mc -> {
+			mc.gui.setScreen(null);
+			net.minecraft.core.BlockPos pos = mc.player.blockPosition().east(2);
+			mc.gameMode.useItemOn(mc.player, net.minecraft.world.InteractionHand.MAIN_HAND, new net.minecraft.world.phys.BlockHitResult(
+				net.minecraft.world.phys.Vec3.atCenterOf(pos), net.minecraft.core.Direction.UP, pos, false));
+		});
+		context.waitTicks(10);
+		java.util.List<String> got = new java.util.ArrayList<>();
+		hoverInv(context, 9);
+		middle(context, CTRL);
+		context.waitTicks(10);
+		got.add("one: " + inv(context));
+		hoverInv(context, 10);
+		context.getInput().pressMouse(LEFT);   // pick the copy up
+		context.waitTicks(3);
+		hoverTrash(context);
+		context.getInput().pressMouse(LEFT);
+		context.waitTicks(5);
+		got.add("trashed: " + inv(context));
+		hoverInv(context, 9);
+		middle(context, SHIFT);
+		context.waitTicks(10);
+		got.add("stackIntoChest: " + inv(context));
+		hoverInv(context, 9);
+		context.getInput().pressKey(InputConstants.KEY_DELETE);
+		context.waitTicks(5);
+		got.add("deleted: " + inv(context));
+		hoverMenuSlot(context, 0);
+		middle(context, SHIFT);
+		context.waitTicks(10);
+		got.add("stackFromChest: " + inv(context));
+		hoverMenuSlot(context, 0);
+		context.getInput().pressKey(InputConstants.KEY_DELETE);
+		context.waitTicks(5);
+		got.add("chestDeleted: " + inv(context));
+		hoverInv(context, 9);
+		middle(context, CTRL | SHIFT);
+		context.waitTicks(10);
+		got.add("oneIntoChest: " + inv(context));
+		hoverTrash(context);
+		context.getInput().pressMouse(LEFT);   // empty cursor: open the recently deleted items
+		context.waitTicks(3);
+		context.takeScreenshot("container_trash");
+		context.getInput().pressMouse(LEFT);   // close it again: the trash can tooltip
+		context.waitTicks(3);
+		context.takeScreenshot("container_trash_tooltip");
+		context.runOnClient(mc -> mc.gui.setScreen(null));
+		String report = String.join(" | ", got);
+		System.out.println("[slots-test] inventory tools: " + report);
+		String expect = String.join(" | ",
+			"one: inv9=5 emerald inv10=1 emerald carried=0 air chest0=3 diamond chest1=0 air bin=0",
+			"trashed: inv9=5 emerald inv10=0 air carried=0 air chest0=3 diamond chest1=0 air bin=1",
+			"stackIntoChest: inv9=5 emerald inv10=0 air carried=0 air chest0=3 diamond chest1=64 emerald bin=1",
+			"deleted: inv9=0 air inv10=0 air carried=0 air chest0=3 diamond chest1=64 emerald bin=1",
+			"stackFromChest: inv9=64 diamond inv10=0 air carried=0 air chest0=3 diamond chest1=64 emerald bin=1",
+			"chestDeleted: inv9=64 diamond inv10=0 air carried=0 air chest0=0 air chest1=64 emerald bin=2",
+			"oneIntoChest: inv9=64 diamond inv10=0 air carried=0 air chest0=1 diamond chest1=64 emerald bin=2");
+		if (!report.equals(expect)) throw new AssertionError("Inventory tools:\n  got    " + report + "\n  wanted " + expect);
+	}
+
+	private static final int MIDDLE = 2;
+	// SDL modifier bits as in InputWithModifiers: shift 0x3, ctrl 0xC0
+	private static final int SHIFT = 3;
+	private static final int CTRL = 192;
+
+	/**
+	 * Middle click with modifiers at the cursor. The test input does not pass held modifier keys on to mouse events, so
+	 * this calls ContainerTools' handler the way Fabric's click hook does.
+	 */
+	private static void middle(ClientGameTestContext context, int mods) {
+		context.runOnClient(mc -> {
+			double scale = mc.getWindow().getGuiScale();
+			double x = mc.mouseHandler.xpos() / scale;
+			double y = mc.mouseHandler.ypos() / scale;
+			var event = new net.minecraft.client.input.MouseButtonEvent(x, y, new net.minecraft.client.input.MouseButtonInfo(MIDDLE, mods));
+			try {
+				var m = de.cubenation.itemstudio.ContainerTools.class.getDeclaredMethod("middleClick", net.minecraft.client.Minecraft.class,
+					net.minecraft.client.gui.screens.inventory.AbstractContainerScreen.class, net.minecraft.client.input.MouseButtonEvent.class);
+				m.setAccessible(true);
+				if (!(boolean) m.invoke(null, mc, mc.gui.screen(), event)) throw new AssertionError("middle click not handled");
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+		});
+	}
+
+	private static void withKey(ClientGameTestContext context, int key, Runnable action) {
+		context.getInput().holdKey(key);
+		context.waitTick();
+		action.run();
+		context.waitTick();
+		context.getInput().releaseKey(key);
+	}
+
+	private static String inv(ClientGameTestContext context) {
+		return context.computeOnClient(mc -> {
+			var inv = mc.player.getInventory();
+			var screen = mc.gui.screen();
+			String chest = "-";
+			String carried = "0 air";
+			if (screen instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?> acs) {
+				carried = s(acs.getMenu().getCarried());
+				if (acs.getMenu() instanceof net.minecraft.world.inventory.ChestMenu) {
+					chest = s(acs.getMenu().getSlot(0).getItem()) + " chest1=" + s(acs.getMenu().getSlot(1).getItem());
+				}
+			}
+			return "inv9=" + s(inv.getItem(9)) + " inv10=" + s(inv.getItem(10)) + " carried=" + carried + " chest0=" + chest
+				+ " bin=" + de.cubenation.itemstudio.ui.SlotBoard.DESTROYED.size();
+		});
+	}
+
+	private static String s(net.minecraft.world.item.ItemStack st) {
+		return st.getCount() + " " + net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(st.getItem()).getPath();
+	}
+
+	private static void hoverInv(ClientGameTestContext context, int invIdx) {
+		hover(context, menu -> {
+			for (var slot : menu.slots) {
+				if (slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == invIdx) return slot;
+			}
+			throw new IllegalStateException("no inventory slot " + invIdx);
+		});
+	}
+
+	private static void hoverMenuSlot(ClientGameTestContext context, int index) {
+		hover(context, menu -> menu.getSlot(index));
+	}
+
+	private static void hover(ClientGameTestContext context,
+		java.util.function.Function<net.minecraft.world.inventory.AbstractContainerMenu, net.minecraft.world.inventory.Slot> find) {
+		double[] pos = context.computeOnClient(mc -> {
+			var acs = (net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) mc.gui.screen();
+			var acc = (de.cubenation.itemstudio.mixin.AbstractContainerScreenAccessor) acs;
+			var slot = find.apply(acs.getMenu());
+			double scale = mc.getWindow().getGuiScale();
+			return new double[]{(acc.itemstudio$leftPos() + slot.x + 8) * scale, (acc.itemstudio$topPos() + slot.y + 8) * scale};
+		});
+		context.getInput().setCursorPos(pos[0], pos[1]);
+		context.waitTicks(2);
+	}
+
+	/** Top of the trash can: in line with the hotbar row. */
+	private static int trashTop(net.minecraft.client.Minecraft mc) {
+		var acs = (net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) mc.gui.screen();
+		var acc = (de.cubenation.itemstudio.mixin.AbstractContainerScreenAccessor) acs;
+		for (var slot : acs.getMenu().slots) {
+			if (slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 0) return acc.itemstudio$topPos() + slot.y - 1;
+		}
+		throw new IllegalStateException("no hotbar");
+	}
+
+	private static void hoverTrash(ClientGameTestContext context) {
+		double[] pos = context.computeOnClient(mc -> {
+			var acc = (de.cubenation.itemstudio.mixin.AbstractContainerScreenAccessor) mc.gui.screen();
+			double scale = mc.getWindow().getGuiScale();
+			return new double[]{(acc.itemstudio$leftPos() + acc.itemstudio$imageWidth() + 4 + 9) * scale,
+				(trashTop(mc) + 9) * scale};
+		});
+		context.getInput().setCursorPos(pos[0], pos[1]);
+		context.waitTicks(2);
+	}
+
+	/** Clicks the edited slot with the given key. */
+	private static void click(ClientGameTestContext context, int key, int button) {
+		click(context, "EDIT", key, button);
+	}
+
+	private static void click(ClientGameTestContext context, String kind, int key, int button) {
+		double[] pos = context.computeOnClient(mc -> {
+			Object board = get(mc.gui.screen(), "board");
+			for (Object slot : (java.util.List<?>) get(board, "slots")) {
+				if ((int) get(slot, "key") == key && get(slot, "kind").toString().equals(kind)) {
+					double scale = mc.getWindow().getGuiScale();
+					return new double[]{((int) get(slot, "x") + 8) * scale, ((int) get(slot, "y") + 8) * scale};
+				}
+			}
+			throw new IllegalStateException("no slot " + key);
+		});
+		context.getInput().setCursorPos(pos[0], pos[1]);
+		context.waitTick();
+		context.getInput().pressMouse(button);
+		context.waitTick();
 	}
 
 	private static float yaw(ClientGameTestContext context) {

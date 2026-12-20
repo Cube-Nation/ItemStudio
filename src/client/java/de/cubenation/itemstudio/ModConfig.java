@@ -51,6 +51,8 @@ public class ModConfig {
 	 * 1 = "✎ Text Studio" with grey frame, 2 = small "✎" only.
 	 */
 	public int chatTextStudioButtonStyle = 0;
+	/** Trash can next to inventory and container screens: 0 = slot with frame, 1 = icon only, 2 = off. */
+	public int containerTrash = 0;
 
 	/**
 	 * Map centres, keyed "world|mapId" (the server never sends them to the client). {@code kind}: "detected" (found

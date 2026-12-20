@@ -98,7 +98,7 @@ public final class EntityPreview {
 
 	/** Starts a drag on a left click inside the preview; a double click resets the view. */
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (event.button() != 0 || !contains(event.x(), event.y())) return false;
+		if (event.button() != com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT || !contains(event.x(), event.y())) return false;
 		if (doubleClick) {
 			yaw = DEFAULT_YAW;
 			pitch = DEFAULT_PITCH;

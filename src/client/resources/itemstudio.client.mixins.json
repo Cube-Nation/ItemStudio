@@ -13,7 +13,9 @@
 		"MultilineTextFieldAccessor",
 		"SlotWrapperAccessor",
 		"KeyboardHandlerMixin",
-		"ClientMannequinMixin"
+		"ClientMannequinMixin",
+		"FullTextSearchTreeMixin",
+		"AbstractContainerScreenAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 1

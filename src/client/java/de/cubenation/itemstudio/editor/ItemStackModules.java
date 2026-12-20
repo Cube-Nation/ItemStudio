@@ -64,7 +64,6 @@ public final class ItemStackModules {
 		private final Function<Object, ItemStack> read;
 		private final Function<ItemStackTemplate, Object> write;
 		private final ItemStack fallback;
-		private ItemStack shown = ItemStack.EMPTY;
 
 		SingleStackModule(DataComponentType<?> type, String label, String help, Function<Object, ItemStack> read,
 						  Function<ItemStackTemplate, Object> write, ItemStack fallback) {
@@ -102,42 +101,11 @@ public final class ItemStackModules {
 		@Override
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
 			ItemStack cur = current(ctx);
-			shown = cur;
-			ItemStack[] working = {cur.copy()};
-			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x + 24, y, width - 24);
+			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
 			form.note(help);
-			form.dropdown(label, "Choose the item (search by name or id).", Choices.items(),
-				BuiltInRegistries.ITEM.getKey(cur.getItem()).toString(), cur.getHoverName().getString(), false, e -> {
-					Identifier rl = Identifier.tryParse(e.id());
-					if (rl == null) return;
-					BuiltInRegistries.ITEM.getOptional(rl).filter(i -> i != Items.AIR)
-						.ifPresent(item -> commit(ctx, withItem(working[0], item), true));
-				});
-			StyledButton inv = form.button("⬇ From inventory…", "Use a copy of a stack from your inventory (count and components included)",
-				0xFF4ADE80, () -> de.cubenation.itemstudio.ui.InventoryPicker.open(picked -> commit(ctx, picked, true)));
-			inv.active = de.cubenation.itemstudio.ui.InventoryPicker.available();
-			form.number("Count", "Stack size (1 – 99).", cur.getCount(), 1, 99, 1, true, v -> {
-				working[0].setCount((int) v);
-				commit(ctx, working[0], false);
-			});
-			int changed = cur.getComponentsPatch().size();
-			form.button("Edit components… (" + changed + " changed)", "Open this stack in a nested inspector (name, enchantments, …). "
-				+ "Use \"Save to parent\" there to come back.", 0xFF38BDF8, () -> Minecraft.getInstance().gui.setScreen(
-				new ItemComponentInspectorScreen(Minecraft.getInstance().gui.screen(), working[0], label.toLowerCase(),
-					edited -> commit(ctx, edited, true))));
+			form.item(label, help, cur, 99, false, picked -> commit(ctx, picked, true));
 		}
 
-		@Override
-		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
-			if (!shown.isEmpty()) {
-				graphics.fill(x, y, x + 20, y + 20, 0xFF1E293B);
-				graphics.item(shown, x + 2, y + 2);
-				graphics.itemDecorations(ctx.font(), shown, x + 2, y + 2);
-				if (mouseX >= x && mouseX < x + 20 && mouseY >= y && mouseY < y + 20) {
-					graphics.setTooltipForNextFrame(ctx.font(), shown, mouseX, mouseY);
-				}
-			}
-		}
 	}
 
 	// ------------------------------------------------------------------ several stacks, studio

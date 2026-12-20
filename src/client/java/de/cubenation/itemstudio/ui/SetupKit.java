@@ -160,15 +160,6 @@ public final class SetupKit {
 		form.gap(24);
 	}
 
-	/** Item picker row with a "none" option. */
-	public static void itemRow(FormBuilder form, String label, String tooltip, String current, String noneLabel,
-							   java.util.function.Consumer<String> onPick) {
-		List<RegistrySearchList.Entry> opts = new ArrayList<>();
-		opts.add(RegistrySearchList.Entry.of(NONE, noneLabel));
-		opts.addAll(Choices.items());
-		form.dropdown(label, tooltip, opts, current, NONE.equals(current) ? noneLabel : itemName(current), true, e -> onPick.accept(e.id()));
-	}
-
 	/** Attribute ids with or without the minecraft: namespace compare equal. */
 	public static String norm(String id) {
 		return id == null ? "" : id.startsWith("minecraft:") ? id.substring(10) : id;

@@ -329,6 +329,31 @@ public class FormBuilder {
 		return box;
 	}
 
+	/**
+	 * Row with an item stack: shows the item (its tooltip on hover). Clicking it opens an {@link ItemSlotScreen} with the
+	 * usual slot controls (inventory, search, count); ✎ opens the stack in a nested inspector right away.
+	 * {@code onChange} gets the new stack (EMPTY if cleared and {@code allowEmpty}).
+	 */
+	public StyledButton item(String label, String tooltip, net.minecraft.world.item.ItemStack current, int max, boolean allowEmpty,
+							 Consumer<net.minecraft.world.item.ItemStack> onChange) {
+		int cy = beginRow(label, tooltip);
+		int w = controlW();
+		boolean has = current != null && !current.isEmpty();
+		int editW = has ? 20 : 0;
+		String name = has ? current.getHoverName().getString() + (current.getCount() > 1 ? " ×" + current.getCount() : "") : "Empty — choose…";
+		StyledButton btn = new StyledButton(controlX(), cy, w - editW, 18, Component.literal(cut(font, name, w - editW - 26)),
+			() -> ItemSlotScreen.open(label, tooltip, current, max, allowEmpty, onChange), 0xFF38BDF8).withItem(current);
+		if (!has && tooltip != null) btn.withTooltipText(tooltip);
+		adder.accept(btn);
+		if (has) {
+			adder.accept(new StyledButton(controlX() + w - 18, cy, 18, 18, Component.literal("✎"),
+				() -> StackDetails.edit(net.minecraft.client.Minecraft.getInstance().gui.screen(), current, label.toLowerCase(Locale.ROOT), onChange), 0xFF38BDF8)
+				.withTooltipText("Edit this item’s components (name, enchantments, …) in a nested inspector"));
+		}
+		endRow();
+		return btn;
+	}
+
 	/** Row with a button that shows the current value and opens an editor for it (e.g. Text Studio). */
 	public StyledButton valueButton(String label, String tooltip, String value, int accent, Runnable onClick) {
 		int cy = beginRow(label, tooltip);

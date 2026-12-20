@@ -188,9 +188,14 @@ public final class SyncHandler {
 		if (player == null || mc.gameMode == null || !target.supportsCreativeSync()) {
 			return new ApplyResult(false, "No player / invalid slot.");
 		}
+		// the server refuses (or can't even read: over 99 = disconnect) a stack above its stack size
+		if (!stack.isEmpty() && (stack.getCount() > 99 || stack.getCount() > stack.getMaxStackSize())) {
+			return new ApplyResult(false, "Too many items for one slot (" + stack.getCount() + " > " + Math.min(99, stack.getMaxStackSize())
+				+ "): lower the count or raise max_stack_size.");
+		}
 		if (player.hasInfiniteMaterials()) {
 			ItemStack copy = stack.copy();
-			String problem = encodeProblem(mc, copy);
+			String problem = copy.isEmpty() ? null : encodeProblem(mc, copy);
 			if (problem != null) {
 				return new ApplyResult(false, problem);
 			}
@@ -199,10 +204,15 @@ public final class SyncHandler {
 			return new ApplyResult(true, "Copied to " + target.displayLabel() + ".");
 		}
 		if (ModConfig.get().allowCommandFallback && hasCommandPermission(mc, player) && player.connection != null) {
-			String give = ComponentCodecHelper.buildGiveCommand(stack, registries);
-			String itemArg = give.substring("/give @s ".length());
-			if (stack.getCount() <= 1) {
-				itemArg += " 1";
+			String itemArg;
+			if (stack.isEmpty()) {
+				itemArg = "minecraft:air";
+			} else {
+				String give = ComponentCodecHelper.buildGiveCommand(stack, registries);
+				itemArg = give.substring("/give @s ".length());
+				if (stack.getCount() <= 1) {
+					itemArg += " 1";
+				}
 			}
 			String cmd = itemCommand(mc) + " replace entity @s " + target.commandSlotName() + " with " + itemArg;
 			if (cmd.length() + 1 > MAX_CHAT_COMMAND_LENGTH) {
@@ -236,6 +246,10 @@ public final class SyncHandler {
 	 * disconnects the player. Returns null if the stack can be sent, otherwise a message for the user.
 	 */
 	private static String encodeProblem(Minecraft mc, ItemStack stack) {
+		// the packet reads counts 1-99 only: anything above disconnects the player
+		if (stack.getCount() > 99) {
+			return "Too many items for one slot (" + stack.getCount() + " > 99).";
+		}
 		if (mc.player == null || mc.player.connection == null) {
 			return null;
 		}

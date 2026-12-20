@@ -141,6 +141,14 @@ public class StyledButton extends AbstractButton {
 		return this;
 	}
 
+	private net.minecraft.world.item.ItemStack itemIcon;
+
+	/** Draws the item at the left edge (label moves right) and shows its tooltip while hovered. */
+	public StyledButton withItem(net.minecraft.world.item.ItemStack stack) {
+		this.itemIcon = stack == null || stack.isEmpty() ? null : stack;
+		return this;
+	}
+
 	public StyledButton setHighlighted(boolean highlighted) {
 		this.highlighted = highlighted;
 		return this;
@@ -212,6 +220,12 @@ public class StyledButton extends AbstractButton {
 			drawPixels(graphics, ICON_CHEVRON, divX + 1 + (14 - cw) / 2, y + (h - ICON_CHEVRON.length) / 2,
 				this.active ? (this.isHoveredOrFocused() ? 0xFFFFFFFF : 0xFF94A3B8) : 0xFF64748B);
 			w -= 15;
+		}
+		if (itemIcon != null) {
+			graphics.item(itemIcon, x + 2, y + (h - 16) / 2);
+			if (this.isHovered()) graphics.setTooltipForNextFrame(font, itemIcon, mouseX, mouseY);
+			x += 18;
+			w -= 18;
 		}
 		if (pixelIcon != null) {
 			drawPixels(graphics, pixelIcon, x + (w - pixelIcon[0].length()) / 2, y + (h - pixelIcon.length) / 2, iconColor);

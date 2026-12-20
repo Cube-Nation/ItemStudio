@@ -25,6 +25,9 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
   buttons first and give the rest to flexible elements; shorten labels or switch to icons (with the full text in the
   tooltip) instead of letting widgets overlap. `StyledButton` already cuts labels that don't fit with "…".
 - **Consistent buttons:** primary action and Cancel/Close top right in every screen.
+- **Item stacks always go through slots:** `SlotScreen`/`SlotBoard` (inventory-style controls, inventory and search
+  palette) for several stacks, `FormBuilder.item(...)` for a single one. No item dropdowns for stacks.
+- **Mouse buttons:** 26.3 numbers them like SDL (left 1, middle 2, right 3); compare with `InputConstants.MOUSE_BUTTON_*`.
 - Java strings: don't produce literal newlines via shell heredocs; use `\n`. Source files contain real Unicode
   characters (✎, ★, …) as well as `\uXXXX` escapes.
 - Commit and push only when the user asks.
@@ -38,6 +41,8 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 ./gradlew.bat runClientGameTest -Pshots=entity,pose -Psizes=427   # only shots whose name contains a word, only these GUI widths (800/480/427)
 ./gradlew.bat runClientGameTest -Pshots=fields    # regression check after a Minecraft update (see below)
 ./gradlew.bat runClientGameTest -Pshots=preview   # entity preview: drag to turn, mannequin skin (needs internet)
+./gradlew.bat runClientGameTest -Pshots=slots     # slot controls (shadow, trash can) and the inventory tools in a chest (Delete key, Ctrl/Shift + middle click)
+./gradlew.bat runClientGameTest -Pshots=search    # creative search also finds item ids without a colon
 ./gradlew.bat updateScreenshots     # copy the README images to docs/screenshots
 ```
 

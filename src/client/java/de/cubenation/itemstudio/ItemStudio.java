@@ -42,6 +42,7 @@ public class ItemStudio implements ClientModInitializer {
 			InputConstants.UNKNOWN.getValue(),
 			category
 		));
+		ContainerTools.register(category);
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			if (!ModConfig.get().enabled || client.player == null) {

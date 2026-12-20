@@ -6,7 +6,6 @@ import de.cubenation.itemstudio.entity.EntityField.Choice;
 import de.cubenation.itemstudio.entity.EntityField.Kind;
 import de.cubenation.itemstudio.ui.Choices;
 import de.cubenation.itemstudio.ui.FormBuilder;
-import de.cubenation.itemstudio.ui.InventoryPicker;
 import de.cubenation.itemstudio.ui.ProfileForm;
 import de.cubenation.itemstudio.ui.StyledButton;
 import net.minecraft.core.Registry;
@@ -591,28 +590,10 @@ public final class EntityFields {
 		ItemStack current = edit.stored("Item") instanceof CompoundTag c
 			? ItemStack.CODEC.parse(edit.registries().createSerializationContext(NbtOps.INSTANCE), c).result().orElse(ItemStack.EMPTY)
 			: ItemStack.EMPTY;
-		String shown = current.isEmpty() ? "Empty" : current.getHoverName().getString();
-		form.dropdown("Item", "Item shown in the frame.", Choices.items(),
-			current.isEmpty() ? "" : BuiltInRegistries.ITEM.getKey(current.getItem()).toString(), shown, false, e -> {
-				Identifier id = Identifier.tryParse(e.id());
-				if (id != null) setFrameItem(edit, new ItemStack(BuiltInRegistries.ITEM.getValue(id)));
-				rebuild.run();
-			});
-		int x = form.x();
-		int w = form.width();
-		int half = (w - 4) / 2;
-		if (InventoryPicker.available()) {
-			form.adder().accept(new StyledButton(x, form.y(), half, 18, Component.literal("From inventory…"), () ->
-				InventoryPicker.open(picked -> {
-					setFrameItem(edit, picked.copyWithCount(1));
-					rebuild.run();
-				}), 0xFF4ADE80).withTooltipText("Use an item from your inventory, with all its components"));
-		}
-		form.adder().accept(new StyledButton(x + half + 4, form.y(), w - half - 4, 18, Component.literal("Empty"), () -> {
-			edit.remove("Item");
+		form.item("Item", "Item shown in the frame (one item; it keeps all its components).", current, 1, true, picked -> {
+			setFrameItem(edit, picked);
 			rebuild.run();
-		}, 0xFFF87171).withTooltipText("No item in the frame"));
-		form.gap(22);
+		});
 	}
 
 	private static void setFrameItem(EntityEdit edit, ItemStack stack) {

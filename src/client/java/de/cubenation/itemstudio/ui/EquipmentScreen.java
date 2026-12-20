@@ -2,10 +2,7 @@ package de.cubenation.itemstudio.ui;
 
 import de.cubenation.itemstudio.editor.RegistrySearchList;
 import de.cubenation.itemstudio.entity.EntityEdit;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.FloatTag;
 import net.minecraft.nbt.IntTag;
@@ -22,127 +19,111 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * Items an entity spawns with ({@code equipment}), arranged like a body: head on top, hands left and right of the
- * chest, body/saddle below. Mobs also get the drop chance per slot ({@code drop_chances}); armor stands get the slot
- * lock ({@code DisabledSlots}) per slot. Works on a copy of the entity data; Done hands it back.
+ * Items an entity spawns with ({@code equipment}) as inventory slots ({@link SlotBoard} controls): head on top,
+ * hands left and right of the chest, body/saddle below; on small screens two rows. Mobs also get the drop chance per
+ * slot ({@code drop_chances}); armor stands get the slot lock ({@code DisabledSlots}) per slot. Works on a copy of
+ * the entity data; Done hands it back.
  */
-public class EquipmentScreen extends Screen {
-	private static final int COL_BG_OUTER = 0xEE0F172A;
-	private static final int COL_BG_PANE = 0xDD111827;
-	private static final int COL_BORDER = 0xFF334155;
-	private static final int COL_TEXT = 0xFFF1F5F9;
-	private static final int COL_MUTED = 0xFF94A3B8;
-	private static final String[][] GRID = {
+public class EquipmentScreen extends SlotScreen {
+	private static final String[][] BODY = {
 		{null, "head", null},
 		{"mainhand", "chest", "offhand"},
 		{"body", "legs", "saddle"},
 		{null, "feet", null},
 	};
+	private static final String[][] COMPACT = {
+		{"head", "chest", "legs", "feet"},
+		{"mainhand", "offhand", "body", "saddle"},
+	};
+	private static final List<String> ORDER = List.of("mainhand", "offhand", "head", "chest", "legs", "feet", "body", "saddle");
 	/** Default drop chance of mob equipment (Mob.DEFAULT_EQUIPMENT_DROP_CHANCE). */
 	private static final float DEFAULT_DROP = 0.085f;
+	private static final int GAP = 2;
 
-	private final Screen parent;
 	private final EntityEdit edit;
 	private final boolean armorStand;
 	private final Consumer<CompoundTag> onDone;
-	private String selected;
-
-	private int panelX, panelY, panelW, panelH;
-	private int gridX, gridY, tile, gap;
-	private int formX, formY, formW, formH;
 	private final List<String> usable = new ArrayList<>();
 
 	public EquipmentScreen(Screen parent, EntityEdit source, boolean armorStand, Consumer<CompoundTag> onDone) {
-		super(Component.literal("Equipment"));
-		this.parent = parent;
+		super(parent, Component.literal("Equipment"));
 		this.edit = new EntityEdit(source.data().copy(), source.probe(), source.registries());
 		this.armorStand = armorStand;
 		this.onDone = onDone;
-		for (String[] row : GRID) {
-			for (String id : row) {
-				if (id != null && source.probe().canUseSlot(EquipmentSlot.byName(id))) usable.add(id);
-			}
+		for (String id : ORDER) {
+			if (source.probe().canUseSlot(EquipmentSlot.byName(id))) usable.add(id);
 		}
-		this.selected = usable.contains("mainhand") ? "mainhand" : usable.isEmpty() ? null : usable.getFirst();
+		board.select(usable.isEmpty() ? -1 : ORDER.indexOf(usable.getFirst()));
 	}
 
 	@Override
-	protected void init() {
-		this.clearWidgets();
-		int marginX = Math.max(8, Math.min(30, this.width / 16));
-		int marginY = Math.max(8, Math.min(20, this.height / 18));
-		panelX = marginX;
-		panelY = marginY;
-		panelW = this.width - marginX * 2;
-		panelH = this.height - marginY * 2;
-		int right = panelX + panelW - 8;
-		this.addRenderableWidget(new StyledButton(right - 62, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose)
-			.withTooltipText("Discard the changes made here"));
-		this.addRenderableWidget(new StyledButton(right - 62 - 68, panelY + 8, 62, 18, Component.literal("Done"), () -> {
-			onDone.accept(edit.data());
-			onClose();
-		}, 0xFF22C55E).withTooltipText("Keep the equipment"));
-
-		int bodyY = panelY + 34;
-		int bodyH = panelY + panelH - 8 - bodyY;
-		gap = 4;
-		tile = Math.max(20, Math.min(34, (bodyH - 16 - gap * 3) / 4));
-		int gridW = tile * 3 + gap * 2;
-		gridX = panelX + 8 + 8;
-		gridY = bodyY + 8;
-		for (int r = 0; r < GRID.length; r++) {
-			for (int c = 0; c < 3; c++) {
-				String id = GRID[r][c];
-				if (id == null || !usable.contains(id)) continue;
-				StyledButton b = new StyledButton(gridX + c * (tile + gap), gridY + r * (tile + gap), tile, tile, Component.empty(), () -> {
-					selected = id;
-					this.init();
-				}).setHighlighted(id.equals(selected));
-				b.withTooltipText(SlotPickerScreen.label(id) + ": " + itemName(stackIn(id)));
-				this.addRenderableWidget(b);
-			}
-		}
-
-		formX = gridX + gridW + 16;
-		formY = bodyY;
-		formW = right - formX;
-		formH = bodyH;
-		if (selected != null) buildSlotForm();
+	protected String saveLabel() {
+		return "Done";
 	}
 
-	private void buildSlotForm() {
-		String slot = selected;
-		FormBuilder form = new FormBuilder(this.font, this::addRenderableWidget, formX + 8, formY + 8, formW - 16);
-		form.heading(SlotPickerScreen.label(slot));
-		ItemStack current = stackIn(slot);
-		List<RegistrySearchList.Entry> items = new ArrayList<>();
-		items.add(RegistrySearchList.Entry.of("", "Empty"));
-		items.addAll(Choices.items());
-		form.dropdown("Item", "Item in this slot.", items, current.isEmpty() ? "" : BuiltInRegistries.ITEM.getKey(current.getItem()).toString(),
-			itemName(current), false, e -> {
-				Identifier id = Identifier.tryParse(e.id());
-				setStack(slot, e.id().isEmpty() || id == null ? ItemStack.EMPTY : new ItemStack(BuiltInRegistries.ITEM.getValue(id)));
-				this.init();
-			});
-		int x = form.x();
-		int w = form.width();
-		int half = (w - 4) / 2;
-		StyledButton inv = new StyledButton(x, form.y(), half, 18, Component.literal("From inventory…"), () ->
-			InventoryPicker.open(picked -> {
-				setStack(slot, picked.copy());
-				this.init();
-			}), 0xFF4ADE80).withTooltipText("Use an item from your inventory, with all its components");
-		inv.active = InventoryPicker.available();
-		this.addRenderableWidget(inv);
-		StyledButton comps = new StyledButton(x + half + 4, form.y(), w - half - 4, 18, Component.literal("Components…"), () ->
-			Minecraft.getInstance().gui.setScreen(new ItemComponentInspectorScreen(this, current.copy(), SlotPickerScreen.label(slot), edited -> {
-				setStack(slot, edited);
-				this.init();
-			})), 0xFF38BDF8).withTooltipText("Open this item in a nested inspector: name, enchantments, trims, …");
-		comps.active = !current.isEmpty();
-		this.addRenderableWidget(comps);
-		form.gap(22);
+	@Override
+	protected void save() {
+		onDone.accept(edit.data());
+	}
 
+	@Override
+	protected String subtitle() {
+		int n = 0;
+		for (String id : usable) {
+			if (!stackIn(id).isEmpty()) n++;
+		}
+		return n + " / " + usable.size() + " slots filled";
+	}
+
+	@Override
+	protected int wantedEditHeight() {
+		return BODY.length * (SlotBoard.CELL + GAP) - GAP;
+	}
+
+	@Override
+	protected void buildSlots() {
+		int cell = SlotBoard.CELL + GAP;
+		String[][] grid = editH >= BODY.length * cell - GAP ? BODY : COMPACT;
+		int cols = grid[0].length;
+		int gx = editX + (editW - (cols * cell - GAP)) / 2;
+		int gy = editY + Math.max(0, (editH - (grid.length * cell - GAP)) / 2);
+		for (int r = 0; r < grid.length; r++) {
+			for (int c = 0; c < cols; c++) {
+				String id = grid[r][c];
+				if (id == null || !usable.contains(id)) continue;
+				board.edit(ORDER.indexOf(id), gx + c * cell, gy + r * cell, () -> stackIn(id), s -> setStack(id, s))
+					.icon(icon(id)).emptyTip(SlotPickerScreen.label(id) + ": empty");
+			}
+		}
+	}
+
+	private static Identifier icon(String slot) {
+		return switch (slot) {
+			case "head" -> SlotBoard.HELMET;
+			case "chest" -> SlotBoard.CHESTPLATE;
+			case "legs" -> SlotBoard.LEGGINGS;
+			case "feet" -> SlotBoard.BOOTS;
+			case "offhand" -> SlotBoard.SHIELD;
+			case "mainhand" -> SlotBoard.SWORD;
+			case "saddle" -> SlotBoard.SADDLE;
+			default -> SlotBoard.HORSE_ARMOR;
+		};
+	}
+
+	@Override
+	protected void buildDetails(FormBuilder form) {
+		if (usable.isEmpty()) {
+			form.note("This entity has no equipment slots.");
+			return;
+		}
+		int sel = board.selected();
+		if (sel < 0 || sel >= ORDER.size() || !usable.contains(ORDER.get(sel))) {
+			form.note("Click a slot to see it here.");
+			return;
+		}
+		String slot = ORDER.get(sel);
+		form.heading(SlotPickerScreen.label(slot));
+		StackDetails.build(form, this, stackIn(slot), SlotPickerScreen.label(slot).toLowerCase(), 99, s -> setStack(slot, s), this::rebuild);
 		if (edit.probe().is(Mob.class)) {
 			String path = "drop_chances." + slot;
 			double chance = edit.stored(path) instanceof NumericTag n ? n.doubleValue() : DEFAULT_DROP;
@@ -218,45 +199,4 @@ public class EquipmentScreen extends Screen {
 			.ifPresent(tag -> edit.put(path, tag));
 	}
 
-	private static String itemName(ItemStack stack) {
-		return stack.isEmpty() ? "Empty" : stack.getHoverName().getString();
-	}
-
-	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		graphics.fill(0, 0, this.width, this.height, 0x88000000);
-		graphics.fill(panelX, panelY, panelX + panelW, panelY + panelH, COL_BG_OUTER);
-		graphics.outline(panelX, panelY, panelW, panelH, COL_BORDER);
-		graphics.text(this.font, "Equipment", panelX + 10, panelY + 13, COL_TEXT);
-		graphics.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
-		int gridW = tile * 3 + gap * 2;
-		graphics.fill(gridX - 8, formY, gridX + gridW + 8, formY + formH, COL_BG_PANE);
-		graphics.outline(gridX - 8, formY, gridW + 16, formH, COL_BORDER);
-		graphics.fill(formX, formY, formX + formW, formY + formH, COL_BG_PANE);
-		graphics.outline(formX, formY, formW, formH, COL_BORDER);
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-		for (int r = 0; r < GRID.length; r++) {
-			for (int c = 0; c < 3; c++) {
-				String id = GRID[r][c];
-				if (id == null || !usable.contains(id)) continue;
-				int tx = gridX + c * (tile + gap);
-				int ty = gridY + r * (tile + gap);
-				ItemStack s = stackIn(id);
-				if (!s.isEmpty()) {
-					graphics.item(s, tx + (tile - 16) / 2, ty + (tile - 16) / 2);
-				} else {
-					String l = SlotPickerScreen.label(id);
-					graphics.centeredText(this.font, FormBuilder.cut(this.font, l, tile - 2), tx + tile / 2, ty + (tile - 8) / 2, COL_MUTED);
-				}
-			}
-		}
-		if (usable.isEmpty()) {
-			graphics.text(this.font, "This entity has no equipment slots.", formX + 8, formY + 8, COL_MUTED);
-		}
-	}
-
-	@Override
-	public void onClose() {
-		Minecraft.getInstance().gui.setScreen(parent);
-	}
 }

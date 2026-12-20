@@ -1499,14 +1499,21 @@ public class TextStudioScreen extends Screen {
 								showToast("Hold an item in your main hand.");
 							}
 						}).withTooltipText("Use the item in your main hand (with all its components)"));
-						if (InventoryPicker.available()) {
-							this.addRenderableWidget(new StyledButton(popX + 72, popY + 60, 76, 15, Component.literal("\u2b07 Inventory\u2026"), () ->
-								InventoryPicker.open(stack -> {
+						this.addRenderableWidget(new StyledButton(popX + 72, popY + 60, 76, 15, Component.literal("Choose\u2026"), () -> {
+							net.minecraft.world.item.ItemStack current = net.minecraft.world.item.ItemStack.EMPTY;
+							try {
+								net.minecraft.world.item.ItemStackTemplate t = RichTextDocument.parseItemString(draftHoverItem);
+								if (t != null) current = t.create();
+							} catch (RuntimeException ignored) {
+								// the typed text is not a valid item yet: start empty
+							}
+							ItemSlotScreen.open("Hover item", "Item shown when hovering the text. Edit its components with \u270e Components.",
+								current, 99, false, stack -> {
 									if (!stack.isEmpty()) {
 										draftHoverItem = RichTextDocument.itemTemplateToString(net.minecraft.world.item.ItemStackTemplate.fromNonEmptyStack(stack));
 									}
-								})).withTooltipText("Pick an item from your inventory"));
-						}
+								});
+						}).withTooltipText("Pick the item from your inventory or all items, and edit its components"));
 					}
 					case "entity" -> {
 						int typeW = 96;

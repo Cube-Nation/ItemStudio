@@ -39,7 +39,7 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 | `death_protection` | Effektliste | 🟡 Cycle-Button, feste 30 s / Level 1 | 📘 gleiches Effekt-Studio wie `consumable` |
 | `use_cooldown` | Sekunden + Gruppe | ✅ | ✅ beschriftet |
 | `use_effects` | can_sprint, interact_vibrations, speed_multiplier | 🔶 (neu) | ✅ |
-| `use_remainder` | Item-Stack | 🔶 | ✅ inline: Item-Dropdown, Anzahl, „Edit components…“ (verschachtelter Inspector) |
+| `use_remainder` | Item-Stack | 🔶 | ✅ inline: Item-Feld (Klick öffnet den Einzel-Slot, ✎ den verschachtelten Inspector) |
 | `equippable` | 11 Felder | 🟡 4 von 11 Feldern, Slot als Cycle-Button | 📘 Equippable Studio mit allen 11 Feldern |
 | `can_break`, `can_place_on` | Block-Prädikate | 🟡 nur hinzufügen, keine Liste, kein Entfernen | ✅ Liste mit ×, Block- und Tag-Dropdown, Zusatzbedingungen bleiben erhalten |
 | `tool` | Regeln (Blöcke, Speed, Drops) + 3 Felder | 🔶 | 📘 Tool Studio (Regel-Presets, Blöcke per Tag oder Liste) |
@@ -154,15 +154,33 @@ Ersetzt jede Sound-Auswahl (alle Listen aus `Choices.sounds()`, erkannt am Typ `
 Formular für `entity_data` mit Tabs pro Bereich und 3D-Vorschau rechts (Drehen und Kippen per Ziehen um die Körpermitte, Doppelklick setzt zurück; liest die Maustaste auch direkt über SDL, falls andere Mods die Zieh-Ereignisse abfangen). Bei Spawn-Eiern wählt „Spawns“ den Typ. Felder stehen als Tabelle in `EntityFields`; ob ein Feld passt, entscheidet eine Probe-Entity des Typs (`EntityProbe`), die auch die echten Standardwerte liefert. Gespeichert werden nur Werte, die vom Standard abweichen; Auswahlfelder haben „Default“ (Schlüssel entfernt, das Spiel entscheidet beim Spawnen).
 
 - Allgemein: Name (Text Studio), Name immer sichtbar, Leuchten, Lautlos, Ohne Schwerkraft, Unverwundbar, Brennt optisch, Tags, Blickrichtung (Mobs)
-- Living: Ausrüstung (Popup `EquipmentScreen`: Slots wie ein Körper angeordnet, nur Slots, die der Typ nutzt; Item aus Liste/Inventar, verschachtelter Inspector; bei Mobs Drop-Chance, beim Rüstungsständer Sperre pro Slot), Effekte (Potion Studio im Modus „nur Effekte“), Gesundheit, Basiswerte Größe, Max. Gesundheit, Tempo, Rückstoßresistenz, Angriffsschaden
+- Living: Ausrüstung (Popup `EquipmentScreen`: Slots wie ein Körper angeordnet, auf kleinen Bildschirmen zwei Reihen, nur Slots, die der Typ nutzt; Inventar-Steuerung, verschachtelter Inspector; bei Mobs Drop-Chance, beim Rüstungsständer Sperre pro Slot), Effekte (Potion Studio im Modus „nur Effekte“), Gesundheit, Basiswerte Größe, Max. Gesundheit, Tempo, Rückstoßresistenz, Angriffsschaden
 - Mob: Ohne KI, Despawnt nie, Hebt Items auf, Linkshänder, Alter (Baby bleibt/wächst, Erwachsen)
 - Rüstungsständer: Unsichtbar, Klein, Arme, Ohne Bodenplatte, Marker, Slots sperren (alle Slots), Pose als Vorlage und im Pose Studio (`PoseScreen`: Körperteil wählen, X/Y/Z-Regler mit Live-Vorschau, Spiegeln, Arme an/aus)
-- Rahmen: Item (Liste oder Inventar), Drehung, Unsichtbar, Fixiert, Drop-Chance
+- Rahmen: Item (Item-Feld), Drehung, Unsichtbar, Fixiert, Drop-Chance
 - Mannequin: Profil (gleiches Formular wie Spielerkopf, `ProfileForm`; ein neuer Besitzer ersetzt auch einen eingefügten Skin), Skin-Teile, Haupthand, Pose, Unbeweglich, Beschreibung. Der Skin lädt auch in der Vorschau (Mixin `ClientMannequinMixin`, weil Vorschau-Entities nie ticken)
 - Minecart: Block im Wagen (über den Codec des Spiels gespeichert, 26.3 heißt der Schlüssel `id` statt `Name`), Blockhöhe, TNT-Zündzeit und Sprengkraft
 - Varianten: Wolf, Katze, Schwein, Kuh, Huhn, Frosch, Zombie-Nautilus, Schaf, Pferd, Lama, Papagei, Axolotl, Kaninchen, Fuchs, Mooshroom, Panda, Schleim/Magmawürfel, Creeper, Dorfbewohner, Shulker, Ziege, Schneegolem, Eisengolem
 - Regressionstest nach Minecraft-Updates: `EntityFieldsTest` (`runClientGameTest -Pshots=fields`) setzt jedes Feld auf jedem Typ, lädt und speichert die Entity und meldet Werte, die nicht zurückkommen.
 - Beim Speichern entfernt: `Pos`, `Motion`, `UUID`, `Passengers`; bei Rahmen/Gemälde `block_pos`/`Facing`/`facing`, beim Rüstungsständer `Rotation` (sonst wird die Entity verschoben oder gar nicht platziert).
+
+## Slots (`SlotScreen`, `SlotBoard`, `ItemPalette`)
+
+Alle Stellen mit Itemstacks bedienen sich gleich, wie das Kreativ-Inventar: Container/Bündel/Projektile (`ItemListStudioScreen`), Ausrüstung, Einzel-Items (`ItemSlotScreen` über `FormBuilder.item`: `use_remainder`, `sulfur_cube_content`, Rahmen-Item, „Leaves behind“ in den Food-Setups (jetzt ganzer Stack statt nur ID), Hover-Item im Text Studio).
+
+- Unten Reiter „Inventory“ (Kopie nehmen, Ablegen schreibt ins echte Inventar, nur Kreativ/OP) und „Search“ (Inhalt des Kreativ-Suchtabs, Tränke und Bücher inklusive).
+- Klick nehmen/ablegen/tauschen, Rechtsklick Hälfte/eins, Shift-Klick auf die andere Seite, Mittelklick voller Stapel, Mausrad Anzahl, Q/Entf leeren, Klick außerhalb des Fensters legt das Item am Cursor dorthin zurück, wo es herkam. „?“ oben zeigt die Steuerung.
+- Aus dem Inventar genommene Items lassen einen Schatten im Slot: in ein Feld = Kopie, auf einen anderen Inventar-Slot = verschieben, zurück auf den Schatten = zurücklegen.
+- Mülleimer neben der Suche zerstört das Item am Cursor (aus dem Inventar auch dort); mit leerem Cursor öffnet er ein Popup „Recently destroyed“ zum Zurückholen (bis Minecraft geschlossen wird).
+- Rechts: Item, Anzahl, „✎ Components…“ (verschachtelter Inspector, beliebig tief), Clear.
+- Test: `-Pshots=slots`.
+
+## Inventar-Werkzeuge (`ContainerTools`, alle Inventare und Container)
+
+- Entf (umbelegbar, „Delete item in inventories“) löscht den Stapel unter der Maus; Strg + Mitte nimmt ein Item, Shift + Mitte kopiert einen vollen Stapel ins andere Inventar, Strg + Shift + Mitte ein Item.
+- Mülleimer neben dem Fenster (Einstellung „Inventory trash can“: Slot, nur Icon, aus), Popup mit den zuletzt gelöschten Items, Klick legt sie zurück ins Inventar.
+- Kreativ oder OP (Kopieren nur Kreativ). Container-Slots werden über einen freien Inventar-Slot geleert, weil nur das eigene Inventar direkt geschrieben werden kann.
+- Test: `-Pshots=slots` (in einer Kiste); im Test kommen Strg/Shift nicht bei Mausklicks an, daher ruft er den Handler direkt auf.
 
 ## Noch offen
 

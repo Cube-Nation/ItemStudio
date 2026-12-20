@@ -63,18 +63,18 @@ final class FoodSetups {
 		}
 	}
 
-	static String remainderOf(ItemStack s, HolderLookup.Provider r) {
-		return SetupKit.compound(s, DataComponents.USE_REMAINDER, r).getStringOr("id", SetupKit.NONE);
+	static ItemStack remainderOf(ItemStack s, HolderLookup.Provider r) {
+		net.minecraft.world.item.component.UseRemainder u = s.get(DataComponents.USE_REMAINDER);
+		return u == null ? ItemStack.EMPTY : u.convertInto().create();
 	}
 
-	static void applyRemainder(ItemStack s, String id, HolderLookup.Provider r) {
-		if (SetupKit.NONE.equals(id)) {
+	static void applyRemainder(ItemStack s, ItemStack remainder, HolderLookup.Provider r) {
+		if (remainder.isEmpty()) {
 			s.remove(DataComponents.USE_REMAINDER);
 			return;
 		}
-		CompoundTag t = new CompoundTag();
-		t.putString("id", id);
-		SetupKit.put(s, DataComponents.USE_REMAINDER, t, r);
+		s.set(DataComponents.USE_REMAINDER, new net.minecraft.world.item.component.UseRemainder(
+			net.minecraft.world.item.ItemStackTemplate.fromNonEmptyStack(remainder)));
 	}
 
 	// ================================================================ Edible
@@ -83,7 +83,7 @@ final class FoodSetups {
 		private int nutrition = 4;
 		private double saturation = 2.4;
 		private boolean alwaysEdible;
-		private String remainder = SetupKit.NONE;
+		private ItemStack remainder = ItemStack.EMPTY;
 		private final Consume consume = new Consume();
 
 		Edible() {
@@ -115,7 +115,7 @@ final class FoodSetups {
 			consume.soundRaw = null;
 			consume.particles = true;
 			alwaysEdible = false;
-			remainder = SetupKit.NONE;
+			remainder = ItemStack.EMPTY;
 			switch (name) {
 				case "Snack" -> {
 					nutrition = 2;
@@ -129,7 +129,7 @@ final class FoodSetups {
 				case "Bowl Food" -> {
 					nutrition = 6;
 					saturation = 7.2;
-					remainder = "minecraft:bowl";
+					remainder = new ItemStack(net.minecraft.world.item.Items.BOWL);
 				}
 				case "Golden Snack" -> {
 					nutrition = 4;
@@ -167,7 +167,8 @@ final class FoodSetups {
 			form.toggle("Always edible", "Can be eaten with a full hunger bar.", alwaysEdible, v -> alwaysEdible = v);
 			form.heading("Eating");
 			consume.buildTiming(form, ctx, "Eat");
-			SetupKit.itemRow(form, "Leaves behind", "Item given back after eating (e.g. a bowl).", remainder, "Nothing", id -> remainder = id);
+			form.item("Leaves behind", "Item given back after eating (e.g. a bowl). Any item with any components; empty = nothing.",
+				remainder, 99, true, st -> remainder = st);
 			form.heading("Effects when eaten");
 			consume.effects.build(form, ctx, true);
 		}
@@ -194,7 +195,7 @@ final class FoodSetups {
 	static final class Drinkable extends ItemSetup {
 		private boolean showInTooltip = true;
 		private String color = "#9B4DCA";
-		private String remainder = "minecraft:glass_bottle";
+		private ItemStack remainder = new ItemStack(net.minecraft.world.item.Items.GLASS_BOTTLE);
 		private int nutrition;
 		private double saturation;
 		private final Consume consume = new Consume();
@@ -228,7 +229,7 @@ final class FoodSetups {
 			CompoundTag f = SetupKit.compound(s, DataComponents.FOOD, r);
 			nutrition = f.getIntOr("nutrition", 0);
 			saturation = f.getFloatOr("saturation", 0f);
-			String rem = remainderOf(s, r);
+			ItemStack rem = remainderOf(s, r);
 			if (s.has(DataComponents.CONSUMABLE) || s.has(DataComponents.USE_REMAINDER)) remainder = rem;
 		}
 
@@ -237,7 +238,7 @@ final class FoodSetups {
 			drinkDefaults();
 			nutrition = 0;
 			saturation = 0;
-			remainder = "minecraft:glass_bottle";
+			remainder = new ItemStack(net.minecraft.world.item.Items.GLASS_BOTTLE);
 			showInTooltip = true;
 			switch (name) {
 				case "Potion" -> {
@@ -282,8 +283,8 @@ final class FoodSetups {
 			consume.effects.build(form, ctx, false);
 			form.heading("Drinking");
 			consume.buildTiming(form, ctx, "Drink");
-			SetupKit.itemRow(form, "Leaves behind", "Item given back after drinking (potion: glass bottle, milk: bucket).", remainder,
-				"Nothing", id -> remainder = id);
+			form.item("Leaves behind", "Item given back after drinking (potion: glass bottle, milk: bucket). Any item with any components; empty = nothing.",
+				remainder, 99, true, st -> remainder = st);
 			form.number("Hunger", "Optional: hunger restored (0 = none). Drinks with hunger can always be drunk.", nutrition, 0, 1000, 1, true,
 				v -> nutrition = (int) v);
 			if (nutrition > 0) {

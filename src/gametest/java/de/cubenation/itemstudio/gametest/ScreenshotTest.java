@@ -280,6 +280,43 @@ public class ScreenshotTest implements FabricClientGameTest {
 				de.cubenation.itemstudio.entity.EntityProbe.of(net.minecraft.world.entity.EntityTypes.ZOMBIE), reg), false, t -> { });
 		});
 
+		show.take("container_studio", () -> new de.cubenation.itemstudio.ui.ItemListStudioScreen(null,
+			de.cubenation.itemstudio.ui.ItemListStudioScreen.Mode.CONTAINER, java.util.List.of(
+				new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND, 12), net.minecraft.world.item.ItemStack.EMPTY,
+				sword.copy(), new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.TORCH, 64)), 27, l -> { }));
+		show.take("item_slot", () -> new de.cubenation.itemstudio.ui.ItemSlotScreen(null, "Remainder item",
+			"The item left in the slot after this item is used up.", new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BOWL),
+			99, false, null, s -> { }));
+		show.take("trash_popup", () -> {
+			setStatic(de.cubenation.itemstudio.ui.ItemPalette.class, "searchTab", false);
+			de.cubenation.itemstudio.ui.SlotBoard.DESTROYED.clear();
+			for (var it : java.util.List.of(net.minecraft.world.item.Items.GOLDEN_APPLE, net.minecraft.world.item.Items.ELYTRA,
+				net.minecraft.world.item.Items.TNT, net.minecraft.world.item.Items.CAKE)) {
+				de.cubenation.itemstudio.ui.SlotBoard.DESTROYED.add(new net.minecraft.world.item.ItemStack(it, it == net.minecraft.world.item.Items.TNT ? 32 : 1));
+			}
+			var screen = new de.cubenation.itemstudio.ui.ItemListStudioScreen(null,
+				de.cubenation.itemstudio.ui.ItemListStudioScreen.Mode.CONTAINER, java.util.List.of(
+					new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND, 12)), 27, l -> { });
+			try {
+				Field pf = de.cubenation.itemstudio.ui.SlotScreen.class.getDeclaredField("palette");
+				pf.setAccessible(true);
+				Object palette = pf.get(screen);
+				Field open = palette.getClass().getDeclaredField("binOpen");
+				open.setAccessible(true);
+				open.set(palette, true);
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+			return screen;
+		});
+		show.take("item_search", () -> {
+			setStatic(de.cubenation.itemstudio.ui.ItemPalette.class, "searchTab", true);
+			setStatic(de.cubenation.itemstudio.ui.ItemPalette.class, "query", "sword");
+			return new de.cubenation.itemstudio.ui.ItemListStudioScreen(null,
+				de.cubenation.itemstudio.ui.ItemListStudioScreen.Mode.BUNDLE, java.util.List.of(
+					new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ARROW, 16)), l -> { });
+		});
+
 		// Sign text in Text Studio with the real sign as preview
 		show.take("sign_studio", () -> new TextStudioScreen(null,
 			"<b><dark_green>★ Mining World ★</dark_green></b>\n"
@@ -386,5 +423,15 @@ public class ScreenshotTest implements FabricClientGameTest {
 			.withSize(p.width(), p.height()).withDestinationDir(dir));
 		context.runOnClient(mc -> mc.gui.setScreen(null));
 		context.waitTick();
+	}
+
+	private static void setStatic(Class<?> owner, String name, Object value) {
+		try {
+			Field f = owner.getDeclaredField(name);
+			f.setAccessible(true);
+			f.set(null, value);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
 	}
 }
