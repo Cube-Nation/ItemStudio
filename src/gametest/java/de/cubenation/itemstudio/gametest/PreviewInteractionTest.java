@@ -193,9 +193,6 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		middle(context, CTRL);
 		context.waitTicks(10);
 		got.add("one: " + inv(context));
-		hoverInv(context, 10);
-		context.getInput().pressMouse(LEFT);   // pick the copy up
-		context.waitTicks(3);
 		hoverTrash(context);
 		context.getInput().pressMouse(LEFT);
 		context.waitTicks(5);
@@ -231,7 +228,7 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		String report = String.join(" | ", got);
 		System.out.println("[slots-test] inventory tools: " + report);
 		String expect = String.join(" | ",
-			"one: inv9=5 emerald inv10=1 emerald carried=0 air chest0=3 diamond chest1=0 air bin=0",
+			"one: inv9=5 emerald inv10=0 air carried=1 emerald chest0=3 diamond chest1=0 air bin=0",
 			"trashed: inv9=5 emerald inv10=0 air carried=0 air chest0=3 diamond chest1=0 air bin=1",
 			"stackIntoChest: inv9=5 emerald inv10=0 air carried=0 air chest0=3 diamond chest1=64 emerald bin=1",
 			"deleted: inv9=0 air inv10=0 air carried=0 air chest0=3 diamond chest1=64 emerald bin=1",

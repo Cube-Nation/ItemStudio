@@ -67,6 +67,8 @@ public final class ContainerTools {
 				sweep(mc, acs);
 				trash.render(mc, g, mx, my);
 			});
+			// nothing taken out of the trash gets lost when the screen closes
+			ScreenEvents.remove(screen).register(s -> trash.dropHeld());
 		});
 	}
 
@@ -171,8 +173,25 @@ public final class ContainerTools {
 			}
 			return true;
 		}
+		if (!shift) {
+			// Ctrl + middle: one item on the cursor, with vanilla clicks only: clone the stack onto the cursor, put one into
+			// free slot A and the rest into free slot B, take the one back from A, then empty B
+			Slot a = freeSlot(menu, null);
+			Slot b = a == null ? null : freeSlot(menu, a);
+			if (b == null) {
+				say("One item on the cursor needs two free slots in your inventory: copied into your inventory instead.", true);
+				copyIntoInventory(mc, clone);
+				return true;
+			}
+			click(mc, menu, slot, 2, ContainerInput.CLONE);
+			click(mc, menu, a, 1, ContainerInput.PICKUP);
+			click(mc, menu, b, 0, ContainerInput.PICKUP);
+			click(mc, menu, a, 0, ContainerInput.PICKUP);
+			put(mc, invIndex(b), ItemStack.EMPTY);
+			return true;
+		}
 		boolean fromYours = invIndex(slot) >= 0;
-		if (!fromYours || screen instanceof InventoryScreen || !shift) {
+		if (!fromYours || screen instanceof InventoryScreen) {
 			// into your own inventory: the Creative slot packet alone, nothing moves it on afterwards
 			copyIntoInventory(mc, clone);
 			return true;
@@ -228,10 +247,15 @@ public final class ContainerTools {
 
 	/** A free slot of your inventory in this menu, main inventory first. */
 	private static Slot freeSlot(AbstractContainerMenu menu) {
+		return freeSlot(menu, null);
+	}
+
+	/** A free slot of your inventory other than {@code not}. */
+	private static Slot freeSlot(AbstractContainerMenu menu, Slot not) {
 		Slot hotbar = null;
 		for (Slot s : menu.slots) {
 			int idx = invIndex(s);
-			if (idx < 0 || idx > 35 || s.hasItem()) continue;
+			if (idx < 0 || idx > 35 || s.hasItem() || s == not) continue;
 			if (idx >= 9) return s;
 			if (hotbar == null) hotbar = s;
 		}
@@ -286,6 +310,11 @@ public final class ContainerTools {
 		private final AbstractContainerScreenAccessor acc;
 		private boolean open;
 		private int scroll;
+		/**
+		 * Stack taken out of the trash in a screen whose cursor lives on the server (chests, …): held here and put down
+		 * into a slot of yours with the Creative slot packet.
+		 */
+		private ItemStack held = ItemStack.EMPTY;
 
 		Trash(AbstractContainerScreen<?> screen) {
 			this.screen = screen;
@@ -378,17 +407,31 @@ public final class ContainerTools {
 			double mx = event.x();
 			double my = event.y();
 			boolean right = event.button() == InputConstants.MOUSE_BUTTON_RIGHT;
+			if (!held.isEmpty()) return placeHeld(mc, mx, my, right);
 			if (inPopup(mx, my)) {
 				int i = cellAt(mx, my);
-				if (i >= 0) {
-					// back into your inventory
+				if (i < 0) return true;
+				ItemStack in = SlotBoard.DESTROYED.get(i);
+				if (event.hasShiftDown()) {
+					// Shift: straight back into your inventory
 					int idx = freeIndex(mc.player.getInventory());
 					if (idx < 0) {
 						say("Your inventory is full.", true);
-					} else if (put(mc, idx, SlotBoard.DESTROYED.get(i).copy())) {
-						ItemStack back = SlotBoard.DESTROYED.remove(i);
-						say("Back in your inventory: " + back.getCount() + "× " + back.getHoverName().getString(), false);
+					} else if (put(mc, idx, in.copy())) {
+						SlotBoard.DESTROYED.remove(i);
+						say("Back in your inventory: " + in.getCount() + "× " + in.getHoverName().getString(), false);
 					}
+					return true;
+				}
+				// click: onto the cursor (right-click: half), to put it down where you want
+				int n = right ? (in.getCount() + 1) / 2 : in.getCount();
+				ItemStack taken = in.copyWithCount(n);
+				if (n >= in.getCount()) SlotBoard.DESTROYED.remove(i); else in.shrink(n);
+				if (screen instanceof CreativeModeInventoryScreen) {
+					// the creative screen keeps its cursor on the client: a real cursor stack
+					screen.getMenu().setCarried(taken);
+				} else {
+					held = taken;
 				}
 				return true;
 			}
@@ -418,6 +461,39 @@ public final class ContainerTools {
 			return true;
 		}
 
+		/** Puts the held stack down: into a slot of your inventory, else back into the trash. */
+		private boolean placeHeld(Minecraft mc, double mx, double my, boolean right) {
+			Slot slot = acc.itemstudio$hoveredSlot();
+			int idx = slot == null ? -1 : invIndex(slot);
+			if (slot != null && idx < 0 && !inPopup(mx, my) && !onTrash(mx, my)) {
+				say("Put it into your inventory first: container slots can't be written directly.", true);
+				return true;
+			}
+			if (idx < 0 || idx > 40) {
+				dropHeld();
+				return true;
+			}
+			ItemStack in = slot.getItem();
+			int n = right ? 1 : held.getCount();
+			if (in.isEmpty()) {
+				if (put(mc, idx, held.copyWithCount(n))) held.shrink(n);
+			} else if (ItemStack.isSameItemSameComponents(in, held)) {
+				int room = Math.max(0, Math.min(99, in.getMaxStackSize()) - in.getCount());
+				n = Math.min(n, room);
+				if (n > 0 && put(mc, idx, in.copyWithCount(in.getCount() + n))) held.shrink(n);
+			} else {
+				say("That slot is taken: put it into an empty one.", true);
+			}
+			return true;
+		}
+
+		/** Back into the trash (a click elsewhere, or the screen closes). */
+		void dropHeld() {
+			if (held.isEmpty()) return;
+			SlotBoard.remember(held);
+			held = ItemStack.EMPTY;
+		}
+
 		boolean mouseScrolled(double mx, double my, double amount) {
 			layout();
 			if (!inPopup(mx, my)) return false;
@@ -437,22 +513,29 @@ public final class ContainerTools {
 				g.centeredText(font, message, cx, ty, messageError ? 0xFFFCA5A5 : 0xFF86EFAC);
 			}
 			if (!shown(mc)) return;
-			boolean armed = !screen.getMenu().getCarried().isEmpty();
+			boolean armed = !screen.getMenu().getCarried().isEmpty() || !held.isEmpty();
 			renderPopup(mc, g, font, mx, my);
 			if (onTrash(mx, my) && !armed) {
 				List<FormattedCharSequence> lines = new ArrayList<>();
 				for (String part : ("Trash can\nPut an item on it: delete it (right-click: one)\n"
-					+ "Click with an empty cursor: " + (open ? "close" : "open") + " the recently deleted items\n"
+					+ "Click with an empty cursor: " + (open ? "close" : "open") + " the recently deleted items "
+					+ "(click one to take it, Shift-click: straight into your inventory)\n"
 					+ "Delete key over a slot: delete that stack (rebindable)").split("\n")) {
 					lines.addAll(font.split(Component.literal(part), 220));
 				}
 				tooltip(g, font, lines, mx, my);
 			}
+			if (!held.isEmpty()) {
+				// the stack taken out of the trash follows the mouse
+				g.nextStratum();
+				g.item(held, mx - 8, my - 8);
+				g.itemDecorations(font, held, mx - 8, my - 8);
+			}
 		}
 
 		void renderCan(Minecraft mc, GuiGraphicsExtractor g, int mx, int my) {
 			if (!shown(mc)) return;
-			boolean armed = !screen.getMenu().getCarried().isEmpty();
+			boolean armed = !screen.getMenu().getCarried().isEmpty() || !held.isEmpty();
 			boolean hover = onTrash(mx, my);
 			int x = x();
 			int y = y();
