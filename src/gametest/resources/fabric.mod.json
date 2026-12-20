@@ -6,7 +6,9 @@
 	"environment": "client",
 	"entrypoints": {
 		"fabric-client-gametest": [
-			"de.cubenation.itemstudio.gametest.ScreenshotTest"
+			"de.cubenation.itemstudio.gametest.ScreenshotTest",
+			"de.cubenation.itemstudio.gametest.PreviewInteractionTest",
+			"de.cubenation.itemstudio.gametest.EntityFieldsTest"
 		]
 	},
 	"depends": {

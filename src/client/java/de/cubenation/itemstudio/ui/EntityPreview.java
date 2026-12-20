@@ -1,0 +1,123 @@
+package de.cubenation.itemstudio.ui;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.renderer.entity.state.EntityRenderState;
+import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.world.entity.LivingEntity;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
+
+/**
+ * 3D entity preview that is turned by dragging (left/right: around, up/down: tilt) instead of following the mouse.
+ * Keeps its angles across rebuilds of the screen. Rendering follows the vanilla inventory preview.
+ */
+public final class EntityPreview {
+	private static final float DEFAULT_YAW = -25f;
+	private static final float DEFAULT_PITCH = 8f;
+
+	private float yaw = DEFAULT_YAW;
+	private float pitch = DEFAULT_PITCH;
+	private boolean dragging;
+	private int x0, y0, x1, y1;
+
+	/** Draws the entity into the box; scale in pixels per block. Throws if the renderer fails (caller drops it). */
+	public void render(GuiGraphicsExtractor graphics, int x0, int y0, int x1, int y1, int scale, LivingEntity entity) {
+		this.x0 = x0;
+		this.y0 = y0;
+		this.x1 = x1;
+		this.y1 = y1;
+		if (entity instanceof de.cubenation.itemstudio.entity.SkinPoller poller) {
+			poller.itemstudio$pollSkin();
+		}
+		EntityRenderState state = Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(entity).createRenderState(entity, 1.0f);
+		state.shadowPieces.clear();
+		state.outlineColor = 0;
+		if (state instanceof LivingEntityRenderState living) {
+			living.bodyRot = 180.0f + yaw;
+			living.yRot = 0.0f;
+			living.xRot = 0.0f;
+			living.boundingBoxWidth /= living.scale;
+			living.boundingBoxHeight /= living.scale;
+			living.scale = 1.0f;
+		}
+		Quaternionf camera = new Quaternionf().rotateX(pitch * ((float) Math.PI / 180f));
+		Quaternionf rotation = new Quaternionf().rotateZ((float) Math.PI).mul(camera);
+		// the renderer turns around the feet: shift by the rotated half height so the model turns around its middle
+		Vector3f offset = rotation.transform(new Vector3f(0.0f, -state.boundingBoxHeight / 2.0f, 0.0f));
+		offset.y += 0.0625f;
+		graphics.entity(state, scale, offset, rotation, camera, x0, y0, x1, y1);
+	}
+
+	/**
+	 * Hint line under the preview ("◀ Drag to turn ▶", brighter while hovered) and the move cursor over the preview,
+	 * so it is clear the model can be turned.
+	 */
+	public void hint(GuiGraphicsExtractor graphics, net.minecraft.client.gui.Font font, int mouseX, int mouseY, int centerX, int y, int width) {
+		pollDrag(mouseX, mouseY);
+		boolean active = dragging || polling || contains(mouseX, mouseY);
+		if (active) graphics.requestCursor(com.mojang.blaze3d.platform.cursor.CursorTypes.RESIZE_ALL);
+		String text = font.width("◀ Drag to turn ▶") <= width ? "◀ Drag to turn ▶" : FormBuilder.cut(font, "Drag to turn", width);
+		graphics.centeredText(font, text, centerX, y, active ? 0xFFE2E8F0 : 0xFF94A3B8);
+	}
+
+	private boolean wasDown;
+	private boolean polling;
+	private int lastX, lastY;
+
+	/**
+	 * Turns the model from the real button state (SDL) each frame, so turning works even where another mod swallows
+	 * the screen's drag events. While this drives the model, the drag events are ignored so nothing turns twice;
+	 * input that bypasses SDL (the game tests) still turns it through the events.
+	 */
+	private void pollDrag(int mouseX, int mouseY) {
+		boolean down = leftDown();
+		if (down && !wasDown) polling = contains(mouseX, mouseY);
+		else if (!down) polling = false;
+		if (polling && wasDown) {
+			yaw = (yaw - (mouseX - lastX) * 1.5f) % 360f;
+			pitch = Math.max(-60f, Math.min(60f, pitch - (mouseY - lastY)));
+		}
+		wasDown = down;
+		lastX = mouseX;
+		lastY = mouseY;
+	}
+
+	private static boolean leftDown() {
+		try {
+			return (org.lwjgl.sdl.SDLMouse.SDL_GetMouseState(null, null) & org.lwjgl.sdl.SDLMouse.SDL_BUTTON_LMASK) != 0;
+		} catch (Throwable t) {
+			return false;
+		}
+	}
+
+	public boolean contains(double mx, double my) {
+		return mx >= x0 && mx < x1 && my >= y0 && my < y1;
+	}
+
+	/** Starts a drag on a left click inside the preview; a double click resets the view. */
+	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		if (event.button() != 0 || !contains(event.x(), event.y())) return false;
+		if (doubleClick) {
+			yaw = DEFAULT_YAW;
+			pitch = DEFAULT_PITCH;
+		}
+		dragging = true;
+		return true;
+	}
+
+	public boolean mouseDragged(double dx, double dy) {
+		if (!dragging) return false;
+		if (polling) return true;
+		yaw = (yaw - (float) dx * 1.5f) % 360f;
+		pitch = Math.max(-60f, Math.min(60f, pitch - (float) dy * 1.0f));
+		return true;
+	}
+
+	public boolean mouseReleased() {
+		boolean was = dragging;
+		dragging = false;
+		return was;
+	}
+}

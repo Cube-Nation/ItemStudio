@@ -76,6 +76,19 @@ public class PotionStudioScreen extends Screen {
 		this.effects.addAll(pc.customEffects());
 	}
 
+	/** Effects-only mode (entity data): no base potion, color or name; row 0 is just a header. */
+	private boolean effectsOnly;
+	private String studioTitle = "Potion Studio";
+
+	/** Edits a plain effect list, e.g. the effects a mob spawns with. */
+	public static PotionStudioScreen forEffects(Screen parent, String title, List<MobEffectInstance> initial, Consumer<List<MobEffectInstance>> onSave) {
+		PotionStudioScreen s = new PotionStudioScreen(parent, new PotionContents(Optional.empty(), Optional.empty(), initial, Optional.empty()),
+			pc -> onSave.accept(pc.customEffects()));
+		s.effectsOnly = true;
+		s.studioTitle = title;
+		return s;
+	}
+
 	private PotionContents current() {
 		return new PotionContents(basePotion, customColor, List.copyOf(effects), customName);
 	}
@@ -150,7 +163,7 @@ public class PotionStudioScreen extends Screen {
 	private void buildLeftPane() {
 		int x = leftX + 6;
 		int w = leftW - 12;
-		this.addRenderableWidget(new TextLabel(x, leftY + 6, w, 12, Component.literal("Potion & custom effects"), FormBuilder.COL_HEADING));
+		this.addRenderableWidget(new TextLabel(x, leftY + 6, w, 12, Component.literal(effectsOnly ? "Effects" : "Potion & custom effects"), FormBuilder.COL_HEADING));
 		listX = x;
 		listY = leftY + 20;
 		listW = w;
@@ -212,6 +225,12 @@ public class PotionStudioScreen extends Screen {
 	// ---------------------------------------------------------------- right pane: potion settings
 
 	private void buildSettingsEditor() {
+		if (effectsOnly) {
+			rightForm = new FormBuilder(this.font, rightAdd, rightX + 6, rightY + 6 - rightScroll, rightW - 12);
+			rightForm.heading("Effects");
+			rightForm.note("Add effects with \"+ Add custom effect\" and select one in the list to edit its level, duration and particles.");
+			return;
+		}
 		int x = rightX + 6;
 		int w = rightW - 12;
 		FormBuilder form = new FormBuilder(this.font, rightAdd, x, rightY + 6 - rightScroll, w, Math.min(96, w * 2 / 5));
@@ -420,7 +439,7 @@ public class PotionStudioScreen extends Screen {
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		graphics.fill(0, 0, this.width, this.height, 0x88000000);
 		drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER);
-		graphics.text(this.font, "Potion Studio", panelX + 10, panelY + 13, COL_TEXT);
+		graphics.text(this.font, studioTitle, panelX + 10, panelY + 13, COL_TEXT);
 		graphics.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
 		drawPanel(graphics, leftX, leftY, leftW, leftH, COL_BG_PANE);
 		drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANE);
@@ -445,9 +464,10 @@ public class PotionStudioScreen extends Screen {
 			int bg = r == selectedRow ? 0x772563EB : hov ? 0x44334155 : 0;
 			if (bg != 0) graphics.fill(listX + 1, ry, listX + listW - 1, ry + ROW_H, bg);
 			if (r == SETTINGS_ROW) {
-				int col = current().getColor();
-				graphics.fill(listX + 5, ry + 6, listX + 11, ry + 12, 0xFF000000 | col);
-				String text = "⚗ " + basePotion.map(h -> Choices.pretty(Choices.id(h))).orElse("No base potion") + " · settings";
+				if (!effectsOnly) {
+					graphics.fill(listX + 5, ry + 6, listX + 11, ry + 12, 0xFF000000 | current().getColor());
+				}
+				String text = effectsOnly ? "✦ Effects" : "⚗ " + basePotion.map(h -> Choices.pretty(Choices.id(h))).orElse("No base potion") + " · settings";
 				graphics.text(this.font, this.font.plainSubstrByWidth(text, listW - 20), listX + 15, ry + 6, 0xFF93C5FD);
 				graphics.fill(listX + 3, ry + ROW_H - 1, listX + listW - 3, ry + ROW_H, COL_BORDER);
 			} else {

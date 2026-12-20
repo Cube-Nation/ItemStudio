@@ -47,6 +47,7 @@ public final class ExtraEditorModules {
 
 	public static List<ComponentEditorModule> all() {
 		return List.of(
+			new TypedEntityDataModule(),
 			new CustomDataModule()
 		);
 	}

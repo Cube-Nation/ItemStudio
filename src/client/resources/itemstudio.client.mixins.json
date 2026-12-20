@@ -12,7 +12,8 @@
 		"MultiLineEditBoxAccessor",
 		"MultilineTextFieldAccessor",
 		"SlotWrapperAccessor",
-		"KeyboardHandlerMixin"
+		"KeyboardHandlerMixin",
+		"ClientMannequinMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

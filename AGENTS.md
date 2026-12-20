@@ -35,6 +35,9 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 ./gradlew.bat build                 # compile + jar (compiler messages may be German: "Fehler")
 ./gradlew.bat runClient             # dev client
 ./gradlew.bat runClientGameTest     # screenshot test, opens a Minecraft window (~1 min)
+./gradlew.bat runClientGameTest -Pshots=entity,pose -Psizes=427   # only shots whose name contains a word, only these GUI widths (800/480/427)
+./gradlew.bat runClientGameTest -Pshots=fields    # regression check after a Minecraft update (see below)
+./gradlew.bat runClientGameTest -Pshots=preview   # entity preview: drag to turn, mannequin skin (needs internet)
 ./gradlew.bat updateScreenshots     # copy the README images to docs/screenshots
 ```
 
@@ -53,3 +56,10 @@ It is **not** part of `build` and is only run by hand after deliberate UI change
 
 To show a new screen in the README, add a `show.take("name", () -> screen)` call in `shootAll` and reference
 `docs/screenshots/name.png` in `README.md`. Private fields can be set by reflection (see `inspector(...)`).
+
+## After a Minecraft update
+
+`EntityFieldsTest` (`-Pshots=fields`) sets every Entity Studio field to a sample value on every entity type, loads and
+saves the entity and checks the value comes back under the same key; it also checks that items placing entities and
+mob buckets still map to an entity type. Problems are listed in `build/run/clientGameTest/entity-fields-report.txt`
+(e.g. 26.3 renamed block state keys `Name` to `id`). Custom fields need a sample in `customSample` to be checked.

@@ -423,6 +423,33 @@ public class ItemComponentInspectorScreen extends Screen {
 			}));
 			return;
 		}
+		if (setup.opensComponent() == DataComponents.BUCKET_ENTITY_DATA) {
+			net.minecraft.world.entity.EntityType<?> mob = de.cubenation.itemstudio.entity.EntityFields.bucketType(workingStack);
+			if (mob != null) {
+				net.minecraft.world.item.component.CustomData current = workingStack.getOrDefault(DataComponents.BUCKET_ENTITY_DATA, net.minecraft.world.item.component.CustomData.EMPTY);
+				this.minecraft.gui.setScreen(new EntityDataStudioScreen(this, getRegistries(), mob, current.copyTag(), updated -> {
+					setTypedComponent(workingStack, DataComponents.BUCKET_ENTITY_DATA, net.minecraft.world.item.component.CustomData.of(updated));
+					refreshComponentRows();
+					updateDirtyButtons();
+				}).onlyKeys(de.cubenation.itemstudio.entity.EntityFields.BUCKET_KEYS,
+					"A bucket only passes on AI, sounds, gravity, glow, invulnerability, health and despawning; variants have their own components."));
+				return;
+			}
+		}
+		if (setup.opensComponent() == DataComponents.ENTITY_DATA) {
+			net.minecraft.world.item.component.TypedEntityData<net.minecraft.world.entity.EntityType<?>> current = workingStack.get(DataComponents.ENTITY_DATA);
+			net.minecraft.world.entity.EntityType<?> type = current != null ? current.type() : de.cubenation.itemstudio.entity.EntityFields.impliedType(workingStack);
+			if (type != null) {
+				boolean egg = workingStack.getItem() instanceof net.minecraft.world.item.SpawnEggItem;
+				this.minecraft.gui.setScreen(new EntityDataStudioScreen(this, getRegistries(), type,
+					current != null ? current.copyTagWithoutId() : new net.minecraft.nbt.CompoundTag(), egg, (newType, updated) -> {
+						setTypedComponent(workingStack, DataComponents.ENTITY_DATA, net.minecraft.world.item.component.TypedEntityData.of(newType, updated));
+						refreshComponentRows();
+						updateDirtyButtons();
+					}));
+				return;
+			}
+		}
 		if (setup.opensComponent() != null) {
 			if (isComponentPresent(setup.opensComponent())) {
 				selectedType = setup.opensComponent();

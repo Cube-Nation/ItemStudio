@@ -78,6 +78,12 @@ sourceSets {
 	}
 }
 
+// Only some screenshots: ./gradlew runClientGameTest -Pshots=entity,pose -Psizes=427 (name parts / GUI widths 800, 480, 427)
+tasks.named("runClientGameTest") {
+	if (project.hasProperty("shots")) jvmArgs "-Ditemstudio.shots=" + project.property("shots")
+	if (project.hasProperty("sizes")) jvmArgs "-Ditemstudio.sizes=" + project.property("sizes")
+}
+
 tasks.register("updateScreenshots", Copy) {
 	description = "Copies the screenshots of the last runClientGameTest into docs/screenshots."
 	from(layout.buildDirectory.dir("run/clientGameTest/screenshots")) {

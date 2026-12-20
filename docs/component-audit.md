@@ -77,7 +77,7 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 | Komponente | Vorher | Jetzt |
 |---|---|---|
 | `custom_data`, `bucket_entity_data` | 📘 NBT Studio: nur 6 Typen, keine Umbenennung, Arrays nicht editierbar | 📘 alle 12 Typen, Umbenennen, Live-Validierung, Arrays, SNBT pro Eintrag, Suche zeigt Eltern |
-| `entity_data`, `block_entity_data` | 🔶 | 🔶 offen (NBT Studio müsste die `id` berücksichtigen) |
+| `entity_data`, `block_entity_data` | 🔶 | 📘 Typ (`id`) per Liste (Spawn-Eier mit Ei-Icons), bei anderen Items gesperrt auf den Typ, den sie setzen; Daten im NBT Studio. `entity_data` zusätzlich im Entity Studio (siehe unten) |
 | `profile` | 🟡 nur Name | ✅ Besitzer als Name oder UUID (automatisch erkannt) bzw. Online-Spieler, Skin per Base64-Wert oder Skin-URL, Resource-Pack-Textur + Modell |
 | `written_book_content`, `writable_book_content` | 🔶 | 📘 Book Studio (Seitenliste, Seiten im Text Studio, Codec-Limits). Echte Buchseite (`BookPageView`: Textur, 114 px, 14 Zeilen, Seitenanzeige, Blätterpfeile, Hover-Tooltips, Klick-Ziel); abgeschnittene Zeilen werden blass gezeigt und in der Seitenliste markiert. Buch und Feder: Farb- und Stilleiste für §-Codes (Auswahl wird eingefasst), Seite neben dem Feld. Text Studio zeigt Buchseiten und Item-Tooltips (Name, Lore) in einer festen Spalte rechts statt im Preview-Tab; nur Chat bleibt unten |
 | `fireworks`, `firework_explosion`, `banner_patterns`, `base_color` | 🔶 (`base_color` 🟡) | 📘 Fireworks Studio / Banner Studio (Live-Vorschau des Banners in der Grundfarbe des Items, eigener `BannerPreviewRenderer` für beliebige Größe), `base_color` ✅ |
@@ -133,7 +133,9 @@ Kacheln für häufige Ziele. Jede schreibt alle nötigen Komponenten auf einmal 
   - Eimer: Axolotl `axolotl_variant`, Tropenfisch `tropical_fish_pattern`/`_base_color`/`_pattern_color`, Lachs `salmon_size`
   - Nur wenn als Standard vorhanden: Ziegenhorn `instrument`, Schallplatte `jukebox_playable`, Bannervorlage `provides_banner_patterns`, Scherbe `provides_pottery_pattern`, Trim-Material `provides_trim_material`
   - Neue Katalog-Vorlagen mit gültigen Startwerten für die Varianten-Kacheln
-  - Spawn-Eier und Rüstungsständer fehlen absichtlich (bräuchten `entity_data`).
+  - Spawn-Eier („Spawned Mob“), Rüstungsständer, Rahmen, Boote/Minecarts („Vehicle“) und andere platzierte Entities wie Gemälde und Kissen („Placed Entity“) öffnen direkt das Entity Studio; immer nur die Kachel, die zum Item passt.
+  - Mob-Eimer („Bucket Mob“) öffnen das Entity Studio mit nur den Werten, die das Spiel beim Ausschütten übernimmt (KI, Leuchten, Gesundheit, …).
+  - Kacheln wie Attribute oder Verzauberungen zeigen „✔ Edit“ nur, wenn die Komponente wirklich Inhalt hat.
 - Unbekannte Konsum-Effekte (z. B. `play_sound`) bleiben beim Bearbeiten erhalten.
 - Weggelassen wurde „Unendliches Essen“ über `use_remainder`, weil die Vorlage sich selbst enthalten müsste.
 
@@ -147,10 +149,25 @@ Ersetzt jede Sound-Auswahl (alle Listen aus `Choices.sounds()`, erkannt am Typ `
 - Wiedergabe direkt über OpenAL (`SoundPreviewPlayer`), weil die Sound-Engine nur von vorn abspielen kann: ⏮, −1 s, ▶/⏸, +1 s; Leertaste, ←/→ (Shift: 5 s), Pos1. Tonhöhe 0,5–2 nur als Vorschau, mit der Länge bei dieser Tonhöhe. Lautstärke: Wert aus der sounds.json mal „Master“.
 - Dekodieren im Hintergrund (`SoundClips`, Minecrafts `JOrbisAudioStream`), Cache bis ca. 40 Mio. Samples. Fehlt die Datei auf dem Client, kommt ein Hinweis statt Wellenform.
 
+## Entity Studio (`ui/EntityDataStudioScreen`, Paket `entity`)
+
+Formular für `entity_data` mit Tabs pro Bereich und 3D-Vorschau rechts (Drehen und Kippen per Ziehen um die Körpermitte, Doppelklick setzt zurück; liest die Maustaste auch direkt über SDL, falls andere Mods die Zieh-Ereignisse abfangen). Bei Spawn-Eiern wählt „Spawns“ den Typ. Felder stehen als Tabelle in `EntityFields`; ob ein Feld passt, entscheidet eine Probe-Entity des Typs (`EntityProbe`), die auch die echten Standardwerte liefert. Gespeichert werden nur Werte, die vom Standard abweichen; Auswahlfelder haben „Default“ (Schlüssel entfernt, das Spiel entscheidet beim Spawnen).
+
+- Allgemein: Name (Text Studio), Name immer sichtbar, Leuchten, Lautlos, Ohne Schwerkraft, Unverwundbar, Brennt optisch, Tags, Blickrichtung (Mobs)
+- Living: Ausrüstung (Popup `EquipmentScreen`: Slots wie ein Körper angeordnet, nur Slots, die der Typ nutzt; Item aus Liste/Inventar, verschachtelter Inspector; bei Mobs Drop-Chance, beim Rüstungsständer Sperre pro Slot), Effekte (Potion Studio im Modus „nur Effekte“), Gesundheit, Basiswerte Größe, Max. Gesundheit, Tempo, Rückstoßresistenz, Angriffsschaden
+- Mob: Ohne KI, Despawnt nie, Hebt Items auf, Linkshänder, Alter (Baby bleibt/wächst, Erwachsen)
+- Rüstungsständer: Unsichtbar, Klein, Arme, Ohne Bodenplatte, Marker, Slots sperren (alle Slots), Pose als Vorlage und im Pose Studio (`PoseScreen`: Körperteil wählen, X/Y/Z-Regler mit Live-Vorschau, Spiegeln, Arme an/aus)
+- Rahmen: Item (Liste oder Inventar), Drehung, Unsichtbar, Fixiert, Drop-Chance
+- Mannequin: Profil (gleiches Formular wie Spielerkopf, `ProfileForm`; ein neuer Besitzer ersetzt auch einen eingefügten Skin), Skin-Teile, Haupthand, Pose, Unbeweglich, Beschreibung. Der Skin lädt auch in der Vorschau (Mixin `ClientMannequinMixin`, weil Vorschau-Entities nie ticken)
+- Minecart: Block im Wagen (über den Codec des Spiels gespeichert, 26.3 heißt der Schlüssel `id` statt `Name`), Blockhöhe, TNT-Zündzeit und Sprengkraft
+- Varianten: Wolf, Katze, Schwein, Kuh, Huhn, Frosch, Zombie-Nautilus, Schaf, Pferd, Lama, Papagei, Axolotl, Kaninchen, Fuchs, Mooshroom, Panda, Schleim/Magmawürfel, Creeper, Dorfbewohner, Shulker, Ziege, Schneegolem, Eisengolem
+- Regressionstest nach Minecraft-Updates: `EntityFieldsTest` (`runClientGameTest -Pshots=fields`) setzt jedes Feld auf jedem Typ, lädt und speichert die Entity und meldet Werte, die nicht zurückkommen.
+- Beim Speichern entfernt: `Pos`, `Motion`, `UUID`, `Passengers`; bei Rahmen/Gemälde `block_pos`/`Facing`/`facing`, beim Rüstungsständer `Rotation` (sonst wird die Entity verschoben oder gar nicht platziert).
+
 ## Noch offen
 
-- `entity_data`, `block_entity_data`: NBT Studio mit Pflichtfeld `id`.
+- Paper-Server: noch nicht getestet, welche Entity-Daten für Nicht-OPs ankommen.
 - Die rechten Bereiche einiger Studios scrollen nicht (z. B. Attribute-Formular, ca. 230 px hoch).
-- `bees` (wartet auf entity_data), `debug_stick_state`. `map_post_processing` ist nicht speicherbar (nur Netzwerk), daher kein Editor. `map_color` gibt es in 26.3 nicht mehr.
+- `bees` (könnte das Entity Studio nutzen), `debug_stick_state`. `map_post_processing` ist nicht speicherbar (nur Netzwerk), daher kein Editor. `map_color` gibt es in 26.3 nicht mehr.
 - Potion Studio: der versteckte Effekt (`hidden_effect`) einer `MobEffectInstance` geht beim Bearbeiten verloren (war vorher auch so).
 - Nichts davon wurde im Spiel getestet, nur kompiliert.

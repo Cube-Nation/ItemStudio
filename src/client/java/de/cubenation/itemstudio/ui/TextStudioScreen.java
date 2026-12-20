@@ -299,6 +299,9 @@ public class TextStudioScreen extends Screen {
 		ensureInitialized();
 		if (initialMiniMessage != null && !initialMiniMessage.isEmpty()) {
 			this.doc.importFromClipboard(initialMiniMessage);
+		} else if (onApplyToItem != null) {
+			// editing a field (name, lore line, sign, …): start empty; the welcome text is only for the free studio
+			this.doc.importLegacyString("");
 		}
 	}
 

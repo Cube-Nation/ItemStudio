@@ -71,6 +71,31 @@ public class ScreenshotTest implements FabricClientGameTest {
 		}
 	}
 
+	/**
+	 * Optional filters, set by Gradle: {@code -Pshots=entity,pose} takes only screenshots whose name contains one of
+	 * the words, {@code -Psizes=427} only the matching sizes (800, 480, 427). Without them everything is taken.
+	 */
+	private static final List<String> SHOTS = filter("itemstudio.shots");
+	private static final List<String> SIZES = filter("itemstudio.sizes");
+
+	private static List<String> filter(String property) {
+		String v = System.getProperty(property, "").trim();
+		return v.isEmpty() ? List.of() : java.util.Arrays.stream(v.split(",")).map(String::trim).filter(x -> !x.isEmpty()).toList();
+	}
+
+	/** Same filter for the other client tests (by their check name). */
+	static boolean wantedCheck(String name) {
+		return wanted(name);
+	}
+
+	private static boolean wanted(String shot) {
+		return SHOTS.isEmpty() || SHOTS.stream().anyMatch(shot::contains);
+	}
+
+	private static List<Profile> profiles() {
+		return PROFILES.stream().filter(p -> SIZES.isEmpty() || SIZES.stream().anyMatch(p.label()::contains)).toList();
+	}
+
 	private static final List<Profile> PROFILES = List.of(
 		new Profile(null, 1600, 900, 2),                  // README: 800x450 GUI
 		new Profile("layout/gui_480x270", 960, 540, 2),   // 1080p monitor at auto GUI scale (4)
@@ -117,15 +142,16 @@ public class ScreenshotTest implements FabricClientGameTest {
 			world.getServer().runCommand("clear @a");
 			world.getServer().runCommand(SWORD.substring(1));
 			context.waitFor(mc -> mc.player.getMainHandItem().has(DataComponents.ENCHANTMENTS));
-			for (Profile profile : PROFILES) {
+			for (Profile profile : profiles()) {
 				shootAll(context, profile, sword, banner);
 			}
 		}
-		// The test world above is flat; the map needs real terrain
+		// The test world above is flat; the map needs real terrain (slow, so only when the map shot is wanted)
+		if (!wanted("map_studio")) return;
 		try (TestSingleplayerContext world = context.worldBuilder().setUseConsistentSettings(false)
 			.adjustSettings(ui -> ui.setSeed(MAP_SEED)).create()) {
 			ItemStack map = exploredMap(context, world, MAP_X, MAP_Z);
-			for (Profile profile : PROFILES) {
+			for (Profile profile : profiles()) {
 				Path dir = setWindow(context, profile);
 				show(context, profile, dir, "map_studio", () -> new MapMarkerStudioScreen(null,
 					Minecraft.getInstance().level.registryAccess(), map, sampleMarkers(), d -> { }));
@@ -222,6 +248,38 @@ public class ScreenshotTest implements FabricClientGameTest {
 		// Slot picker (multi mode) as used by the Attribute Studio
 		show.take("slot_picker", () -> new SlotPickerScreen(null, "Select slot", java.util.Set.of("mainhand", "head"), true, null, set -> { }));
 
+		// Entity Studio: a zombie egg (general fields), an armor stand and a mannequin (their own tab)
+		net.minecraft.nbt.CompoundTag zombie = new net.minecraft.nbt.CompoundTag();
+		zombie.putBoolean("NoAI", true);
+		zombie.putBoolean("Glowing", true);
+		show.take("entity_studio", () -> new de.cubenation.itemstudio.ui.EntityDataStudioScreen(null, Minecraft.getInstance().level.registryAccess(),
+			net.minecraft.world.entity.EntityTypes.ZOMBIE, zombie, true, (t, d) -> { }));
+		net.minecraft.nbt.CompoundTag stand = new net.minecraft.nbt.CompoundTag();
+		stand.putBoolean("ShowArms", true);
+		stand.putBoolean("NoBasePlate", true);
+		stand.put("Pose", de.cubenation.itemstudio.entity.EntityFields.poseTag(new float[][]{
+			{0, 0, 0}, {0, 0, 0}, {-10, 0, -10}, {-160, 0, 20}, {-1, 0, -1}, {1, 0, 1}}));
+		show.take("entity_armor_stand", () -> entityTab(new de.cubenation.itemstudio.ui.EntityDataStudioScreen(null, Minecraft.getInstance().level.registryAccess(),
+			net.minecraft.world.entity.EntityTypes.ARMOR_STAND, stand, t -> { }), 2));
+		net.minecraft.nbt.CompoundTag mannequin = new net.minecraft.nbt.CompoundTag();
+		mannequin.putString("pose", "crouching");
+		show.take("entity_mannequin", () -> entityTab(new de.cubenation.itemstudio.ui.EntityDataStudioScreen(null, Minecraft.getInstance().level.registryAccess(),
+			net.minecraft.world.entity.EntityTypes.MANNEQUIN, mannequin, t -> { }), 2));
+		show.take("entity_pose", () -> new de.cubenation.itemstudio.ui.PoseScreen(null, new de.cubenation.itemstudio.entity.EntityEdit(stand.copy(),
+			de.cubenation.itemstudio.entity.EntityProbe.of(net.minecraft.world.entity.EntityTypes.ARMOR_STAND),
+			Minecraft.getInstance().level.registryAccess()), () -> { }));
+		show.take("entity_equipment", () -> {
+			var reg = Minecraft.getInstance().level.registryAccess();
+			var ops = reg.createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE);
+			net.minecraft.nbt.CompoundTag eq = new net.minecraft.nbt.CompoundTag();
+			eq.put("head", net.minecraft.world.item.ItemStack.CODEC.encodeStart(ops, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.GOLDEN_HELMET)).getOrThrow());
+			eq.put("mainhand", net.minecraft.world.item.ItemStack.CODEC.encodeStart(ops, new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.IRON_SWORD)).getOrThrow());
+			net.minecraft.nbt.CompoundTag data = new net.minecraft.nbt.CompoundTag();
+			data.put("equipment", eq);
+			return new de.cubenation.itemstudio.ui.EquipmentScreen(null, new de.cubenation.itemstudio.entity.EntityEdit(data,
+				de.cubenation.itemstudio.entity.EntityProbe.of(net.minecraft.world.entity.EntityTypes.ZOMBIE), reg), false, t -> { });
+		});
+
 		// Sign text in Text Studio with the real sign as preview
 		show.take("sign_studio", () -> new TextStudioScreen(null,
 			"<b><dark_green>★ Mining World ★</dark_green></b>\n"
@@ -272,6 +330,18 @@ public class ScreenshotTest implements FabricClientGameTest {
 		return screen;
 	}
 
+	/** Opens the Entity Studio on another tab. */
+	private static Screen entityTab(Screen screen, int section) {
+		try {
+			Field f = screen.getClass().getDeclaredField("section");
+			f.setAccessible(true);
+			f.set(screen, section);
+		} catch (ReflectiveOperationException e) {
+			throw new RuntimeException(e);
+		}
+		return screen;
+	}
+
 	private static SoundPreviewPlayer soundPlayer(Screen screen) {
 		try {
 			Field f = SoundStudioScreen.class.getDeclaredField("player");
@@ -300,6 +370,7 @@ public class ScreenshotTest implements FabricClientGameTest {
 
 	/** {@code prepare} runs once the screen is open, before the screenshot (e.g. to wait for something to load). */
 	private static void show(ClientGameTestContext context, Profile p, Path dir, String name, Supplier<Screen> screen, Runnable prepare) {
+		if (!wanted(name)) return;
 		context.runOnClient(mc -> {
 			if (mc.getWindow().getWidth() != p.width() || mc.getWindow().getHeight() != p.height()) {
 				throw new IllegalStateException("Window is " + mc.getWindow().getWidth() + "x" + mc.getWindow().getHeight()

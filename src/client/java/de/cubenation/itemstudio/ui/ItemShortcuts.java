@@ -35,6 +35,7 @@ public final class ItemShortcuts {
 	public static final class Shortcut extends ItemSetup {
 		private final DataComponentType<?> type;
 		private final Predicate<ItemStack> kind;
+		private boolean kindOnly;
 
 		Shortcut(String name, String description, String iconItem, DataComponentType<?> type, Predicate<ItemStack> kind) {
 			this(name, "For this item", description, iconItem, type, kind);
@@ -46,9 +47,15 @@ public final class ItemShortcuts {
 			this.kind = kind;
 		}
 
+		/** Shows only for its kind of item, not for every item that happens to carry the component. */
+		Shortcut kindOnly() {
+			this.kindOnly = true;
+			return this;
+		}
+
 		@Override
 		public boolean appliesTo(ItemStack stack) {
-			return kind.test(stack) || stack.has(type);
+			return kind.test(stack) || (!kindOnly && hasContent(stack.get(type)));
 		}
 
 		@Override
@@ -58,7 +65,7 @@ public final class ItemShortcuts {
 
 		@Override
 		public boolean isPresent(ItemStack stack) {
-			return stack.has(type);
+			return hasContent(stack.get(type));
 		}
 
 		@Override
@@ -77,6 +84,32 @@ public final class ItemShortcuts {
 		public List<String> writes() {
 			return List.of(ComponentCodecHelper.getShortComponentId(type));
 		}
+	}
+
+	/**
+	 * True if a component value actually says something. Many items carry empty defaults (no enchantments, no
+	 * attribute modifiers, a spawn egg's entity_data with only its id); those don't count as "already set up".
+	 */
+	static boolean hasContent(Object value) {
+		return switch (value) {
+			case null -> false;
+			case net.minecraft.world.item.enchantment.ItemEnchantments e -> !e.isEmpty();
+			case net.minecraft.world.item.component.ItemAttributeModifiers a -> !a.modifiers().isEmpty();
+			case net.minecraft.world.item.component.ItemContainerContents c -> !c.equals(net.minecraft.world.item.component.ItemContainerContents.EMPTY);
+			case net.minecraft.world.item.component.BundleContents b -> !b.isEmpty();
+			case net.minecraft.world.item.component.ChargedProjectiles p -> !p.isEmpty();
+			case net.minecraft.world.item.alchemy.PotionContents p -> !p.equals(net.minecraft.world.item.alchemy.PotionContents.EMPTY);
+			case net.minecraft.world.item.component.TypedEntityData<?> d -> !d.copyTagWithoutId().isEmpty();
+			default -> true;
+		};
+	}
+
+	private static boolean placesEntityItself(ItemStack s) {
+		return de.cubenation.itemstudio.entity.EntityFields.placesEntityItself(s);
+	}
+
+	private static boolean isVehicle(ItemStack s) {
+		return s.getItem() instanceof net.minecraft.world.item.BoatItem || s.getItem() instanceof net.minecraft.world.item.MinecartItem;
 	}
 
 	private static Predicate<ItemStack> items(Item... items) {
@@ -146,9 +179,19 @@ public final class ItemShortcuts {
 			tag(ItemTags.COMPASSES)),
 		new Shortcut("Stored Enchants", "Applied at the anvil", "minecraft:enchanted_book", DataComponents.STORED_ENCHANTMENTS,
 			items(Items.ENCHANTED_BOOK)),
-		new Shortcut("Bucket Mob", "The mob inside", "minecraft:tropical_fish_bucket", DataComponents.BUCKET_ENTITY_DATA,
-			items(Items.PUFFERFISH_BUCKET, Items.SALMON_BUCKET, Items.COD_BUCKET, Items.TROPICAL_FISH_BUCKET,
-				Items.AXOLOTL_BUCKET, Items.TADPOLE_BUCKET)),
+		new Shortcut("Spawned Mob", "Name, behaviour, look", "minecraft:zombie_spawn_egg", DataComponents.ENTITY_DATA,
+			s -> s.getItem() instanceof net.minecraft.world.item.SpawnEggItem
+				|| (s.has(DataComponents.ENTITY_DATA) && !placesEntityItself(s))).kindOnly(),
+		new Shortcut("Armor Stand", "Pose, arms, size", "minecraft:armor_stand", DataComponents.ENTITY_DATA,
+			items(Items.ARMOR_STAND)).kindOnly(),
+		new Shortcut("Item Frame", "Invisible, fixed, item", "minecraft:item_frame", DataComponents.ENTITY_DATA,
+			items(Items.ITEM_FRAME, Items.GLOW_ITEM_FRAME)).kindOnly(),
+		new Shortcut("Vehicle", "Name, glow, block in a minecart", "minecraft:minecart", DataComponents.ENTITY_DATA,
+			ItemShortcuts::isVehicle).kindOnly(),
+		new Shortcut("Placed Entity", "Name, glow, invulnerable", "minecraft:painting", DataComponents.ENTITY_DATA,
+			s -> placesEntityItself(s) && !isVehicle(s) && !s.is(Items.ARMOR_STAND) && !s.is(Items.ITEM_FRAME) && !s.is(Items.GLOW_ITEM_FRAME)).kindOnly(),
+		new Shortcut("Bucket Mob", "AI, glow, health of the mob", "minecraft:tropical_fish_bucket", DataComponents.BUCKET_ENTITY_DATA,
+			s -> s.getItem() instanceof net.minecraft.world.item.MobBucketItem),
 		new Shortcut("Sherds", "Faces of the pot", "minecraft:decorated_pot", DataComponents.POT_DECORATIONS,
 			items(Items.DECORATED_POT)),
 		new Shortcut("Recipes", "Unlocked when used", "minecraft:knowledge_book", DataComponents.RECIPES,

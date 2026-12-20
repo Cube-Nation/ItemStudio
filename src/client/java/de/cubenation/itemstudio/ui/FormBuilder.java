@@ -68,6 +68,15 @@ public class FormBuilder {
 		return width;
 	}
 
+	public Font font() {
+		return font;
+	}
+
+	/** Adds widgets the same way the form does (e.g. into its scroll pane). */
+	public Consumer<AbstractWidget> adder() {
+		return adder;
+	}
+
 	public FormBuilder gap(int px) {
 		y += px;
 		return this;
@@ -318,6 +327,18 @@ public class FormBuilder {
 			box::getValue, caps, maxLen, null, onChange));
 		endRow();
 		return box;
+	}
+
+	/** Row with a button that shows the current value and opens an editor for it (e.g. Text Studio). */
+	public StyledButton valueButton(String label, String tooltip, String value, int accent, Runnable onClick) {
+		int cy = beginRow(label, tooltip);
+		StyledButton btn = new StyledButton(controlX(), cy, controlW(), 18, Component.literal(cut(font, value, controlW() - 10)), onClick, accent);
+		if (tooltip != null) {
+			btn.withTooltipText(tooltip);
+		}
+		adder.accept(btn);
+		endRow();
+		return btn;
 	}
 
 	public StyledButton button(String text, String tooltip, int accent, Runnable action) {
