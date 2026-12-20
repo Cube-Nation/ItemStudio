@@ -1,4 +1,4 @@
-# CNStudio
+# Item Studio
 
 A client-side Fabric mod for Minecraft 26.3 that lets you inspect and edit items and write rich text, all in game. It works on any server and doesn't need a plugin.
 
@@ -60,7 +60,7 @@ Run `./gradlew build`; the jar ends up in `build/libs/`. Notes for contributors 
 
 ## Related
 
-CNEditSuite is a separate set of server plugins for Paper. It edits entities, blocks, spawners and items through in-game menus and doesn't need a mod. CNStudio does not depend on it.
+CNEditSuite is a separate set of server plugins for Paper. It edits entities, blocks, spawners and items through in-game menus and doesn't need a mod. Item Studio does not depend on it.
 
 ## License
 

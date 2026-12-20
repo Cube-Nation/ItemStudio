@@ -2,10 +2,11 @@
 	"schemaVersion": 1,
 	"id": "cnstudio",
 	"version": "${version}",
-	"name": "CNStudio",
+	"name": "Item Studio",
 	"description": "Client-side item and text studio: inspect and edit item data components, rich text and MiniMessage. Works on any server; no plugin needed.",
 	"authors": [
-		"Tose"
+		"Tose",
+		"Cube-Nation"
 	],
 	"license": "MIT",
 	"environment": "client",

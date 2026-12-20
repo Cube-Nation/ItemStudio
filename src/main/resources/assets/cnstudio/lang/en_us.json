@@ -1,9 +1,9 @@
 {
-  "key.category.cnstudio.general": "CNStudio",
+  "key.category.cnstudio.general": "Item Studio",
   "key.cnstudio.inspect": "Inspect Item Components",
   "key.cnstudio.text_studio": "Open Text & /tellraw Studio",
 
-  "ici.title": "CNStudio",
+  "ici.title": "Item Studio",
   "ici.settings.title": "Item Component Inspector — Settings",
   "ici.settings.enabled": "Mod Enabled",
   "ici.settings.enabled.tooltip": "Enables or disables the keybind to open the Item Component Inspector.",

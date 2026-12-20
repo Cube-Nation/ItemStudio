@@ -10,7 +10,7 @@ import net.minecraft.client.input.InputWithModifiers;
 import net.minecraft.network.chat.Component;
 
 /**
- * Sleek, flat dark-UI button matching CNStudio's modern translucent panel aesthetic.
+ * Sleek, flat dark-UI button matching Item Studio's modern translucent panel aesthetic.
  */
 public class StyledButton extends AbstractButton {
 	private static final int BG_NORMAL = 0xCC1E293B;

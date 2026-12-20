@@ -75,6 +75,8 @@ public final class ComponentCodecHelper {
 	private static final java.util.regex.Pattern MISSING_ELEMENT = java.util.regex.Pattern.compile(
 		"Failed to get element (?:ResourceKey\\[.*?/\\s*)?([a-z0-9_.\\-]+:[a-z0-9_./\\-]+)\\]?\\s+from registry(.*)", java.util.regex.Pattern.DOTALL);
 	private static final java.util.regex.Pattern REGISTRY_ID = java.util.regex.Pattern.compile("([a-z0-9_.\\-]+:)?([a-z0-9_.\\-/]+)\\W*$");
+	private static final java.util.regex.Pattern UNKNOWN_HOLDER = java.util.regex.Pattern.compile(
+		"Can't find id for '.*?ResourceKey\\[[a-z0-9_.\\-]+:([a-z0-9_.\\-/]+) / ([a-z0-9_.\\-]+:[a-z0-9_./\\-]+)\\].*", java.util.regex.Pattern.DOTALL);
 	private static final java.util.regex.Pattern BAD_ID = java.util.regex.Pattern.compile("Not a valid resource location: (\\S+).*", java.util.regex.Pattern.DOTALL);
 
 	/**
@@ -91,6 +93,10 @@ public final class ComponentCodecHelper {
 			var reg = REGISTRY_ID.matcher(missing.group(2).strip());
 			String kind = reg.find() ? reg.group(2).substring(reg.group(2).lastIndexOf('/') + 1).replace('_', ' ') : "entry";
 			return "Unknown " + kind + ": " + missing.group(1);
+		}
+		var holder = UNKNOWN_HOLDER.matcher(m);
+		if (holder.matches()) {
+			return "Unknown " + holder.group(1).substring(holder.group(1).lastIndexOf('/') + 1).replace('_', ' ') + ": " + holder.group(2);
 		}
 		var badId = BAD_ID.matcher(m);
 		if (badId.matches()) {

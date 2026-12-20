@@ -190,6 +190,10 @@ public final class SyncHandler {
 		}
 		if (player.hasInfiniteMaterials()) {
 			ItemStack copy = stack.copy();
+			String problem = encodeProblem(mc, copy);
+			if (problem != null) {
+				return new ApplyResult(false, problem);
+			}
 			mc.gameMode.handleCreativeModeItemAdd(copy, target.inventoryMenuSlot());
 			player.inventoryMenu.getSlot(target.inventoryMenuSlot()).set(copy);
 			return new ApplyResult(true, "Copied to " + target.displayLabel() + ".");
@@ -226,6 +230,27 @@ public final class SyncHandler {
 		return "item";
 	}
 
+	/**
+	 * Encodes the stack the way the creative slot packet will. A value this server's registries don't know (for example
+	 * an enchantment taken over from another server) makes the real encoding throw, and a packet that fails to encode
+	 * disconnects the player. Returns null if the stack can be sent, otherwise a message for the user.
+	 */
+	private static String encodeProblem(Minecraft mc, ItemStack stack) {
+		if (mc.player == null || mc.player.connection == null) {
+			return null;
+		}
+		io.netty.buffer.ByteBuf raw = io.netty.buffer.Unpooled.buffer();
+		try {
+			ItemStack.OPTIONAL_STREAM_CODEC.encode(new net.minecraft.network.RegistryFriendlyByteBuf(raw, mc.player.connection.registryAccess()), stack);
+			return null;
+		} catch (RuntimeException e) {
+			return "Can't send this item: it holds a value this server doesn't know ("
+				+ ComponentCodecHelper.shortError(e.getMessage()) + "). Remove or re-add that component.";
+		} finally {
+			raw.release();
+		}
+	}
+
 	private static boolean hasCommandPermission(Minecraft mc, LocalPlayer player) {
 		// In singleplayer with cheats or multiplayer with OP (level >= 2), command permissions are granted.
 		// Check via integrated server or client permission level if available.
@@ -257,6 +282,10 @@ public final class SyncHandler {
 
 		if (status.mode() == SyncMode.CREATIVE_PACKET) {
 			ItemStack copy = editedStack.copy();
+			String problem = encodeProblem(mc, copy);
+			if (problem != null) {
+				return new ApplyResult(false, problem);
+			}
 			mc.gameMode.handleCreativeModeItemAdd(copy, target.inventoryMenuSlot());
 			mc.player.inventoryMenu.getSlot(target.inventoryMenuSlot()).set(copy);
 			return new ApplyResult(true, "Per Creative-Packet angewendet!");

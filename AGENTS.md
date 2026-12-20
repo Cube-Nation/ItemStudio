@@ -1,8 +1,8 @@
-# CNStudio — Agent Guide
+# Item Studio — Agent Guide
 
 Client-side Fabric mod for Minecraft 26.3 (Java 25, Fabric Loom, Mojang mappings): item component inspector,
 studios for complex components, and Text Studio for rich text. No server plugin; it must work on any server.
-Mod id `cnstudio`, package `com.cnstudio` (renamed from CNEditClient / `cn-edit-client` in Dec 2026).
+Display name Item Studio (by Cube Nation, renamed from CNStudio in Dec 2026); mod id `cnstudio`, package `com.cnstudio` (renamed from CNEditClient / `cn-edit-client` in Dec 2026).
 
 ## Layout
 

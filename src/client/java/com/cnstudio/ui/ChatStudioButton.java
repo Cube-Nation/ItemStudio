@@ -107,7 +107,7 @@ public class ChatStudioButton extends AbstractWidget {
 			ModConfig.save();
 			this.visible = false;
 			this.active = false;
-			if (mc.player != null) mc.player.sendSystemMessage(Component.literal("[CNStudio] Text Studio chat button hidden. Turn it back on in the mod settings.")
+			if (mc.player != null) mc.player.sendSystemMessage(Component.literal("[Item Studio] Text Studio chat button hidden. Turn it back on in the mod settings.")
 				.withColor(0x94A3B8));
 			return;
 		}

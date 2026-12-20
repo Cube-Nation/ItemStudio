@@ -14,7 +14,7 @@ import java.nio.file.Path;
 public class ModConfig {
 	private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
 	private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("cnstudio.json");
-	/** Config file of the mod before it was renamed to CNStudio; moved over once on first start. */
+	/** Config file of the mod before it was renamed to cnstudio; moved over once on first start. */
 	private static final Path LEGACY_CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("cn-edit-client.json");
 	private static ModConfig instance = new ModConfig();
 

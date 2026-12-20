@@ -24,7 +24,7 @@ import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
 /**
- * Ground-up Microsoft Word-style WYSIWYG Rich-Text Editor for CNStudio:
+ * Ground-up Microsoft Word-style WYSIWYG Rich-Text Editor for Item Studio:
  * - Zero top tabs: everything lives in a clean, non-overlapping 2-row Toolbar with full tooltips.
  * - True WYSIWYG Document Canvas: click directly to place the blinking cursor, type, select with mouse drag
  *   or Shift+Arrows/Home/End or Ctrl+A, copy/paste, and apply styles/colors/gradients/hover/click inline.

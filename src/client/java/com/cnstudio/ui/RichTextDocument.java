@@ -416,7 +416,7 @@ public final class RichTextDocument {
 
 	public void loadDefaultWelcome() {
 		tokens.clear();
-		String welcome = "Hello from CNStudio! ";
+		String welcome = "Hello from Item Studio! ";
 		int[] trans = PRIDE_FLAG_PALETTES[1];
 		for (int i = 0; i < welcome.length(); i++) {
 			float t = welcome.length() <= 1 ? 0f : (float) i / (float) (welcome.length() - 1);

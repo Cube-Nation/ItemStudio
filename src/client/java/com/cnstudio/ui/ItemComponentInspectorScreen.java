@@ -1,6 +1,7 @@
 package com.cnstudio.ui;
 
 import com.cnstudio.ComponentCatalog;
+import com.cnstudio.ComponentClipboard;
 import com.cnstudio.ComponentCodecHelper;
 import com.cnstudio.ModConfig;
 import com.cnstudio.SyncHandler;
@@ -52,7 +53,6 @@ public class ItemComponentInspectorScreen extends Screen {
 	private static final int PICKER_ROW_H = 40;
 
 	/** Shared in-memory modular component clipboard (holds 1 component or a full patch). */
-	private static DataComponentPatch copiedComponentsPatch = null;
 
 	private final Screen parent;
 	private ItemStack originalStack;
@@ -779,7 +779,7 @@ public class ItemComponentInspectorScreen extends Screen {
 			if (showCopy) {
 				this.addRenderableWidget(
 					new StyledButton(bx, btnY, btnW(copyLbl), 17, copyLbl, () -> {
-						copiedComponentsPatch = buildSingleComponentPatch(typeToCopy, valToCopy);
+						ComponentClipboard.copy(buildSingleComponentPatch(typeToCopy, valToCopy), getRegistries());
 						showToast("Copied component: " + ComponentCodecHelper.getShortComponentId(typeToCopy), false);
 						rebuild();
 					}, COL_ACCENT_GREEN).withTooltipText("Copy ONLY this component to paste onto another item")
@@ -960,7 +960,7 @@ public class ItemComponentInspectorScreen extends Screen {
 					if (patch.isEmpty()) {
 						showToast("No components to copy.", true);
 					} else {
-						copiedComponentsPatch = patch;
+						ComponentClipboard.copy(patch, getRegistries());
 						showToast("Copied " + patch.size() + " component(s)!", false);
 						rebuild();
 					}
@@ -969,12 +969,18 @@ public class ItemComponentInspectorScreen extends Screen {
 			bx += 60;
 		}
 
-		if (copiedComponentsPatch != null && !copiedComponentsPatch.isEmpty() && bx + 62 <= panelX + panelW - 8) {
-			int n = copiedComponentsPatch.size();
+		if (!ComponentClipboard.isEmpty() && bx + 62 <= panelX + panelW - 8) {
+			int n = ComponentClipboard.size();
 			this.addRenderableWidget(
 				new StyledButton(bx, fy, 62, 20, Component.literal("Paste (" + n + ")"), () -> {
-					workingStack.applyComponents(copiedComponentsPatch);
-					showToast("Pasted " + n + " component(s)!", false);
+					// rebuilt from data against the current server's registries (see ComponentClipboard)
+					java.util.List<String> failed = new java.util.ArrayList<>();
+					workingStack.applyComponents(ComponentClipboard.toPatch(getRegistries(), failed));
+					if (failed.isEmpty()) {
+						showToast("Pasted " + n + " component(s)!", false);
+					} else {
+						showToast("Skipped " + failed.size() + ": " + failed.getFirst(), true);
+					}
 					rebuild();
 				}, COL_ACCENT_BLUE).withTooltipText("Merge the " + n + " copied component(s) onto this item")
 			);
