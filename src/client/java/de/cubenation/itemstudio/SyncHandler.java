@@ -98,7 +98,7 @@ public final class SyncHandler {
 					return new SlotTarget(45, "weapon.offhand", "Nebenhand");
 				}
 			}
-			return new SlotTarget(-1, null, "Container-Slot #" + slot.index + " (Nur Lesen)");
+			return new SlotTarget(-1, null, "Container slot #" + slot.index + " (read only)");
 		}
 	}
 
@@ -117,15 +117,15 @@ public final class SyncHandler {
 	public static SyncStatus resolveStatus(Minecraft mc, SlotTarget target) {
 		LocalPlayer player = mc.player;
 		if (player == null || mc.gameMode == null) {
-			return new SyncStatus(SyncMode.READ_ONLY, "Nur Lesen", "Keine Rechte (Read-Only)",
-				"Kein aktiver Spieler gefunden.");
+			return new SyncStatus(SyncMode.READ_ONLY, "Read only", "No rights (read only)",
+				"No player found.");
 		}
 
 		ModConfig cfg = ModConfig.get();
 		boolean isCreative = player.hasInfiniteMaterials();
 		boolean hasCommandRights = hasCommandPermission(mc, player);
 
-		if (isCreative && cfg.preferCreativeSync && target.supportsCreativeSync()) {
+		if (isCreative && target.supportsCreativeSync()) {
 			return new SyncStatus(
 				SyncMode.CREATIVE_PACKET,
 				net.minecraft.network.chat.Component.translatable("ici.sync.creative.badge").getString(),
@@ -317,7 +317,7 @@ public final class SyncHandler {
 		HolderLookup.Provider registries
 	) {
 		if (mc.player == null || mc.player.connection == null) {
-			return new ApplyResult(false, "Keine Serververbindung aktiv.");
+			return new ApplyResult(false, "Not connected to a server.");
 		}
 		String itemCommand = itemCommand(mc);
 
@@ -380,16 +380,16 @@ public final class SyncHandler {
 		}
 
 		if (!tooLong.isEmpty()) {
-			return new ApplyResult(false, "Zu lang für /item modify (>256 Zeichen): " + String.join(", ", tooLong) + ". Nutze '/give kopieren'.");
+			return new ApplyResult(false, "Too long for /item modify (over 256 characters): " + String.join(", ", tooLong) + ". Copy the /give command instead.");
 		}
 
 		if (commands.isEmpty()) {
-			return new ApplyResult(true, "Keine Änderungen zum Senden.");
+			return new ApplyResult(true, "No changes to send.");
 		}
 
 		for (String cmd : commands) {
 			mc.player.connection.sendCommand(cmd);
 		}
-		return new ApplyResult(true, commands.size() + " Änderung(en) per /item modify gesendet!");
+		return new ApplyResult(true, commands.size() + (commands.size() == 1 ? " change" : " changes") + " sent with /item modify");
 	}
 }

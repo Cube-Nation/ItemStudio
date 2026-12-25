@@ -12,7 +12,7 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 | `.../editor/` | Inline editor modules per data component (`EditorModules` registry, `*Modules` groups) |
 | `.../ui/` | Screens: `ItemComponentInspectorScreen`, `TextStudioScreen`, all `*StudioScreen`s, shared widgets (`StyledButton`, `FormBuilder`, …) |
 | `.../mixin/` | Accessors and small mixins; methods use the `itemstudio$` prefix (config `src/client/resources/itemstudio.client.mixins.json`) |
-| `src/main/resources/` | `fabric.mod.json`, `assets/itemstudio/lang/en_us.json` (legacy keys only) |
+| `src/main/resources/` | `fabric.mod.json`, `assets/itemstudio/`: `lang/en_us.json` (legacy keys only), `textures/gui/sprites/trash_can.png` |
 | `src/gametest/` | Client game test that takes the screenshots (see below) |
 | `docs/component-audit.md` | Status of every data component editor; keep it in sync when an editor or studio changes |
 | `docs/screenshots/` | README images, generated — don't edit by hand |
@@ -42,6 +42,7 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 ./gradlew.bat runClientGameTest -Pshots=fields    # regression check after a Minecraft update (see below)
 ./gradlew.bat runClientGameTest -Pshots=preview   # entity preview: drag to turn, mannequin skin (needs internet)
 ./gradlew.bat runClientGameTest -Pshots=slots     # slot controls (shadow, trash can) and the inventory tools in a chest (Delete key, Ctrl/Shift + middle click)
+./gradlew.bat runClientGameTest -Pshots=library   # item library (LibraryTest): live vanilla hotbars, rows, search, versions, undo, sharing, old file format, popup in creative and a chest; library screenshots
 ./gradlew.bat runClientGameTest -Pshots=search    # creative search also finds item ids without a colon
 ./gradlew.bat updateScreenshots     # copy the README images to docs/screenshots
 ```

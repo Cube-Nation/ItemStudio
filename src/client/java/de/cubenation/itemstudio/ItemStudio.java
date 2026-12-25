@@ -24,6 +24,7 @@ public class ItemStudio implements ClientModInitializer {
 
 	public static KeyMapping inspectKey;
 	public static KeyMapping textStudioKey;
+	public static KeyMapping libraryKey;
 
 	@Override
 	public void onInitializeClient() {
@@ -42,6 +43,7 @@ public class ItemStudio implements ClientModInitializer {
 			InputConstants.UNKNOWN.getValue(),
 			category
 		));
+		libraryKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("Open item library", InputConstants.UNKNOWN.getValue(), category));
 		ContainerTools.register(category);
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
@@ -60,6 +62,9 @@ public class ItemStudio implements ClientModInitializer {
 						}
 					}
 				}
+			}
+			while (libraryKey.consumeClick()) {
+				if (client.gui.screen() == null) de.cubenation.itemstudio.library.LibraryScreen.open(null);
 			}
 			if (textStudioKey != null) {
 				while (textStudioKey.consumeClick()) {

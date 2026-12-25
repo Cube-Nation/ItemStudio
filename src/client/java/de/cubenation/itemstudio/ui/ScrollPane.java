@@ -192,4 +192,13 @@ public final class ScrollPane {
 		int thumbY = top + (int) ((scroll / maxScroll) * (h - thumbH));
 		drawBar(graphics, trackX, top, bottom, thumbY, thumbH);
 	}
+
+	/** The same for lists that scroll by whole rows: {@code visible} of {@code total} rows fit, {@code scroll} is the first one. */
+	public static void drawRowBar(GuiGraphicsExtractor graphics, int trackX, int top, int bottom, int scroll, int visible, int total) {
+		int h = bottom - top;
+		if (total <= visible || h <= 10) return;
+		int thumbH = Math.max(10, h * visible / total);
+		int thumbY = top + (h - thumbH) * Math.min(scroll, total - visible) / (total - visible);
+		drawBar(graphics, trackX, top, bottom, thumbY, thumbH);
+	}
 }

@@ -20,6 +20,14 @@ public final class CountWheel {
 	 * @param capAtMax   true = never go above {@code max}
 	 * @return the next count (1 – 99); equal to {@code shown} when nothing should change
 	 */
+	/**
+	 * Highest count Ctrl + wheel goes to for a stack: its max stack size (never raised), or the count it already has
+	 * when that is higher, and at most {@code slotMax}.
+	 */
+	public static int limit(net.minecraft.world.item.ItemStack stack, int slotMax) {
+		return Math.max(1, Math.min(slotMax, Math.max(stack.getMaxStackSize(), stack.getCount())));
+	}
+
 	public int step(int shown, int max, boolean capAtMax, double scrollY) {
 		if (scrollY == 0) return shown;
 		int dir = scrollY > 0 ? 1 : -1;

@@ -223,7 +223,7 @@ public class ItemListStudioScreen extends SlotScreen {
 	protected void renderEdit(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
 		int totalRows = (cellCount() + COLS - 1) / COLS;
 		if (totalRows > gridRows) {
-			ScrollPane.drawBar(graphics, editX + editW - 3, editY, editY + gridRows * CELL, (double) scrollRows, totalRows - gridRows);
+			ScrollPane.drawRowBar(graphics, editX + editW - 3, editY, editY + gridRows * CELL, scrollRows, gridRows, totalRows);
 		}
 	}
 

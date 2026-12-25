@@ -6,6 +6,8 @@ import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 import net.minecraft.client.Minecraft;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 import net.minecraft.client.entity.ClientMannequin;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.entity.EntityTypes;
@@ -25,13 +27,16 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		boolean preview = ScreenshotTest.wantedCheck("preview");
 		boolean slots = ScreenshotTest.wantedCheck("slots");
 		boolean search = ScreenshotTest.wantedCheck("search");
-		if (!preview && !slots && !search) return;
+		boolean library = ScreenshotTest.wantedCheck("library");
+		if (!preview && !slots && !search && !library) return;
 		try (TestSingleplayerContext world = context.worldBuilder().create()) {
 			world.getServer().runCommand("gamemode creative @a");
 			context.waitFor(mc -> mc.player != null);
 			context.waitTicks(20);
 			if (search) checkCreativeSearch(context);
+			if (library) LibraryTest.run(context, world);
 			if (slots) {
+				paletteOnInventory();
 				checkSlots(context);
 				checkInventoryShadow(context, world);
 				checkInventoryTools(context, world);
@@ -98,6 +103,19 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 	 * Inventory shadow: clicking the shadowed slot again puts the stack back (no doubling), an edited slot gets a copy,
 	 * another inventory slot gets the stack moved.
 	 */
+	/** The palette remembers its tab; the screenshots may have left it on Search or Library. */
+	private static void paletteOnInventory() {
+		try {
+			for (String name : new String[]{"searchTab", "libraryTab"}) {
+				java.lang.reflect.Field tab = de.cubenation.itemstudio.ui.ItemPalette.class.getDeclaredField(name);
+				tab.setAccessible(true);
+				tab.set(null, false);
+			}
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
 	private static void checkInventoryShadow(ClientGameTestContext context, TestSingleplayerContext world) {
 		// the palette remembers its tab; another test (or the item_search screenshot) may have left it on Search
 		try {
@@ -167,6 +185,51 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		});
 		System.out.println("[search-test] diamond/diamond sword/schwert: " + found);
 		if (!found.equals("1/1/1")) throw new AssertionError("Creative search by id: " + found);
+	}
+
+	static Object field(Object target, Class<?> type, String name) {
+		try {
+			var f = (type != null ? type : target.getClass()).getDeclaredField(name);
+			f.setAccessible(true);
+			return f.get(target);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	static void invoke(Object target, String name, boolean value) {
+		try {
+			var m = target.getClass().getDeclaredMethod(name, boolean.class);
+			m.setAccessible(true);
+			m.invoke(target, value);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	static int call(Object target, String name) {
+		try {
+			var m = target.getClass().getDeclaredMethod(name);
+			m.setAccessible(true);
+			return (int) m.invoke(target);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	static void setStatic(ClassLoader loader, String type, String name, Object value) {
+		try {
+			var f = Class.forName(type, true, loader).getDeclaredField(name);
+			f.setAccessible(true);
+			f.set(null, value);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	static double[] gui(Minecraft mc, double x, double y) {
+		double scale = mc.getWindow().getGuiScale();
+		return new double[]{x * scale, y * scale};
 	}
 
 	/**
@@ -293,7 +356,7 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		return st.getCount() + " " + net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(st.getItem()).getPath();
 	}
 
-	private static void hoverInv(ClientGameTestContext context, int invIdx) {
+	static void hoverInv(ClientGameTestContext context, int invIdx) {
 		hover(context, menu -> {
 			for (var slot : menu.slots) {
 				if (slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == invIdx) return slot;
@@ -302,7 +365,7 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		});
 	}
 
-	private static void hoverMenuSlot(ClientGameTestContext context, int index) {
+	static void hoverMenuSlot(ClientGameTestContext context, int index) {
 		hover(context, menu -> menu.getSlot(index));
 	}
 

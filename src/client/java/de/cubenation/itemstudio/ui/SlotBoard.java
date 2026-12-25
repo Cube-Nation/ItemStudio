@@ -27,7 +27,7 @@ import java.util.function.Supplier;
  *   <li>Left click: pick up the stack, put it down, merge it or swap it with the one in the slot.</li>
  *   <li>Right click: pick up half, or put down one.</li>
  *   <li>Shift+click: move to the other side (edited slot → your inventory, inventory/search → first free slot).</li>
- *   <li>Middle click: a full stack. Wheel over an edited stack: its count. Q / Delete: empty the hovered slot.</li>
+ *   <li>Middle click: a full stack. Ctrl + wheel over an edited stack: its count (the plain wheel always scrolls). Q / Delete: empty the hovered slot.</li>
  * </ul>
  * Inventory and search slots hand out copies, so taking from them never changes your inventory; putting a stack
  * into your inventory writes it there (Creative or OP). Clicking a search slot with an item on the cursor discards it.
@@ -210,7 +210,7 @@ public final class SlotBoard {
 		return s;
 	}
 
-	Slot add(Kind kind, int key, int x, int y, Supplier<ItemStack> get, Function<ItemStack, Boolean> set) {
+	public Slot add(Kind kind, int key, int x, int y, Supplier<ItemStack> get, Function<ItemStack, Boolean> set) {
 		Slot s = new Slot(kind, key, x, y, CELL, get, set);
 		slots.add(s);
 		return s;
@@ -260,6 +260,27 @@ public final class SlotBoard {
 		if (originKind == Kind.BIN) remember(carried);
 		clearCarried();
 		return true;
+	}
+
+	/** Puts a copy from outside the slots (the library) on the cursor; EMPTY takes it off again. */
+	public void carryCopy(ItemStack copy) {
+		clearCarried();
+		carried = copy;
+	}
+
+	/** Lets a copy go; a stack taken out of an edited slot or the trash stays on the cursor. */
+	public void letGoCopy() {
+		if (originKind == null || originKind == Kind.INVENTORY || originKind == Kind.SEARCH) clearCarried();
+	}
+
+	/** Puts a copy where Shift+click on an inventory slot would: the screen's target or the first free edited slot. */
+	public void quickPlace(ItemStack copy) {
+		if (quickAdd == null && slots.stream().noneMatch(t -> t.kind == Kind.EDIT)) {
+			toInventory(copy);
+			return;
+		}
+		quickCopy(copy);
+		onChange.run();
 	}
 
 	private void clearCarried() {
@@ -495,7 +516,10 @@ public final class SlotBoard {
 			if (toInventory(in.copy())) s.set.apply(ItemStack.EMPTY);
 			return;
 		}
-		ItemStack copy = s.kind == Kind.SEARCH ? in.copyWithCount(1) : in.copy();
+		quickCopy(s.kind == Kind.SEARCH ? in.copyWithCount(1) : in.copy());
+	}
+
+	private void quickCopy(ItemStack copy) {
 		if (quickAdd != null) {
 			quickAdd.accept(copy);
 			return;
@@ -539,21 +563,21 @@ public final class SlotBoard {
 		return res.success();
 	}
 
-	/** Wheel over an edited stack changes its count; above the max stack size the stack's max_stack_size follows. */
+	/**
+	 * Ctrl + wheel over an edited stack changes its count, up to the stack size (max_stack_size is set in the editor).
+	 * The plain wheel is left to the screen, so lists of slots always scroll.
+	 */
 	public boolean mouseScrolled(double mx, double my, double scrollY) {
+		if (!Minecraft.getInstance().hasControlDown()) return false;
 		Slot s = at(mx, my);
 		if (s == null || s.kind != Kind.EDIT || s.disabled) return false;
 		ItemStack in = s.get.get();
 		if (in.isEmpty()) return true;
-		boolean damageable = in.has(DataComponents.MAX_DAMAGE);
-		int max = Math.max(1, in.getMaxStackSize());
-		int next = Math.min(s.max, wheel.step(in.getCount(), Math.min(max, s.max), damageable || s.max <= max, scrollY));
+		// up to the stack size only (as everywhere with Ctrl + wheel); max_stack_size is changed in the editor
+		int limit = CountWheel.limit(in, s.max);
+		int next = Math.min(limit, wheel.step(in.getCount(), limit, true, scrollY));
 		if (next != in.getCount()) {
 			ItemStack c = in.copyWithCount(next);
-			if (next > max) {
-				c.set(DataComponents.MAX_STACK_SIZE, next);
-				status("Count " + next + ": max_stack_size of this stack raised to " + next + ".", false);
-			}
 			selectedKey = s.key;
 			s.set.apply(c);
 			onChange.run();
@@ -563,6 +587,13 @@ public final class SlotBoard {
 
 	/** Q or Delete empties the hovered edited slot (or the selected one). */
 	public boolean keyPressed(KeyEvent event) {
+		if (de.cubenation.itemstudio.ContainerTools.libraryKey != null && de.cubenation.itemstudio.ContainerTools.libraryKey.matches(event)) {
+			Slot over = at(mouseX, mouseY);
+			if (over == null || over.get.get().isEmpty()) return false;
+			var saved = de.cubenation.itemstudio.library.Library.add(de.cubenation.itemstudio.library.Library.unsorted(), over.get.get());
+			status(saved.message(), saved.error());
+			return true;
+		}
 		if (event.key() != InputConstants.KEY_Q && event.key() != InputConstants.KEY_DELETE) return false;
 		Slot s = at(mouseX, mouseY);
 		if (s == null || s.kind != Kind.EDIT) {
@@ -632,15 +663,7 @@ public final class SlotBoard {
 		boolean armed = !carried.isEmpty();
 		g.fill(s.x, s.y, s.x + s.size, s.y + s.size, armed ? 0xFF7F1D1D : COL_SLOT_EDGE);
 		g.fill(s.x + 1, s.y + 1, s.x + s.size - 1, s.y + s.size - 1, hover && armed ? 0xFF991B1B : hover ? COL_SLOT_HOVER : COL_SLOT);
-		int c = armed ? 0xFFFCA5A5 : 0xFF94A3B8;
-		int x = s.x + (s.size - 10) / 2;
-		int y = s.y + (s.size - 12) / 2;
-		g.fill(x + 3, y, x + 7, y + 1, c);           // handle
-		g.fill(x, y + 1, x + 10, y + 3, c);          // lid
-		g.fill(x + 1, y + 4, x + 9, y + 12, c);      // can
-		int gap = hover && armed ? 0xFF991B1B : hover ? COL_SLOT_HOVER : COL_SLOT;
-		g.fill(x + 3, y + 5, x + 4, y + 11, gap);    // ribs
-		g.fill(x + 6, y + 5, x + 7, y + 11, gap);
+		de.cubenation.itemstudio.ContainerTools.trashCan(g, s.x + (s.size - 16) / 2, s.y + (s.size - 16) / 2);
 	}
 
 	/** Draws the cursor stack or the hovered slot's tooltip; call after the widgets. */
@@ -659,20 +682,24 @@ public final class SlotBoard {
 		} else if (s.emptyTip != null) {
 			// wrapped, \n starts a new line
 			java.util.List<net.minecraft.util.FormattedCharSequence> lines = new java.util.ArrayList<>();
-			for (String part : s.emptyTip.split("\n")) lines.addAll(font.split(Component.literal(part), 200));
+			lines.addAll(TooltipFit.split(font, s.emptyTip, 200));
 			g.setTooltipForNextFrame(font, lines, mx, my);
 		}
 	}
 
 	/** The slot controls, for a help tooltip. */
-	public static final String HELP = "Slots work like the creative inventory:\n"
-		+ "Click: pick up, put down or swap\n"
-		+ "Right-click: pick up half, put down one\n"
-		+ "Shift+click: move to the other side\n"
-		+ "Middle-click: full stack\n"
-		+ "Wheel over a stack: count\n"
-		+ "Q or Delete: empty the slot\n"
-		+ "Trash can: destroy the item on the cursor (right-click: one); click it with an empty cursor to get deleted items back\n"
-		+ "From your inventory: the slot keeps a shadow. Into an edited slot = copy, onto another inventory slot = move, "
-		+ "back onto the shadow = put back. Click outside the window: the item goes back where it came from.";
+	public static final String HELP = "## Slots (like the creative inventory)\n"
+		+ "Click: pick up, put down or swap a stack\n"
+		+ "Right-click: take half, or put down one item\n"
+		+ "Shift+click: move the stack to the other side\n"
+		+ "Middle-click: take a full stack\n"
+		+ "Ctrl + wheel: change the count of a stack\n"
+		+ "Q / Delete: empty the slot under the mouse\n"
+		+ "## Items from your inventory\n"
+		+ "Taking an item leaves a shadow in its slot.\n"
+		+ "Drop it on another slot: copy it there (in your inventory: move it)\n"
+		+ "Drop it on the shadow: put it back\n"
+		+ "## Trash can\n"
+		+ "Drop an item on it: delete the item\n"
+		+ "Click it with an empty cursor: get deleted items back";
 }

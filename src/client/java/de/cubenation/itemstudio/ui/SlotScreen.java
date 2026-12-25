@@ -1,5 +1,6 @@
 package de.cubenation.itemstudio.ui;
 
+import de.cubenation.itemstudio.library.LibraryPanel;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -8,6 +9,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.function.Consumer;
 
@@ -26,6 +28,39 @@ public abstract class SlotScreen extends Screen {
 	protected final Screen parent;
 	protected final SlotBoard board = new SlotBoard();
 	private final ItemPalette palette = new ItemPalette(board);
+	private final LibraryPanel library = new LibraryPanel(new LibraryPanel.Host() {
+		@Override
+		public Screen screen() {
+			return SlotScreen.this;
+		}
+
+		@Override
+		public ItemStack carried() {
+			return board.carried();
+		}
+
+		@Override
+		public void carry(ItemStack copy) {
+			board.carryCopy(copy);
+		}
+
+		@Override
+		public void quick(ItemStack copy) {
+			// in the library itself Shift+click goes into the inventory, elsewhere into the edited slots
+			if (isLibrary()) board.toInventory(copy);
+			else board.quickPlace(copy);
+		}
+
+		@Override
+		public void say(String message, boolean error) {
+			board.status(message, error);
+		}
+
+		@Override
+		public void savedOwn() {
+			board.letGoCopy();
+		}
+	});
 
 	protected int panelX, panelY, panelW, panelH;
 	protected int colY, colH;
@@ -41,6 +76,7 @@ public abstract class SlotScreen extends Screen {
 	protected SlotScreen(Screen parent, Component title) {
 		super(title);
 		this.parent = parent;
+		palette.libraryPanel(library);
 		board.onChange(this::rebuild);
 	}
 
@@ -58,6 +94,33 @@ public abstract class SlotScreen extends Screen {
 	/** Writes the result back; called by Save. */
 	protected abstract void save();
 
+	/** True for the library screen: the panel takes the left side, inventory and search the right one. */
+	protected boolean isLibrary() {
+		return false;
+	}
+
+	protected LibraryPanel libraryPanel() {
+		return library;
+	}
+
+	private boolean libraryShown() {
+		return isLibrary() || palette.showLibrary();
+	}
+
+	protected ItemPalette palette() {
+		return palette;
+	}
+
+	/** False for screens whose changes apply right away: only the primary button (e.g. "Done"), no Cancel. */
+	protected boolean hasCancel() {
+		return true;
+	}
+
+	/** Width of the buttons top right (Cancel, primary, help) with their gaps. */
+	private int buttonsWidth() {
+		return (hasCancel() ? 58 + 4 : 0) + Math.max(54, this.font.width(saveLabel()) + 16) + 22;
+	}
+
 	/** Label of the primary button. */
 	protected String saveLabel() {
 		return "Save & Close";
@@ -66,6 +129,11 @@ public abstract class SlotScreen extends Screen {
 	/** Height the edited slots need; the palette sits right below them (default: as much as there is). */
 	protected int wantedEditHeight() {
 		return Integer.MAX_VALUE / 2;
+	}
+
+	/** Text of the "?" button. */
+	protected String help() {
+		return SlotBoard.HELP;
 	}
 
 	/** Small text right of the title (e.g. "12 / 27 slots filled"). */
@@ -78,6 +146,8 @@ public abstract class SlotScreen extends Screen {
 		this.clearWidgets();
 		int marginX = Math.max(8, Math.min(30, this.width / 16));
 		int marginY = Math.max(6, Math.min(20, this.height / 18));
+		// the library needs a little more in the smallest window
+		if (isLibrary()) marginX = Math.min(marginX, Math.max(4, (this.width - 396) / 2));
 		panelX = marginX;
 		panelY = marginY;
 		panelW = this.width - marginX * 2;
@@ -89,21 +159,25 @@ public abstract class SlotScreen extends Screen {
 		int minLeft = ItemPalette.WIDTH + 22;
 		int details = Math.max(150, Math.min(230, (panelW - 18) * 2 / 5));
 		leftW = Math.max(minLeft, panelW - 18 - details);
+		if (isLibrary()) leftW = panelW - 18 - Math.max(ItemPalette.WIDTH + 8, Math.min(230, panelW / 3));
 		rightX = leftX + leftW + 6;
 		rightW = panelX + panelW - 6 - rightX;
 
 		int right = panelX + panelW - 8;
-		this.addRenderableWidget(new StyledButton(right - 58, panelY + 7, 58, 18, Component.literal("Cancel"), this::onClose)
-			.withTooltipText("Discard the changes made here"));
+		if (hasCancel()) {
+			this.addRenderableWidget(new StyledButton(right - 58, panelY + 7, 58, 18, Component.literal("Cancel"), this::onClose)
+				.withTooltipText("Discard the changes made here"));
+			right -= 58 + 4;
+		}
 		int saveW = Math.max(54, this.font.width(saveLabel()) + 16);
-		this.addRenderableWidget(new StyledButton(right - 58 - 4 - saveW, panelY + 7, saveW, 18, Component.literal(saveLabel()), () -> {
+		this.addRenderableWidget(new StyledButton(right - saveW, panelY + 7, saveW, 18, Component.literal(saveLabel()), () -> {
 			// an item still on the cursor goes back first, so Save never loses it
 			if (!board.returnCarried()) return;
 			save();
 			onClose();
-		}, 0xFF22C55E).withTooltipText("Keep the changes"));
-		this.addRenderableWidget(new StyledButton(right - 58 - 4 - saveW - 22, panelY + 7, 18, 18, Component.literal("?"), () -> { })
-			.withTooltipText(SlotBoard.HELP));
+		}, 0xFF22C55E).withTooltipText(hasCancel() ? "Keep the changes" : "Close"));
+		this.addRenderableWidget(new StyledButton(right - saveW - 22, panelY + 7, 18, 18, Component.literal("?"), () -> { })
+			.withTooltipComponent(HelpText.component(help())));
 
 		editX = leftX + 8;
 		editY = colY + 6;
@@ -111,6 +185,10 @@ public abstract class SlotScreen extends Screen {
 		editW = leftW - 16;
 		editH = paletteY - 6 - editY;
 		board.clear();
+		if (isLibrary()) {
+			buildLibrary();
+			return;
+		}
 		buildSlots();
 		palette.popupTop(colY + 4);
 		palette.build(this.font, this::addRenderableWidget, leftX + 8, paletteY, leftW - 16, colY + colH - 4 - paletteY, this::rebuild);
@@ -129,8 +207,35 @@ public abstract class SlotScreen extends Screen {
 		}
 	}
 
+	/** Library screen: the panel left, notes and the palette right. */
+	private void buildLibrary() {
+		editX = leftX + 4;
+		editY = colY + 5;
+		editW = leftW - 7;
+		editH = colH - 9;
+		buildSlots();
+		paletteY = colY + Math.max(6, Math.min(80, colH - 6 - ItemPalette.HEIGHT));
+		rightPane = null;
+		palette.popupTop(colY + 4);
+		palette.build(this.font, this::addRenderableWidget, rightX + 4, paletteY, rightW - 8, colY + colH - 4 - paletteY, this::rebuild);
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent event) {
+		return libraryShown() && library.mouseReleased(event) || super.mouseReleased(event);
+	}
+
+	@Override
+	public boolean charTyped(net.minecraft.client.input.CharacterEvent event) {
+		return libraryShown() && library.charTyped(event) || super.charTyped(event);
+	}
+
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		if (libraryShown() && !board.inPopup(event.x(), event.y()) && library.mouseClicked(event)) {
+			this.setFocused(null);
+			return true;
+		}
 		if (board.mouseClicked(event)) {
 			if (this.getFocused() instanceof EditBox box && box != palette.searchBox()) this.setFocused(null);
 			return true;
@@ -151,6 +256,7 @@ public abstract class SlotScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		if (libraryShown() && !board.inPopup(mouseX, mouseY) && library.mouseScrolled(mouseX, mouseY, scrollY)) return true;
 		if (palette.mouseScrolled(mouseX, mouseY, scrollY) || board.mouseScrolled(mouseX, mouseY, scrollY)) return true;
 		if (scrollEdit(mouseX, mouseY, scrollY)) return true;
 		if (rightPane != null && rightPane.contains(mouseX, mouseY) && rightPane.maxScroll() > 0) {
@@ -171,6 +277,7 @@ public abstract class SlotScreen extends Screen {
 
 	@Override
 	public boolean keyPressed(KeyEvent event) {
+		if (libraryShown() && !(this.getFocused() instanceof EditBox) && library.keyPressed(event)) return true;
 		if (!(this.getFocused() instanceof EditBox) && board.keyPressed(event)) return true;
 		return super.keyPressed(event);
 	}
@@ -188,20 +295,32 @@ public abstract class SlotScreen extends Screen {
 		String status = board.status();
 		String sub = status != null ? status : subtitle();
 		int subColor = status != null ? (board.statusError() ? FormBuilder.COL_ERROR : FormBuilder.COL_OK) : COL_MUTED;
-		int buttonsLeft = panelX + panelW - 8 - 58 - 4 - Math.max(54, this.font.width(saveLabel()) + 16) - 22;
+		int buttonsLeft = panelX + panelW - 8 - buttonsWidth();
 		graphics.text(this.font, FormBuilder.cut(this.font, sub, buttonsLeft - panelX - 16), panelX + 10, panelY + 18, subColor);
 		graphics.fill(panelX + 1, panelY + 28, panelX + panelW - 1, panelY + 29, COL_BORDER);
 		graphics.fill(leftX, colY, leftX + leftW, colY + colH, COL_BG_PANE);
 		graphics.outline(leftX, colY, leftW, colH, COL_BORDER);
 		graphics.fill(rightX, colY, rightX + rightW, colY + colH, COL_BG_PANE);
 		graphics.outline(rightX, colY, rightW, colH, COL_BORDER);
-		graphics.fill(leftX + 4, paletteY - 4, leftX + leftW - 4, paletteY - 3, COL_BORDER);
+		if (isLibrary()) {
+			int ty = colY + 6;
+			for (var line : HelpText.lines(this.font, "Click: move or copy it\nRight-click: edit and more\nDrop an item: save a copy", rightW - 12)) {
+				if (ty + 9 > paletteY - 4) break;
+				graphics.text(this.font, line, rightX + 6, ty, COL_MUTED);
+				ty += 11;
+			}
+		} else {
+			graphics.fill(leftX + 4, paletteY - 4, leftX + leftW - 4, paletteY - 3, COL_BORDER);
+		}
 		renderEdit(graphics, mouseX, mouseY);
 		board.render(graphics, this.font, mouseX, mouseY);
 		palette.render(graphics, this.font);
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
 		if (rightPane != null) rightPane.renderScrollbar(graphics, rightScroll);
-		board.renderOverlay(graphics, this.font, mouseX, mouseY);
+		boolean overLibrary = libraryShown() && library.covers(mouseX, mouseY) && !board.inPopup(mouseX, mouseY);
+		if (libraryShown()) library.render(graphics, board.inPopup(mouseX, mouseY) ? -1 : mouseX, mouseY);
+		// no tooltip of a slot below a menu of the library
+		if (!overLibrary || board.hasCarried()) board.renderOverlay(graphics, this.font, mouseX, mouseY);
 	}
 
 	@Override

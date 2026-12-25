@@ -29,6 +29,7 @@ public abstract class FullTextSearchTreeMixin<T> extends IdSearchTree<T> {
 
 	@Inject(method = "searchPlainText", at = @At("RETURN"), cancellable = true)
 	private void itemstudio$alsoSearchIds(String query, CallbackInfoReturnable<List<T>> cir) {
+		if (!de.cubenation.itemstudio.ModConfig.get().enabled || !de.cubenation.itemstudio.ModConfig.get().idSearch) return;
 		String path = query.trim().toLowerCase(Locale.ROOT).replace(' ', '_');
 		if (path.isEmpty()) return;
 		List<T> byId = this.identifierSearchTree.searchPath(path);

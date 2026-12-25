@@ -1,5 +1,6 @@
 package de.cubenation.itemstudio.ui;
 
+import de.cubenation.itemstudio.library.LibraryPanel;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -29,7 +30,11 @@ public final class ItemPalette {
 	public static final int WIDTH = 9 * SlotBoard.CELL;
 
 	private static boolean searchTab;
-	/** Showing the recently deleted items (right-click on the trash can). */
+	/** The Library tab (the {@link LibraryPanel}); {@link #searchTab} wins if both are set. */
+	private static boolean libraryTab;
+	/** No Library tab (the library screen itself). */
+	private boolean noLibrary;
+	private LibraryPanel panel;
 	/** The recently deleted items popup above the trash can (click it with an empty cursor). */
 	private boolean binOpen;
 	private int binScroll, popX, popY, popCols, popRows;
@@ -53,6 +58,21 @@ public final class ItemPalette {
 		this.board = board;
 	}
 
+	/** Leaves out the Library tab (used by the library screen, which shows the library itself). */
+	public ItemPalette withoutLibrary() {
+		this.noLibrary = true;
+		return this;
+	}
+
+	/** The panel shown in the Library tab. */
+	void libraryPanel(LibraryPanel panel) {
+		this.panel = panel;
+	}
+
+	boolean showLibrary() {
+		return libraryTab && !searchTab && !noLibrary && panel != null;
+	}
+
 	/**
 	 * Adds the tab buttons, the search box and the slots in the area (x, y, w, h), at least {@link #WIDTH} ×
 	 * {@link #HEIGHT}. The inventory is centered; the search uses every column and row that fits.
@@ -68,27 +88,47 @@ public final class ItemPalette {
 		this.rows = Math.max(ROWS, (this.h - 19) / SlotBoard.CELL);
 		this.searchX = x + (this.w - 6 - cols * SlotBoard.CELL) / 2;
 		this.trashX = x + this.w - SlotBoard.CELL;
-		int tabW = font.width("Inventory") + 12;
-		int searchW = font.width("Search") + 12;
-		add.accept(new StyledButton(x, y, tabW, 15, Component.literal("Inventory"), () -> {
+		// full labels if the search box keeps some room, short ones otherwise (the tooltip says it in full)
+		boolean full = this.w - SlotBoard.CELL - 4 - (font.width("Inventory") + font.width("Search")
+			+ (noLibrary ? 0 : font.width("Library") + 14) + 28) >= 60;
+		String invL = full ? "Inventory" : "Inv";
+		String searchL = full ? "Search" : "Find";
+		String libL = full ? "Library" : "Lib";
+		int tabW = font.width(invL) + 12;
+		int searchW = font.width(searchL) + 12;
+		int libW = noLibrary ? -2 : font.width(libL) + 12;
+		boolean lib = showLibrary();
+		add.accept(new StyledButton(x, y, tabW, 15, Component.literal(invL), () -> {
 			searchTab = false;
+			libraryTab = false;
 			rebuildSlots();
 			rebuild.run();
-		}).setHighlighted(!searchTab).withTooltipText("Your inventory: click takes a copy, putting an item in writes it there (Creative or OP)"));
-		add.accept(new StyledButton(x + tabW + 2, y, searchW, 15, Component.literal("Search"), () -> {
+		}).setHighlighted(!searchTab && !lib).withTooltipText("Your inventory: click takes a copy, putting an item in writes it there (Creative or OP)"));
+		add.accept(new StyledButton(x + tabW + 2, y, searchW, 15, Component.literal(searchL), () -> {
 			searchTab = true;
 			focusSearch = true;
 			rebuildSlots();
 			rebuild.run();
-		}).setHighlighted(searchTab).withTooltipText("All items, like the creative search tab: click takes one, middle-click a full stack"));
+		}).setHighlighted(searchTab).withTooltipText("Search: all items, like the creative search tab. Click takes one, middle-click a full stack"));
+		if (!noLibrary) {
+			add.accept(new StyledButton(x + tabW + searchW + 4, y, libW, 15, Component.literal(libL), () -> {
+				searchTab = false;
+				libraryTab = true;
+				rebuildSlots();
+				rebuild.run();
+			}).setHighlighted(lib).withTooltipText("Library: your folders of saved items (kept across sessions and servers). Click picks an item up, "
+				+ "putting an item here saves it"));
+		}
 		board.toggleBin = () -> {
 			binOpen = !binOpen;
 			binScroll = 0;
 			rebuildSlots();
 		};
 		box = null;
-		if (searchTab) {
-			int bx = x + tabW + searchW + 6;
+		if (lib) {
+			panel.place(x, gridY, this.w, this.h - 19);
+		} else if (searchTab) {
+			int bx = x + tabW + searchW + libW + 8;
 			box = new EditBox(font, bx, y + 1, trashX - 4 - bx, 13, Component.literal("Search items"));
 			box.setHint(Component.literal("Search by name or id…"));
 			box.setMaxLength(64);
@@ -131,6 +171,7 @@ public final class ItemPalette {
 			"Trash can\nWith an item on the cursor: destroy it (right-click: one). From your inventory it is removed there too.\n"
 				+ "Empty cursor: " + (binOpen ? "close" : "open") + " the recently deleted items, to get one back";
 		if (binOpen) buildPopup();
+		if (showLibrary()) return;
 		if (searchTab) {
 			for (int i = 0; i < rows * cols; i++) {
 				int idx = scroll * cols + i;
@@ -242,7 +283,7 @@ public final class ItemPalette {
 		if (SlotBoard.DESTROYED.isEmpty()) {
 			g.centeredText(font, "Nothing deleted yet", popX + pw / 2, popY + 15 + popRows * SlotBoard.CELL / 2 - 4, 0xFF94A3B8);
 		} else if (total > popRows) {
-			ScrollPane.drawBar(g, popX + pw - 4, popY + 15, popY + 15 + popRows * SlotBoard.CELL, (double) binScroll, total - popRows);
+			ScrollPane.drawRowBar(g, popX + pw - 4, popY + 15, popY + 15 + popRows * SlotBoard.CELL, binScroll, popRows, total);
 		}
 	}
 
@@ -253,7 +294,7 @@ public final class ItemPalette {
 			g.centeredText(font, "No item matches", x + w / 2, gridY + rows * SlotBoard.CELL / 2 - 4, 0xFF94A3B8);
 		} else if (total > rows) {
 			// (double) picks the overload that takes a scroll offset, not a pixel position
-			ScrollPane.drawBar(g, searchX + cols * SlotBoard.CELL + 3, gridY, gridY + rows * SlotBoard.CELL, (double) scroll, total - rows);
+			ScrollPane.drawRowBar(g, searchX + cols * SlotBoard.CELL + 3, gridY, gridY + rows * SlotBoard.CELL, scroll, rows, total);
 		}
 	}
 }

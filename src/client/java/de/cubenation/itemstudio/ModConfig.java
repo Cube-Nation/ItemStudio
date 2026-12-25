@@ -18,10 +18,13 @@ public class ModConfig {
 	private static final String[] LEGACY_CONFIGS = {"cnstudio.json", "cn-edit-client.json"};
 	private static ModConfig instance = new ModConfig();
 
+	/** Master switch: off turns off every feature of the mod (keys, inventory tools, library button, search, tooltips, chat button). */
 	public boolean enabled = true;
+	/** The inspector's "all / custom components" filter, remembered from the last time it was switched. */
 	public boolean showDefaultComponentsByDefault = false;
-	public boolean preferCreativeSync = true;
 	public boolean allowCommandFallback = true;
+	/** Tooltips taller than the screen are wrapped wider or scaled down, and every tooltip is kept on the screen. */
+	public boolean fitTooltips = true;
 	public boolean closeAfterApply = false;
 	/** Text Studio: last used target selector and export format (0=/tellraw, 1=/title, 2=JSON, 3=SNBT, 4=MiniMessage). */
 	public String textStudioScope = "@a";
@@ -53,7 +56,14 @@ public class ModConfig {
 	public int chatTextStudioButtonStyle = 0;
 	/** Trash can next to inventory and container screens: 0 = slot with frame, 1 = icon only, 2 = off. */
 	public int containerTrash = 0;
-
+	/** Library button left of every inventory (Creative or OP), opening the library popup. */
+	public boolean libraryButton = true;
+	/** Ctrl + wheel over a stack in an inventory screen changes its count (Creative). */
+	public boolean inventoryCountWheel = true;
+	/** Ctrl / Shift + middle click in inventory screens copy items (Creative). */
+	public boolean inventoryMiddleClick = true;
+	/** The creative / recipe book search also matches item ids without a colon. */
+	public boolean idSearch = true;
 	/**
 	 * Map centres, keyed "world|mapId" (the server never sends them to the client). {@code kind}: "detected" (found
 	 * exactly once and remembered), "world" (read from the singleplayer world) or "manual" (set by the user).

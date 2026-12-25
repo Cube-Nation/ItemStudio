@@ -1,0 +1,535 @@
+package de.cubenation.itemstudio.gametest;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import de.cubenation.itemstudio.ContainerTools;
+import de.cubenation.itemstudio.library.Library;
+import de.cubenation.itemstudio.library.LibraryScreen;
+import de.cubenation.itemstudio.ui.SlotBoard;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
+import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.item.component.ItemContainerContents;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * The item library ({@code -Pshots=library}): vanilla hotbars stay vanilla; rows, kits, search, versions, undo, sharing,
+ * the earlier file format; and the popup with real mouse and keyboard input in the creative inventory and a chest.
+ */
+final class LibraryTest {
+	private static final int LEFT = InputConstants.MOUSE_BUTTON_LEFT;
+	private static final int RIGHT = InputConstants.MOUSE_BUTTON_RIGHT;
+
+	private final ClientGameTestContext context;
+	private final TestSingleplayerContext world;
+	private final List<String> got = new ArrayList<>();
+	private final List<String> want = new ArrayList<>();
+
+	private LibraryTest(ClientGameTestContext context, TestSingleplayerContext world) {
+		this.context = context;
+		this.world = world;
+	}
+
+	static void run(ClientGameTestContext context, TestSingleplayerContext world) {
+		LibraryTest t = new LibraryTest(context, world);
+		t.data();
+		t.earlierFormat();
+		t.creativePopup();
+		t.chestPopup();
+		t.screen();
+		if (!t.got.equals(t.want)) {
+			StringBuilder sb = new StringBuilder("Item library:");
+			for (int i = 0; i < t.got.size(); i++) {
+				if (!t.got.get(i).equals(t.want.get(i))) sb.append("\n  got    ").append(t.got.get(i)).append("\n  wanted ").append(t.want.get(i));
+			}
+			throw new AssertionError(sb.toString());
+		}
+	}
+
+	private void check(String name, String expected, java.util.function.Function<Minecraft, Object> value) {
+		want.add(name + ": " + expected);
+		got.add(name + ": " + context.computeOnClient(value::apply));
+	}
+
+	private static String s(ItemStack stack) {
+		return stack.isEmpty() ? "-" : stack.getCount() + " " + BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+	}
+
+	private static String row(Library.Folder folder, int row) {
+		List<String> out = new ArrayList<>();
+		for (int i = 0; i < 3; i++) out.add(s(Library.stack(folder.get(row * 9 + i))));
+		return String.join(",", out);
+	}
+
+	private static String inv(Minecraft mc, int from) {
+		var inv = mc.player.getInventory();
+		return s(inv.getItem(from)) + "," + s(inv.getItem(from + 1)) + "," + s(inv.getItem(from + 2));
+	}
+
+	private void command(String... commands) {
+		for (String c : commands) world.getServer().runCommand(c);
+		context.waitTicks(10);
+	}
+
+	private void data() {
+		context.runOnClient(mc -> {
+			mc.gui.setScreen(null);
+			Library.clear();
+			SlotBoard.DESTROYED.clear();
+		});
+		command("clear @a");
+		context.runOnClient(mc -> {
+			for (int b = 0; b < 9; b++) mc.getHotbarManager().get(b).storeFrom(mc.player.getInventory(), mc.level.registryAccess());
+		});
+		command("item replace entity @a hotbar.0 with minecraft:diamond_sword", "item replace entity @a hotbar.2 with minecraft:torch 16");
+		// C + 5 saves into the vanilla hotbars and leaves the library alone
+		context.runOnClient(mc -> CreativeModeInventoryScreen.handleHotbarLoadOrSave(mc, 4, false, true));
+		check("vanilla key", "1 diamond_sword,16 torch library=0+2", mc -> {
+			var items = mc.getHotbarManager().get(4).load(mc.level.registryAccess());
+			return s(items.get(0)) + "," + s(items.get(2)) + " library=" + Library.unsorted().size() + "+" + Library.vanilla().size();
+		});
+		vanillaFolder();
+		check("save hotbar", "2 rows 1 diamond_sword,-,16 torch", mc -> {
+			Library.clear();
+			Library.Folder folder = Library.newFolder("Halloween", List.of());
+			Library.saveHotbar(folder, folder.rowCount());
+			Library.saveHotbar(folder, folder.rowCount());
+			// survives a restart
+			Library.load();
+			for (int b = 0; b < 9; b++) Library.clearRow(Library.vanilla(), b);
+			SlotBoard.DESTROYED.clear();
+			return Library.byId(folder.id).rowCount() + " rows " + row(Library.byId(folder.id), 1);
+		});
+		command("clear @a", "item replace entity @a hotbar.0 with minecraft:apple 3", "item replace entity @a hotbar.1 with minecraft:bread 2");
+		// the hotbar looks like the row; replaced items move into the inventory, or into the trash if the library has them
+		context.runOnClient(mc -> Library.loadRow(Library.active(), 0));
+		context.waitTicks(10);
+		check("load row", "1 diamond_sword,-,16 torch moved=3 apple,2 bread,- trash=0", mc -> inv(mc, 0) + " moved=" + inv(mc, 9)
+			+ " trash=" + SlotBoard.DESTROYED.size());
+		command("clear @a", "item replace entity @a hotbar.0 with minecraft:torch 16");
+		context.runOnClient(mc -> Library.loadRow(Library.active(), 0));
+		context.waitTicks(10);
+		check("load over a saved item", "1 diamond_sword,-,16 torch moved=-,-,- trash=1", mc -> inv(mc, 0) + " moved=" + inv(mc, 9)
+			+ " trash=" + SlotBoard.DESTROYED.size());
+		command("clear @a", "item replace entity @a hotbar.0 with minecraft:apple 3");
+		for (int i = 0; i < 27; i++) world.getServer().runCommand("item replace entity @a inventory." + i + " with minecraft:dirt");
+		context.waitTicks(10);
+		context.runOnClient(mc -> Library.loadRow(Library.active(), 0));
+		context.waitTicks(10);
+		check("load with a full inventory", "1 diamond_sword trash=3 apple", mc -> s(mc.player.getInventory().getItem(0)) + " trash="
+			+ s(SlotBoard.DESTROYED.getFirst()));
+		command("clear @a", "item replace entity @a hotbar.0 with minecraft:apple 3");
+		context.runOnClient(mc -> Library.giveAll(Library.active()));
+		context.waitTicks(10);
+		check("give all", "1 diamond_sword,16 torch,1 diamond_sword", mc -> inv(mc, 9));
+
+		check("search", "folder+item=2 id=1 lore=1 inside=1 keywords=1 none=0", mc -> {
+			ItemStack paper = new ItemStack(Items.PAPER);
+			paper.set(DataComponents.LORE, new net.minecraft.world.item.component.ItemLore(List.of(Component.literal("Vote reward"))));
+			ItemStack box = new ItemStack(Items.SHULKER_BOX);
+			box.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(List.of(new ItemStack(Items.GOLDEN_CARROT, 8))));
+			Library.add(Library.unsorted(), paper);
+			Library.Ref boxRef = Library.add(Library.unsorted(), box).ref();
+			Library.setWords(boxRef, "Startkit");
+			return "folder+item=" + Library.find("halloween sword").size() + " id=" + Library.find("minecraft:paper").size() + " lore="
+				+ Library.find("vote").size() + " inside=" + Library.find("golden carrot").size() + " keywords=" + Library.find("startkit").size()
+				+ " none=" + Library.find("halloween paper").size();
+		});
+		check("versions", "copies=1 differs=count then 5 torch/16 torch, restored 16 torch old=1", mc -> {
+			Library.Folder folder = Library.active();
+			Library.Ref ref = new Library.Ref(folder.id, 2);
+			List<Library.Ref> same = Library.replace(ref, new ItemStack(Items.TORCH, 5));
+			Library.Item item = ref.item();
+			String diff = Library.difference(item, item.old.getFirst());
+			String then = s(Library.stack(item)) + "/" + s(Library.stack(folder.get(11)));
+			Library.replaceAll(same, new ItemStack(Items.TORCH, 5));
+			Library.undo();
+			Library.restore(ref, 0);
+			return "copies=" + same.size() + " differs=" + diff + " then " + then + ", restored " + s(Library.stack(ref.item())) + " old=" + ref.item().old.size();
+		});
+		check("undo", "delete folder Halloween 4 items, delete Diamond Sword", mc -> {
+			Library.Folder folder = Library.active();
+			long id = folder.id;
+			Library.deleteFolder(folder);
+			String label = Library.undo();
+			String back = label + " " + Library.byId(id).size() + " items, ";
+			Library.delete(new Library.Ref(id, 0));
+			return back + Library.undo();
+		});
+		check("rows", "-,-,- / 1 diamond_sword,-,16 torch / 2 rows", mc -> {
+			Library.Folder folder = Library.active();
+			Library.shiftRows(folder, 0, 1);
+			String a = row(folder, 0) + " / " + row(folder, 1);
+			Library.shiftRows(folder, 0, -1);
+			return a + " / " + folder.rowCount() + " rows";
+		});
+		check("share", "Halloween 2 1 diamond_sword,-,16 torch, broken=null", mc -> {
+			Library.Folder in = Library.importText(Library.export(Library.active()));
+			return in.name + " " + row(in, 0) + ", broken=" + Library.importText("itemstudio-folder:1:AAAA");
+		});
+	}
+
+	private static String bar(Minecraft mc, int row) {
+		var items = mc.getHotbarManager().get(row).load(mc.level.registryAccess());
+		return s(items.get(0)) + "," + s(items.get(1)) + "," + s(items.get(2));
+	}
+
+	private static String look(Library.Folder s) {
+		return (s.letters() + " " + PreviewInteractionTest.field(s, null, "color")).trim();
+	}
+
+	/** The folder of the vanilla hotbars shows and changes vanilla's own data. */
+	private void vanillaFolder() {
+		check("vanilla folder", "9 rows, 5: 1 diamond_sword,-,16 torch", mc -> Library.vanilla().rowCount() + " rows, 5: " + row(Library.vanilla(), 4));
+		check("vanilla edit", "3 apple,1 diamond_sword,- undone 1 diamond_sword,-,16 torch", mc -> {
+			Library.Folder bars = Library.vanilla();
+			Library.addAt(bars, 37, new ItemStack(Items.APPLE, 3));
+			Library.move(new Library.Ref(bars.id, 36), new Library.Ref(bars.id, 37));
+			Library.delete(new Library.Ref(bars.id, 38));
+			String edited = bar(mc, 4);
+			for (int i = 0; i < 3; i++) Library.undo();
+			return edited + " undone " + bar(mc, 4);
+		});
+		check("vanilla swap", "-,-,- / 1 diamond_sword,-,16 torch", mc -> {
+			Library.swapRows(Library.vanilla(), 4, 0);
+			String out = bar(mc, 4) + " / " + bar(mc, 0);
+			Library.undo();
+			return out;
+		});
+		check("vanilla keeps unknown items", "2 egg nope:thing", mc -> {
+			var bar = (de.cubenation.itemstudio.mixin.HotbarAccessor) mc.getHotbarManager().get(6);
+			var items = new ArrayList<>(bar.itemstudio$items());
+			var tag = new net.minecraft.nbt.CompoundTag();
+			tag.putString("id", "nope:thing");
+			tag.putInt("count", 1);
+			items.set(3, new com.mojang.serialization.Dynamic<>(net.minecraft.nbt.NbtOps.INSTANCE, tag));
+			bar.itemstudio$setItems(items);
+			Library.addAt(Library.vanilla(), 54, new ItemStack(Items.EGG, 2));
+			try {
+				var file = net.minecraft.nbt.NbtIo.read(FabricLoader.getInstance().getGameDir().resolve("hotbar.nbt"));
+				String unknown = file.getListOrEmpty("6").getCompoundOrEmpty(3).getStringOr("id", "lost");
+				return s(Library.stack(Library.vanilla().get(54))) + " " + unknown;
+			} catch (java.io.IOException e) {
+				throw new IllegalStateException(e);
+			}
+		});
+		check("vanilla replaced", "1 apple,-,- old 1 diamond_sword,-,16 torch, again 1 rows, undone 1 diamond_sword,-,16 torch folders=2", mc -> {
+			Library.Folder kit = Library.newFolder("Kit", List.of(new ItemStack(Items.APPLE)));
+			Library.copyRow(kit, 0, Library.vanilla(), 4);
+			Library.Folder old = Library.folders().getLast();
+			String out = bar(mc, 4) + " old " + row(old, 0);
+			// already kept: not a second time
+			Library.copyRow(old, 0, Library.vanilla(), 4);
+			Library.copyRow(kit, 0, Library.vanilla(), 4);
+			out += ", again " + Library.folders().getLast().rowCount() + " rows";
+			for (int i = 0; i < 4; i++) Library.undo();
+			return out + ", undone " + bar(mc, 4) + " folders=" + Library.folders().size();
+		});
+		check("vanilla key keeps the old one", "Replaced hotbars 2 egg,-,-", mc -> {
+			CreativeModeInventoryScreen.handleHotbarLoadOrSave(mc, 6, false, true);
+			Library.Folder old = Library.folders().getLast();
+			return old.name + " " + row(old, 0);
+		});
+		check("folder look", "Hi red, copy Hi red, shared Hi red, item egg, back Kit Ki", mc -> {
+			Library.Folder a = Library.newFolder("Kit", List.of(new ItemStack(Items.APPLE)));
+			Library.setLook(a, "red", "Hiya");
+			String out = look(a) + ", copy " + look(Library.duplicate(a)) + ", shared " + look(Library.importText(Library.export(a)));
+			Library.setIcon(a, new ItemStack(Items.EGG));
+			out += ", item " + BuiltInRegistries.ITEM.getKey(Library.icon(a).getItem()).getPath();
+			Library.setLook(a, "", "");
+			return out + ", back " + (Library.icon(a).isEmpty() ? a.name + " " + look(a) : "item");
+		});
+		check("move row", "0 rows, 2 rows 1 apple,-,-", mc -> {
+			Library.Folder a = Library.newFolder("A", List.of(new ItemStack(Items.APPLE)));
+			Library.Folder b = Library.newFolder("B", List.of(new ItemStack(Items.EGG)));
+			Library.moveRow(a, 0, b);
+			return a.rowCount() + " rows, " + b.rowCount() + " rows " + row(b, 1);
+		});
+	}
+
+	/** The first library's file: tagged entries, hotbars as rows of entry ids. */
+	private void earlierFormat() {
+		check("earlier format", "1 diamond=\"event deko\", Hotbars Hotbar 3 -,1 diamond,-", mc -> {
+			Path file = FabricLoader.getInstance().getConfigDir().resolve("itemstudio-library.json");
+			try {
+				Files.writeString(file, "{\"version\":1,\"entries\":[{\"id\":7,\"item\":\"{count:1,id:\\\"minecraft:diamond\\\"}\",\"tags\":[\"event\",\"deko\"],"
+					+ "\"favorite\":false,\"note\":\"\",\"added\":1,\"used\":1}],\"hotbars\":[[0,0],[0,0],[0,7,0,0,0,0,0,0,0]]}");
+			} catch (java.io.IOException e) {
+				throw new IllegalStateException(e);
+			}
+			Library.load();
+			Library.Item item = Library.unsorted().get(0);
+			Library.Folder bars = Library.folders().getLast();
+			return s(Library.stack(item)) + "=\"" + item.words + "\", " + bars.name + " " + bars.rowName(0) + " " + row(bars, 0);
+		});
+		// folders were called shelves, and there was a pinned row
+		check("pinned row", "Unsorted 1 diamond,1 apple,- / Kit 1 paper,-,- / 2 folders", mc -> {
+			Path file = FabricLoader.getInstance().getConfigDir().resolve("itemstudio-library.json");
+			String cell = "\"cells\":{\"0\":{\"item\":\"{count:1,id:\\\"minecraft:%s\\\"}\"}}";
+			try {
+				Files.writeString(file, "{\"version\":2,\"nextId\":4,\"active\":3,\"shelves\":[{\"id\":1,\"name\":\"Inbox\"," + cell.formatted("diamond")
+					+ "},{\"id\":3,\"name\":\"Kit\"," + cell.formatted("paper") + "},{\"id\":2,\"name\":\"Pinned row\"," + cell.formatted("apple") + "}]}");
+			} catch (java.io.IOException e) {
+				throw new IllegalStateException(e);
+			}
+			Library.load();
+			return Library.unsorted().name + " " + row(Library.unsorted(), 0) + " / " + Library.active().name + " " + row(Library.active(), 0) + " / "
+				+ (Library.folders().size() - 1) + " folders";
+		});
+	}
+
+	// ---------------------------------------------------------------- popup
+
+	private static Object popup() {
+		return PreviewInteractionTest.field(null, ContainerTools.class, "popup");
+	}
+
+	private boolean isOpen() {
+		return context.computeOnClient(mc -> (boolean) PreviewInteractionTest.field(popup(), null, "open"));
+	}
+
+	private void moveTo(double[] at) {
+		context.getInput().setCursorPos(at[0], at[1]);
+		context.waitTicks(3);
+	}
+
+	private void click(double[] at, int button) {
+		moveTo(at);
+		context.getInput().pressMouse(button);
+		context.waitTicks(3);
+	}
+
+	private double[] bookshelf() {
+		return context.computeOnClient(mc -> PreviewInteractionTest.gui(mc, PreviewInteractionTest.call(popup(), "buttonX") + 9,
+			PreviewInteractionTest.call(popup(), "buttonY") + 9));
+	}
+
+	private void openPopup() {
+		if (!isOpen()) click(bookshelf(), LEFT);
+	}
+
+	/** Center of a cell of the open folder, column 9 the row's button, 10 its number. */
+	private double[] cell(int row, int col) {
+		return context.computeOnClient(mc -> {
+			Object panel = PreviewInteractionTest.field(popup(), null, "panel");
+			int gx = (int) PreviewInteractionTest.field(panel, null, "gx");
+			int gridY = (int) PreviewInteractionTest.field(panel, null, "gridY");
+			return PreviewInteractionTest.gui(mc, gx + (col == 10 ? 6 : 13 + col * 18 + (col == 9 ? 6 : 9)), gridY + row * 18 + 9);
+		});
+	}
+
+	private double[] searchBox() {
+		return context.computeOnClient(mc -> {
+			EditBox box = (EditBox) PreviewInteractionTest.field(PreviewInteractionTest.field(popup(), null, "panel"), null, "search");
+			return PreviewInteractionTest.gui(mc, box.getX() + 8, box.getY() + 7);
+		});
+	}
+
+	private static ItemStack carried(Minecraft mc) {
+		return ((AbstractContainerScreen<?>) mc.gui.screen()).getMenu().getCarried();
+	}
+
+	private void creativePopup() {
+		command("clear @a");
+		context.runOnClient(mc -> {
+			Library.clear();
+			Library.newFolder("Boss", List.of(new ItemStack(Items.DIAMOND_SWORD), new ItemStack(Items.TORCH, 16), new ItemStack(Items.APPLE, 3)));
+		});
+		check("vanilla tab", "CreativeModeInventoryScreen", mc -> {
+			var creative = new CreativeModeInventoryScreen(mc.player, mc.player.connection.enabledFeatures(), false);
+			mc.gui.setScreen(creative);
+			CreativeModeTab hotbars = BuiltInRegistries.CREATIVE_MODE_TAB.stream()
+				.filter(t -> t.getType() == CreativeModeTab.Type.HOTBAR).findFirst().orElseThrow();
+			try {
+				var select = CreativeModeInventoryScreen.class.getDeclaredMethod("selectTab", CreativeModeTab.class);
+				select.setAccessible(true);
+				select.invoke(creative, hotbars);
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+			return mc.gui.screen().getClass().getSimpleName();
+		});
+		context.waitTicks(5);
+		openPopup();
+		context.waitTicks(3);
+		context.takeScreenshot("library_popup_open");
+		click(cell(0, 1), LEFT);
+		check("take", "16 torch", mc -> s(carried(mc)));
+		// back onto its ghost, then moved within the folder
+		moveTo(cell(1, 4));
+		context.takeScreenshot("library_ghost");
+		click(cell(0, 1), LEFT);
+		check("ghost", "1 diamond_sword,16 torch,3 apple cursor=-", mc -> row(Library.active(), 0) + " cursor=" + s(carried(mc)));
+		click(cell(0, 1), LEFT);
+		click(cell(1, 1), LEFT);
+		check("click moves", "1 diamond_sword,-,3 apple / -,16 torch,- cursor=-", mc -> row(Library.active(), 0) + " / " + row(Library.active(), 1) + " cursor=" + s(carried(mc)));
+		context.runOnClient(mc -> Library.undo());
+		moveTo(cell(0, 2));
+		context.getInput().holdMouse(LEFT);
+		context.waitTicks(2);
+		moveTo(cell(1, 0));
+		context.takeScreenshot("library_popup_drag");
+		context.getInput().releaseMouse(LEFT);
+		context.waitTicks(3);
+		check("drag moves", "1 diamond_sword,16 torch,- / 3 apple,-,- cursor=-", mc -> row(Library.active(), 0) + " / " + row(Library.active(), 1) + " cursor=" + s(carried(mc)));
+		// the search takes the keys, also E (which closes the inventory)
+		click(searchBox(), LEFT);
+		context.getInput().typeChars("apple");
+		context.waitTicks(3);
+		context.getInput().pressKey(InputConstants.KEY_E);
+		context.waitTicks(3);
+		check("search box", "CreativeModeInventoryScreen apple", mc -> mc.gui.screen().getClass().getSimpleName() + " "
+			+ ((EditBox) PreviewInteractionTest.field(PreviewInteractionTest.field(popup(), null, "panel"), null, "search")).getValue());
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.waitTicks(3);
+		check("enter takes", "3 apple", mc -> s(carried(mc)));
+		context.runOnClient(mc -> {
+			((AbstractContainerScreen<?>) mc.gui.screen()).getMenu().setCarried(ItemStack.EMPTY);
+			PreviewInteractionTest.setStatic(de.cubenation.itemstudio.library.LibraryPanel.class.getClassLoader(),
+				"de.cubenation.itemstudio.library.LibraryPanel", "query", "");
+			mc.gui.setScreen(null);
+			mc.gui.setScreen(new CreativeModeInventoryScreen(mc.player, mc.player.connection.enabledFeatures(), false));
+		});
+		context.waitTicks(5);
+		openPopup();
+		click(cell(0, 9), LEFT);
+		context.waitTicks(10);
+		check("load button", "1 diamond_sword,16 torch,-", mc -> inv(mc, 0));
+		click(cell(0, 0), RIGHT);
+		context.waitTicks(3);
+		context.takeScreenshot("library_popup_menu");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		// the + of the first unused row saves the hotbar there
+		moveTo(cell(2, 9));
+		context.takeScreenshot("library_save_preview");
+		click(cell(2, 9), LEFT);
+		check("save button", "1 diamond_sword,16 torch,-", mc -> row(Library.active(), 2));
+		// a row number dragged onto another row swaps them, a click opens its menu
+		moveTo(cell(1, 10));
+		context.getInput().holdMouse(LEFT);
+		context.waitTicks(2);
+		moveTo(cell(0, 3));
+		context.takeScreenshot("library_row_drag");
+		context.getInput().releaseMouse(LEFT);
+		context.waitTicks(3);
+		check("drag row", "3 apple,-,- / 1 diamond_sword,16 torch,-", mc -> row(Library.active(), 0) + " / " + row(Library.active(), 1));
+		click(cell(1, 10), LEFT);
+		context.takeScreenshot("library_row_menu");
+		check("row menu", "open", mc -> PreviewInteractionTest.field(PreviewInteractionTest.field(popup(), null, "panel"), null, "menu") == null ? "closed" : "open");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.runOnClient(mc -> {
+			Library.copyRow(Library.active(), 1, Library.vanilla(), 3);
+			Library.activate(Library.vanilla().id);
+		});
+		moveTo(cell(3, 10));
+		context.takeScreenshot("library_vanilla");
+		context.runOnClient(mc -> Library.activate(Library.folders().getLast().id));
+		click(context.computeOnClient(mc -> {
+			Object panel = PreviewInteractionTest.field(popup(), null, "panel");
+			return PreviewInteractionTest.gui(mc, PreviewInteractionTest.call(panel, "menuButtonX") + 7, (int) PreviewInteractionTest.field(panel, null, "y") + 7);
+		}), LEFT);
+		context.takeScreenshot("library_folder_menu");
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		click(cell(0, 0), RIGHT);
+		check("item menu", "open", mc -> PreviewInteractionTest.field(PreviewInteractionTest.field(popup(), null, "panel"), null, "menu") == null ? "closed" : "open");
+		context.runOnClient(mc -> mc.gui.setScreen(null));
+	}
+
+	private void chestPopup() {
+		command("clear @a", "execute at @p run setblock ~2 ~ ~ minecraft:chest", "execute at @p run item replace block ~2 ~ ~ container.4 with minecraft:emerald 7");
+		context.runOnClient(mc -> {
+			net.minecraft.core.BlockPos pos = mc.player.blockPosition().east(2);
+			mc.gameMode.useItemOn(mc.player, net.minecraft.world.InteractionHand.MAIN_HAND, new net.minecraft.world.phys.BlockHitResult(
+				net.minecraft.world.phys.Vec3.atCenterOf(pos), net.minecraft.core.Direction.UP, pos, false));
+		});
+		context.waitTicks(10);
+		openPopup();
+		context.waitTicks(3);
+		context.takeScreenshot("library_popup_chest");
+		// the cursor of a chest lives on the server: the copy is held by the mod and put into a slot of yours
+		click(cell(0, 0), LEFT);
+		// the popup lies over the slots: it makes way once the mouse leaves it
+		moveTo(new double[]{2, 2});
+		PreviewInteractionTest.hoverInv(context, 9);
+		context.getInput().pressMouse(LEFT);
+		context.waitTicks(10);
+		check("chest: take", "3 apple,-,-", mc -> inv(mc, 9));
+		// the save key takes the hovered chest item into the unsorted ones (popup closed)
+		context.runOnClient(mc -> PreviewInteractionTest.invoke(popup(), "setOpen", false));
+		PreviewInteractionTest.hoverMenuSlot(context, 4);
+		context.getInput().pressKey(InputConstants.KEY_K);
+		context.waitTicks(3);
+		check("chest: save key", "7 emerald", mc -> s(Library.stack(Library.unsorted().get(0))));
+		check("chest: kit", "27 slots, 7 emerald", mc -> {
+			List<ItemStack> stacks = ((de.cubenation.itemstudio.library.LibraryPanel.Host) popup()).container();
+			Library.Folder kit = Library.newFolder("Kit", stacks);
+			return stacks.size() + " slots, " + s(Library.stack(kit.get(4)));
+		});
+		context.runOnClient(mc -> mc.gui.setScreen(null));
+		command("execute at @p run setblock ~2 ~ ~ minecraft:air");
+	}
+
+	private void screen() {
+		// a long widget tooltip (the slot help) is wrapped wider so it fits the screen height
+		check("help fits", "true", mc -> net.minecraft.client.gui.components.Tooltip.splitTooltip(mc, Component.literal(SlotBoard.HELP)).size() * 10 + 16
+			<= mc.getWindow().getGuiScaledHeight());
+		context.runOnClient(mc -> {
+			// a long folder, for the scrollbar
+			Library.addAt(Library.active(), 9 * 15, new ItemStack(Items.APPLE));
+			LibraryScreen.open(null);
+		});
+		context.waitTicks(5);
+		context.takeScreenshot("library_long_folder");
+		context.runOnClient(mc -> {
+			var type = de.cubenation.itemstudio.library.LibraryPanel.class;
+			Library.setLook(Library.active(), "purple", "K1");
+			try {
+				var method = mc.gui.screen().getClass().getSuperclass().getDeclaredMethod("libraryPanel");
+				method.setAccessible(true);
+				Object panel = method.invoke(mc.gui.screen());
+				var made = Class.forName("de.cubenation.itemstudio.library.FolderLook").getDeclaredConstructors()[0];
+				made.setAccessible(true);
+				var look = type.getDeclaredField("look");
+				look.setAccessible(true);
+				look.set(panel, made.newInstance(Library.active(), mc.gui.screen(), mc.font, 60.0, 60.0));
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+		});
+		context.waitTicks(3);
+		context.takeScreenshot("library_folder_look");
+		// a click on a color, then Escape closes only the window
+		click(context.computeOnClient(mc -> PreviewInteractionTest.gui(mc, 60 + 8 + 6, 60 + 38 + 6)), LEFT);
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(3);
+		check("look window", "LibraryScreen K1", mc -> mc.gui.screen().getClass().getSimpleName() + " " + look(Library.active()));
+		context.runOnClient(mc -> Library.activate(Library.vanilla().id));
+		context.waitTicks(3);
+		context.takeScreenshot("library_vanilla_full");
+		double[] help = context.computeOnClient(mc -> {
+			for (var child : mc.gui.screen().children()) {
+				if (child instanceof net.minecraft.client.gui.components.AbstractWidget w && w.getMessage().getString().equals("?")) {
+					return PreviewInteractionTest.gui(mc, w.getX() + w.getWidth() / 2.0, w.getY() + w.getHeight() / 2.0);
+				}
+			}
+			throw new IllegalStateException("no ? button");
+		});
+		moveTo(help);
+		context.waitTicks(30);
+		context.takeScreenshot("library_help_tooltip");
+		context.runOnClient(mc -> mc.gui.setScreen(null));
+	}
+}

@@ -328,6 +328,9 @@ public class ItemComponentInspectorScreen extends Screen {
 			this.addRenderableWidget(
 				new StyledButton(listX, rowY, listW - iconW - 2, 18, filterLabel, () -> {
 					showDefaults = !showDefaults;
+					// remembered for the next inspector
+					ModConfig.get().showDefaultComponentsByDefault = showDefaults;
+					ModConfig.save();
 					listScroll = 0;
 					rebuild();
 				}).setHighlighted(showDefaults)
@@ -1011,6 +1014,14 @@ public class ItemComponentInspectorScreen extends Screen {
 					rebuild();
 				}, COL_ACCENT_BLUE).withTooltipText("Merge the " + n + " copied component(s) onto this item")
 			);
+			bx += 66;
+		}
+
+		if (bx + 22 <= panelX + panelW - 8) {
+			this.addRenderableWidget(new StyledButton(bx, fy, 22, 20, Component.empty(), () -> {
+				var saved = de.cubenation.itemstudio.library.Library.add(de.cubenation.itemstudio.library.Library.unsorted(), workingStack);
+				showToast(saved.message(), saved.error());
+			}).withItemIcon(new ItemStack(net.minecraft.world.item.Items.BOOKSHELF)).withTooltipText("Save this item in the library (Unsorted)"));
 		}
 
 		this.addRenderableWidget(
@@ -1538,7 +1549,7 @@ public class ItemComponentInspectorScreen extends Screen {
 	public void onClose() {
 		if (hasUnsavedChanges() && System.currentTimeMillis() > confirmCloseUntilMs) {
 			confirmCloseUntilMs = System.currentTimeMillis() + 4000L;
-			showToast("Ungespeicherte Änderungen! Nochmal Esc/Schließen zum Verwerfen.", true);
+			showToast("Unsaved changes: press Esc or Close again to discard them.", true);
 			return;
 		}
 		this.minecraft.gui.setScreen(this.parent);

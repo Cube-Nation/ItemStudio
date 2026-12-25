@@ -142,6 +142,15 @@ public class StyledButton extends AbstractButton {
 	}
 
 	private net.minecraft.world.item.ItemStack itemIcon;
+	/** The item is only an icon: no item tooltip, and centered when the button has no label. */
+	private boolean iconOnly;
+
+	/** Draws the item as the button's icon (centered without a label), keeping the button's own tooltip. */
+	public StyledButton withItemIcon(net.minecraft.world.item.ItemStack stack) {
+		withItem(stack);
+		this.iconOnly = true;
+		return this;
+	}
 
 	/** Draws the item at the left edge (label moves right) and shows its tooltip while hovered. */
 	public StyledButton withItem(net.minecraft.world.item.ItemStack stack) {
@@ -178,7 +187,7 @@ public class StyledButton extends AbstractButton {
 		if (tooltipAbove != null && this.isHovered()) {
 			Font f = Minecraft.getInstance().font;
 			int bx = this.getX(), by = this.getY();
-			graphics.setTooltipForNextFrame(f, f.split(tooltipAbove, 220), (screenW, screenH, mx, my, tw, th) ->
+			graphics.setTooltipForNextFrame(f, TooltipFit.split(f, tooltipAbove, 220), (screenW, screenH, mx, my, tw, th) ->
 				new org.joml.Vector2i(Math.max(4, Math.min(bx, screenW - tw - 4)), Math.max(4, by - th - 6)), mouseX, mouseY, false);
 		}
 		int x = this.getX();
@@ -222,8 +231,9 @@ public class StyledButton extends AbstractButton {
 			w -= 15;
 		}
 		if (itemIcon != null) {
-			graphics.item(itemIcon, x + 2, y + (h - 16) / 2);
-			if (this.isHovered()) graphics.setTooltipForNextFrame(font, itemIcon, mouseX, mouseY);
+			boolean centered = iconOnly && this.getMessage().getString().isEmpty();
+			graphics.item(itemIcon, centered ? x + (w - 16) / 2 : x + 2, y + (h - 16) / 2);
+			if (this.isHovered() && !iconOnly) graphics.setTooltipForNextFrame(font, itemIcon, mouseX, mouseY);
 			x += 18;
 			w -= 18;
 		}

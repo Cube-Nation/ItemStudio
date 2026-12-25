@@ -25,9 +25,18 @@ public abstract class AbstractContainerScreenMixin extends Screen {
 		super(title);
 	}
 
+	@Inject(method = "getHoveredSlot", at = @At("HEAD"), cancellable = true)
+	private void itemstudio$nothingUnderPopups(double x, double y, CallbackInfoReturnable<Slot> cir) {
+		if (de.cubenation.itemstudio.ContainerTools.covers(this, x, y)) cir.setReturnValue(null);
+	}
+
 	@Inject(method = "keyPressed", at = @At("HEAD"), cancellable = true)
 	private void ici$onKeyPressed(KeyEvent event, CallbackInfoReturnable<Boolean> cir) {
 		if (!ModConfig.get().enabled || ItemStudio.inspectKey == null) {
+			return;
+		}
+		if (de.cubenation.itemstudio.ContainerTools.libraryKeys((AbstractContainerScreen<?>) (Object) this, event)) {
+			cir.setReturnValue(true);
 			return;
 		}
 		if (ItemStudio.textStudioKey != null && ItemStudio.textStudioKey.matches(event)) {

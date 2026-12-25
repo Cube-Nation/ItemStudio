@@ -4,6 +4,7 @@
 	"compatibilityLevel": "JAVA_25",
 	"client": [
 		"AbstractContainerScreenMixin",
+		"CreativeModeInventoryScreenMixin",
 		"AbstractWidgetClipMixin",
 		"TextureAtlasAccessor",
 		"ChatScreenAccessor",
@@ -15,7 +16,12 @@
 		"KeyboardHandlerMixin",
 		"ClientMannequinMixin",
 		"FullTextSearchTreeMixin",
-		"AbstractContainerScreenAccessor"
+		"AbstractContainerScreenAccessor",
+		"HotbarAccessor",
+		"CreativeModeInventoryScreenAccessor",
+		"TooltipMixin",
+		"MouseHandlerMixin",
+		"GuiTooltipFitMixin"
 	],
 	"injectors": {
 		"defaultRequire": 1

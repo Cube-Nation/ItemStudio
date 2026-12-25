@@ -317,6 +317,28 @@ public class ScreenshotTest implements FabricClientGameTest {
 					new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ARROW, 16)), l -> { });
 		});
 
+		show.take("item_library", () -> {
+			setStatic(de.cubenation.itemstudio.ui.ItemPalette.class, "searchTab", false);
+			fillLibrary(sword);
+			de.cubenation.itemstudio.library.LibraryScreen.open(null);
+			return Minecraft.getInstance().gui.screen();
+		});
+		show.take("settings", () -> new de.cubenation.itemstudio.ModConfigScreen(null));
+		show.take("library_popup", () -> {
+			var mc = Minecraft.getInstance();
+			var creative = new net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen(mc.player,
+				mc.player.connection.enabledFeatures(), false);
+			mc.gui.setScreen(creative);
+			PreviewInteractionTest.invoke(PreviewInteractionTest.field(null, de.cubenation.itemstudio.ContainerTools.class, "popup"), "setOpen", true);
+			return creative;
+		});
+		show.take("library_tab", () -> {
+			setStatic(de.cubenation.itemstudio.ui.ItemPalette.class, "libraryTab", true);
+			return new de.cubenation.itemstudio.ui.ItemListStudioScreen(null,
+				de.cubenation.itemstudio.ui.ItemListStudioScreen.Mode.CONTAINER, java.util.List.of(
+					new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.DIAMOND, 12)), 27, l -> { });
+		});
+
 		// Sign text in Text Studio with the real sign as preview
 		show.take("sign_studio", () -> new TextStudioScreen(null,
 			"<b><dark_green>★ Mining World ★</dark_green></b>\n"
@@ -423,6 +445,26 @@ public class ScreenshotTest implements FabricClientGameTest {
 			.withSize(p.width(), p.height()).withDestinationDir(dir));
 		context.runOnClient(mc -> mc.gui.setScreen(null));
 		context.waitTick();
+	}
+
+	/** A library with some folders, icons and named rows. */
+	private static void fillLibrary(ItemStack sword) {
+		var none = ItemStack.EMPTY;
+		de.cubenation.itemstudio.library.Library.clear();
+		de.cubenation.itemstudio.library.Library.add(de.cubenation.itemstudio.library.Library.unsorted(), new ItemStack(Items.SPYGLASS));
+		var town = de.cubenation.itemstudio.library.Library.newFolder("Old town", java.util.List.of(new ItemStack(Items.STONE_BRICKS, 64),
+			new ItemStack(Items.MOSSY_STONE_BRICKS, 64), new ItemStack(Items.CRACKED_STONE_BRICKS, 64), new ItemStack(Items.SPRUCE_PLANKS, 64),
+			new ItemStack(Items.SPRUCE_STAIRS, 64), new ItemStack(Items.LANTERN, 16)));
+		de.cubenation.itemstudio.library.Library.newFolder("Shop", java.util.List.of(new ItemStack(Items.EMERALD, 64), new ItemStack(Items.OAK_SIGN, 16)));
+		var event = de.cubenation.itemstudio.library.Library.newFolder("Halloween", java.util.List.of(
+			sword.copy(), new ItemStack(Items.TRIDENT), new ItemStack(Items.ELYTRA), none, new ItemStack(Items.GOLDEN_APPLE, 8), none, none, none, new ItemStack(Items.FIREWORK_ROCKET, 64),
+			new ItemStack(Items.JACK_O_LANTERN, 64), new ItemStack(Items.CANDLE, 16), new ItemStack(Items.SOUL_LANTERN, 16), new ItemStack(Items.COBWEB, 32), none, none, none, none, none,
+			new ItemStack(Items.PLAYER_HEAD), new ItemStack(Items.CAKE), new ItemStack(Items.PUMPKIN_PIE, 16)));
+		de.cubenation.itemstudio.library.Library.setIcon(event, event.get(9));
+		de.cubenation.itemstudio.library.Library.nameRow(event, 0, "Boss fight");
+		de.cubenation.itemstudio.library.Library.nameRow(event, 1, "Decoration");
+		de.cubenation.itemstudio.library.Library.nameRow(event, 2, "Rewards");
+		de.cubenation.itemstudio.library.Library.nameRow(town, 0, "Walls");
 	}
 
 	private static void setStatic(Class<?> owner, String name, Object value) {
