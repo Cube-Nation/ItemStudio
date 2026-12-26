@@ -5,13 +5,10 @@ import de.cubenation.itemstudio.ui.Choices;
 import de.cubenation.itemstudio.ui.ColorListEditor;
 import de.cubenation.itemstudio.ui.FireworksStudioScreen;
 import de.cubenation.itemstudio.ui.FormBuilder;
-import de.cubenation.itemstudio.ui.StudioColors;
 import de.cubenation.itemstudio.ui.StyledButton;
 import de.cubenation.itemstudio.ui.TextLabel;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
@@ -27,6 +24,8 @@ import net.minecraft.world.level.block.entity.BannerPatternLayers;
 
 import java.util.ArrayList;
 import java.util.List;
+
+import static de.cubenation.itemstudio.ui.StudioColors.*;
 
 /**
  * Editor modules for visual / effect components: fireworks, firework stars, banner patterns (studios),
@@ -44,50 +43,6 @@ public final class EffectsAndVisualModules {
 			new SuspiciousStewModule(),
 			new OminousBottleModule()
 		);
-	}
-
-	private static Screen currentScreen() {
-		return Minecraft.getInstance().gui.screen();
-	}
-
-	private static Component kv(String key, String value) {
-		return Component.literal(key + ": ").withStyle(ChatFormatting.GRAY).append(Component.literal(value).withStyle(ChatFormatting.WHITE));
-	}
-
-	/** Read-only summary + "open studio" button (same pattern as in StudioModules). */
-	private abstract static class SummaryModule implements ComponentEditorModule {
-		private List<Component> lines = List.of();
-
-		protected abstract List<Component> summarize(EditorContext ctx);
-
-		protected abstract String studioLabel();
-
-		protected abstract String studioTooltip();
-
-		protected abstract void openStudio(EditorContext ctx);
-
-		@Override
-		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			lines = summarize(ctx);
-			ctx.addWidget().accept(new StyledButton(x, y, width, 20, Component.literal("✦ " + studioLabel()), () -> openStudio(ctx), 0xFF38BDF8)
-				.withTooltipText(studioTooltip()));
-		}
-
-		@Override
-		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
-			int py = y + 28;
-			graphics.text(ctx.font(), "Read-only overview — edit in the studio:", x, py, 0xFF64748B);
-			py += 14;
-			for (Component line : lines) {
-				if (py + 10 > y + height) {
-					graphics.text(ctx.font(), "…", x + 4, py, 0xFF94A3B8);
-					break;
-				}
-				graphics.text(ctx.font(), ctx.font().plainSubstrByWidth(line.getString(), width - 8).equals(line.getString()) ? line
-					: Component.literal(ctx.font().plainSubstrByWidth(line.getString(), width - 16) + "…"), x + 4, py, 0xFFE2E8F0);
-				py += 12;
-			}
-		}
 	}
 
 	// ------------------------------------------------------------------ fireworks
@@ -252,7 +207,7 @@ public final class EffectsAndVisualModules {
 				String name = entry.effect().value().getDisplayName().getString();
 				int rowY = form.y();
 				ctx.addWidget().accept(new TextLabel(x, rowY, width - 30, 18,
-					Component.literal("Effect " + (i + 1) + ": " + name), StudioColors.COL_HEADING));
+					Component.literal("Effect " + (i + 1) + ": " + name), COL_HEADING));
 				ctx.addWidget().accept(new StyledButton(x + width - 22, rowY, 22, 18, Component.literal("×"), () -> {
 					if (idx < entries.size()) {
 						entries.remove(idx);
@@ -310,7 +265,7 @@ public final class EffectsAndVisualModules {
 			int gap = 4;
 			int bw = Math.max(24, (width - gap * (levels - 1)) / levels);
 			int by = form.y();
-			ctx.addWidget().accept(new TextLabel(x, by, width, 10, Component.literal("Bad Omen level (click to choose):"), StudioColors.COL_LABEL));
+			ctx.addWidget().accept(new TextLabel(x, by, width, 10, Component.literal("Bad Omen level (click to choose):"), COL_LABEL));
 			by += 12;
 			for (int i = 0; i < levels; i++) {
 				int value = OminousBottleAmplifier.MIN_AMPLIFIER + i;

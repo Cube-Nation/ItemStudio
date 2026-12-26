@@ -120,8 +120,8 @@ public final class MiniMessageParser {
 		for (int idx = 0; idx < n; idx++) {
 			float t = n <= 1 ? 0.0f : (float) idx / (float) (n - 1);
 			int rgb = effect.rainbow()
-				? hsvToRgb(t, 0.85f, 1.0f)
-				: sampleGradient(effect.gradientColors(), t);
+				? RichTextDocument.hsvToRgb(t, 0.85f, 1.0f)
+				: RichTextDocument.sampleGradient(effect.gradientColors(), t);
 			Style charStyle = style.withColor(TextColor.fromRgb(rgb));
 			root.append(Component.literal(String.valueOf(text.charAt(idx))).withStyle(charStyle));
 		}
@@ -458,38 +458,5 @@ public final class MiniMessageParser {
 			}
 		}
 		return s;
-	}
-
-	private static int sampleGradient(int[] colors, float t) {
-		if (colors.length == 1) {
-			return colors[0];
-		}
-		float scaled = t * (colors.length - 1);
-		int idx = Math.min(colors.length - 2, (int) scaled);
-		float frac = scaled - idx;
-		int c1 = colors[idx];
-		int c2 = colors[idx + 1];
-		int r = (int) (((c1 >> 16) & 0xFF) * (1 - frac) + ((c2 >> 16) & 0xFF) * frac);
-		int g = (int) (((c1 >> 8) & 0xFF) * (1 - frac) + ((c2 >> 8) & 0xFF) * frac);
-		int b = (int) ((c1 & 0xFF) * (1 - frac) + (c2 & 0xFF) * frac);
-		return (r << 16) | (g << 8) | b;
-	}
-
-	private static int hsvToRgb(float h, float s, float v) {
-		float f = h * 6.0f;
-		int i = (int) Math.floor(f);
-		float p = v * (1 - s);
-		float q = v * (1 - (f - i) * s);
-		float t = v * (1 - (1 - (f - i)) * s);
-		float r, g, b;
-		switch (i % 6) {
-			case 0 -> { r = v; g = t; b = p; }
-			case 1 -> { r = q; g = v; b = p; }
-			case 2 -> { r = p; g = v; b = t; }
-			case 3 -> { r = p; g = q; b = v; }
-			case 4 -> { r = t; g = p; b = v; }
-			default -> { r = v; g = p; b = q; }
-		}
-		return ((int) (r * 255) << 16) | ((int) (g * 255) << 8) | (int) (b * 255);
 	}
 }

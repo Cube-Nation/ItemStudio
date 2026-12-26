@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.BiFunction;
 import java.util.function.UnaryOperator;
 
 /**
@@ -773,27 +774,7 @@ public final class RichTextDocument {
 			}
 			return false;
 		}
-		pushUndo();
-		int start = getSelectionStart();
-		int end = getSelectionEnd();
-		List<DocToken> charTokens = new ArrayList<>();
-		for (int i = start; i < end; i++) {
-			DocToken t = tokens.get(i);
-			if (t.kind == DocToken.Kind.CHAR && t.ch != '\n') {
-				charTokens.add(t);
-			}
-		}
-		int n = charTokens.size();
-		if (n == 0) return false;
-		for (int i = 0; i < n; i++) {
-			float frac = n <= 1 ? 0f : (float) i / (float) (n - 1);
-			int rgb = rainbow
-				? hsvToRgb(frac, 0.85f, 1.0f)
-				: ColorMath.sampleGradient(palette, frac, oklab);
-			charTokens.get(i).style = charTokens.get(i).style.withColorRgb(rgb);
-		}
-		activeStyle = charTokens.get(n - 1).style;
-		return true;
+		return colorSelection(palette, rainbow, oklab, TokenStyle::withColorRgb);
 	}
 
 	/**
@@ -809,6 +790,11 @@ public final class RichTextDocument {
 			activeStyle = getActiveStyle().withShadow("custom", String.format("#FF%06X", rgb & 0xFFFFFF));
 			return false;
 		}
+		return colorSelection(palette, rainbow, oklab, (style, rgb) -> style.withShadow("custom", String.format("#FF%06X", rgb & 0xFFFFFF)));
+	}
+
+	/** Gives every selected character its color of the gradient. @return false if the selection has no characters */
+	private boolean colorSelection(int[] palette, boolean rainbow, boolean oklab, BiFunction<TokenStyle, Integer, TokenStyle> apply) {
 		pushUndo();
 		int start = getSelectionStart();
 		int end = getSelectionEnd();
@@ -824,8 +810,8 @@ public final class RichTextDocument {
 		for (int i = 0; i < n; i++) {
 			float frac = n <= 1 ? 0f : (float) i / (float) (n - 1);
 			int rgb = rainbow ? hsvToRgb(frac, 0.85f, 1.0f) : ColorMath.sampleGradient(palette, frac, oklab);
-			String argbHex = String.format("#FF%06X", rgb & 0xFFFFFF);
-			charTokens.get(i).style = charTokens.get(i).style.withShadow("custom", argbHex);
+			DocToken tok = charTokens.get(i);
+			tok.style = apply.apply(tok.style, rgb);
 		}
 		activeStyle = charTokens.get(n - 1).style;
 		return true;

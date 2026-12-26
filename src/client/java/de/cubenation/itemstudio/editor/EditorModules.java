@@ -2,6 +2,7 @@ package de.cubenation.itemstudio.editor;
 
 import de.cubenation.itemstudio.ComponentCodecHelper;
 import de.cubenation.itemstudio.MiniMessageParser;
+import de.cubenation.itemstudio.ui.ColorListEditor;
 import de.cubenation.itemstudio.ui.SpritePickerScreen;
 import de.cubenation.itemstudio.ui.StyledButton;
 import de.cubenation.itemstudio.ui.TextStudioScreen;
@@ -128,26 +129,6 @@ public final class EditorModules {
 			return text;
 		}
 		return ctx.font().plainSubstrByWidth(text, Math.max(8, maxWidth - ctx.font().width("…"))) + "…";
-	}
-
-	private static Integer parseHexRgb(String raw) {
-		if (raw == null) {
-			return null;
-		}
-		String s = raw.trim();
-		if (s.startsWith("#")) {
-			s = s.substring(1);
-		} else if (s.startsWith("0x") || s.startsWith("0X")) {
-			s = s.substring(2);
-		}
-		if (s.length() != 6) {
-			return null;
-		}
-		try {
-			return Integer.parseInt(s, 16) & 0xFFFFFF;
-		} catch (NumberFormatException e) {
-			return null;
-		}
 	}
 
 	// --- Unit (e.g. unbreakable, glider) ---
@@ -619,7 +600,7 @@ public final class EditorModules {
 				if (updatingFromPreset) {
 					return;
 				}
-				Integer parsed = parseHexRgb(text);
+				Integer parsed = ColorListEditor.parseHex(text);
 				if (parsed == null) {
 					hexError = "Use #RRGGBB";
 					return;

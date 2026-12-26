@@ -81,33 +81,32 @@ public final class ColorMath {
 		};
 	}
 
-	/** Converts OKLab to sRGB; out-of-gamut colors are clipped per channel. */
-	public static int oklabToRgb(float L, float a, float b) {
+	/** @return linear {r, g, b}, outside 0..1 when the color is out of gamut */
+	private static float[] oklabToLinear(float L, float a, float b) {
 		float l = L + 0.3963377774f * a + 0.2158037573f * b;
 		float m = L - 0.1055613458f * a - 0.0638541728f * b;
 		float s = L - 0.0894841775f * a - 1.2914855480f * b;
 		l = l * l * l;
 		m = m * m * m;
 		s = s * s * s;
-		float r = 4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s;
-		float g = -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s;
-		float bl = -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s;
-		return rgb(Math.round(clamp01(toGamma(r)) * 255f), Math.round(clamp01(toGamma(g)) * 255f), Math.round(clamp01(toGamma(bl)) * 255f));
+		return new float[]{
+			4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s,
+			-1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s,
+			-0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s
+		};
+	}
+
+	/** Converts OKLab to sRGB; out-of-gamut colors are clipped per channel. */
+	public static int oklabToRgb(float L, float a, float b) {
+		float[] c = oklabToLinear(L, a, b);
+		return rgb(Math.round(clamp01(toGamma(c[0])) * 255f), Math.round(clamp01(toGamma(c[1])) * 255f), Math.round(clamp01(toGamma(c[2])) * 255f));
 	}
 
 	/** True if the OKLab color lies inside sRGB (with a little tolerance). */
 	public static boolean oklabInGamut(float L, float a, float b) {
-		float l = L + 0.3963377774f * a + 0.2158037573f * b;
-		float m = L - 0.1055613458f * a - 0.0638541728f * b;
-		float s = L - 0.0894841775f * a - 1.2914855480f * b;
-		l = l * l * l;
-		m = m * m * m;
-		s = s * s * s;
-		float r = 4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s;
-		float g = -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s;
-		float bl = -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s;
+		float[] c = oklabToLinear(L, a, b);
 		float e = 0.002f;
-		return r >= -e && r <= 1 + e && g >= -e && g <= 1 + e && bl >= -e && bl <= 1 + e;
+		return c[0] >= -e && c[0] <= 1 + e && c[1] >= -e && c[1] <= 1 + e && c[2] >= -e && c[2] <= 1 + e;
 	}
 
 	/** @return {L 0..1, C 0..~0.37, H 0..360} */

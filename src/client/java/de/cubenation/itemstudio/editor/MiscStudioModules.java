@@ -8,8 +8,6 @@ import de.cubenation.itemstudio.ui.KineticWeaponStudioScreen;
 import de.cubenation.itemstudio.ui.StyledButton;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.Holder;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
@@ -47,54 +45,10 @@ public final class MiscStudioModules {
 		);
 	}
 
-	static Screen currentScreen() {
-		return Minecraft.getInstance().gui.screen();
-	}
-
-	static Component kv(String key, String value) {
-		return Component.literal(key + ": ").withStyle(ChatFormatting.GRAY).append(Component.literal(value).withStyle(ChatFormatting.WHITE));
-	}
-
 	private static String oneLine(String s, int max) {
 		String t = s.replace('\n', ' ').strip();
 		if (t.isEmpty()) return "(empty)";
 		return t.length() > max ? t.substring(0, max) + "…" : t;
-	}
-
-	/** Read-only summary + "open studio" button (same pattern as StudioModules.SummaryModule). */
-	private abstract static class SummaryModule implements ComponentEditorModule {
-		private List<Component> lines = List.of();
-
-		protected abstract List<Component> summarize(EditorContext ctx);
-
-		protected abstract String studioLabel();
-
-		protected abstract String studioTooltip();
-
-		protected abstract void openStudio(EditorContext ctx);
-
-		@Override
-		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			lines = summarize(ctx);
-			ctx.addWidget().accept(new StyledButton(x, y, width, 20, Component.literal("✦ " + studioLabel()), () -> openStudio(ctx), 0xFF38BDF8)
-				.withTooltipText(studioTooltip()));
-		}
-
-		@Override
-		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
-			int py = y + 28;
-			graphics.text(ctx.font(), "Read-only overview — edit in the studio:", x, py, 0xFF64748B);
-			py += 14;
-			for (Component line : lines) {
-				if (py + 10 > y + height) {
-					graphics.text(ctx.font(), "…", x + 4, py, 0xFF94A3B8);
-					break;
-				}
-				graphics.text(ctx.font(), ctx.font().plainSubstrByWidth(line.getString(), width - 8).equals(line.getString()) ? line
-					: Component.literal(ctx.font().plainSubstrByWidth(line.getString(), width - 16) + "…"), x + 4, py, 0xFFE2E8F0);
-				py += 12;
-			}
-		}
 	}
 
 	// ------------------------------------------------------------------ books
@@ -295,7 +249,7 @@ public final class MiscStudioModules {
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
 			value = ctx.currentValue() instanceof KineticWeapon k ? k : KineticWeaponStudioScreen.defaultValue();
 			ctx.addWidget().accept(new StyledButton(x, y, width, 20, Component.literal("✦ Open Kinetic Weapon Studio…"), () ->
-				Minecraft.getInstance().gui.setScreen(new KineticWeaponStudioScreen(currentScreen(), value, ctx.onValueChanged()::accept)), 0xFF38BDF8)
+				Minecraft.getInstance().gui.setScreen(new KineticWeaponStudioScreen(SummaryModule.currentScreen(), value, ctx.onValueChanged()::accept)), 0xFF38BDF8)
 				.withTooltipText("Edit every field including the dismount, knockback and damage speed conditions"));
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y + 26, width);
 			form.heading("Charge attack");
