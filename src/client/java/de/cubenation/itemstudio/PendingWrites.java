@@ -24,8 +24,9 @@ public final class PendingWrites {
 
 	private static final class Write {
 		Slot slot;
-		/** Inventory index of a borrowed slot, -1 for a container slot. */
+		/** Inventory index of a borrowed slot, else -1. */
 		int idx;
+		/** The window of a container slot, null for a slot of yours: that one doesn't depend on the window. */
 		AbstractContainerMenu menu;
 		ItemStack wanted;
 		/** A container slot's stack before the write. */
@@ -59,6 +60,13 @@ public final class PendingWrites {
 		add(mc, slot, -1, stack, refused).was = was;
 	}
 
+	/** A slot of your own inventory after its count was scrolled: late answers to earlier steps don't set it back. */
+	public static void own(Minecraft mc, int idx, ItemStack was, ItemStack stack) {
+		Write w = add(mc, mc.player.inventoryMenu.getSlot(SyncHandler.SlotTarget.forInventoryIndex(idx).inventoryMenuSlot()), -1, stack, null);
+		w.was = was;
+		w.menu = null;
+	}
+
 	private static Write add(Minecraft mc, Slot slot, int idx, ItemStack wanted, Runnable refused) {
 		drop(slot);
 		Write w = new Write();
@@ -84,8 +92,10 @@ public final class PendingWrites {
 
 	/** Before a packet from the server changes slots. */
 	public static void beforeUpdate() {
-		if (WRITES.isEmpty() || !Minecraft.getInstance().isSameThread()) return;
+		Slot scrolled = ContainerTools.scrolledSlot();
+		if (WRITES.isEmpty() && scrolled == null || !Minecraft.getInstance().isSameThread()) return;
 		BEFORE.clear();
+		if (scrolled != null) BEFORE.put(scrolled, scrolled.getItem());
 		for (Write w : WRITES) BEFORE.put(w.slot, w.slot.getItem());
 	}
 
@@ -97,6 +107,11 @@ public final class PendingWrites {
 	 */
 	public static void afterUpdate(Function<Slot, ItemStack> sent) {
 		if (BEFORE.isEmpty()) return;
+		Slot scrolled = ContainerTools.scrolledSlot();
+		if (scrolled != null && BEFORE.containsKey(scrolled) && WRITES.stream().noneMatch(w -> w.slot == scrolled)) {
+			ItemStack now = sent.apply(scrolled);
+			if (now != null) ContainerTools.keepScrolled(BEFORE.get(scrolled), now);
+		}
 		for (Write w : WRITES) {
 			ItemStack before = BEFORE.get(w.slot);
 			ItemStack now = before == null ? null : sent.apply(w.slot);
@@ -129,13 +144,13 @@ public final class PendingWrites {
 		if (refusing != null && refusing != mc.player.containerMenu) refusing = null;
 		long now = System.currentTimeMillis();
 		for (Write w : List.copyOf(WRITES)) {
-			if (w.idx < 0 && w.menu != mc.player.containerMenu) WRITES.remove(w);
+			if (w.idx < 0 && w.menu != null && w.menu != mc.player.containerMenu) WRITES.remove(w);
 			if (now < w.until || !WRITES.remove(w) || w.other == null) continue;
 			w.slot.set(w.other);
 			if (w.idx < 0) {
 				// something new in the slot (a hopper, another player) is no refusal
 				if (!ItemStack.matches(w.other, w.was)) continue;
-				refusing = w.menu;
+				if (w.menu != null) refusing = w.menu;
 				if (w.refused != null) w.refused.run();
 				ContainerTools.say("The server refused the change.", true);
 			} else {

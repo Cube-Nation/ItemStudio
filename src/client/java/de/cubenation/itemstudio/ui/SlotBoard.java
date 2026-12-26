@@ -648,7 +648,8 @@ public final class SlotBoard {
 		if (next != in.getCount()) {
 			ItemStack c = in.copyWithCount(next);
 			if (s.kind == Kind.EDIT) selectedKey = s.key;
-			s.set.apply(c);
+			boolean set = s.set.apply(c);
+			if (set && s.kind == Kind.INVENTORY) de.cubenation.itemstudio.PendingWrites.own(Minecraft.getInstance(), s.key, in.copy(), c);
 			onChange.run();
 		}
 		return true;

@@ -82,6 +82,8 @@ sourceSets {
 tasks.named("runClientGameTest") {
 	if (project.hasProperty("shots")) jvmArgs "-Ditemstudio.shots=" + project.property("shots")
 	if (project.hasProperty("sizes")) jvmArgs "-Ditemstudio.sizes=" + project.property("sizes")
+	// -Pmods=<folder>: also load the mod jars in this folder, to test together with other mods
+	if (project.hasProperty("mods")) jvmArgs "-Dfabric.addMods=" + project.property("mods")
 }
 
 tasks.register("updateScreenshots", Copy) {

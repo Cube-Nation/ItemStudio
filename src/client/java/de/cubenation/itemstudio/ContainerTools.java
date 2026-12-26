@@ -171,7 +171,7 @@ public final class ContainerTools {
 			// nothing taken out of the trash gets lost when the screen closes
 			ScreenEvents.remove(screen).register(s -> {
 				held.drop();
-				if (wheeled != null && wheeled.screen == s) wheeled = null;
+				if (wheeled != null && wheeled.screen == s) sendWheel(mc);
 			});
 		});
 	}
@@ -604,6 +604,23 @@ public final class ContainerTools {
 	 * wheel.
 	 */
 	public static boolean countWheel(Minecraft mc, net.minecraft.client.gui.screens.Screen current, double scrollY) {
+		boolean counted = changeCount(mc, current, scrollY);
+		// a wheel that still turns when Ctrl is let go (or the mouse leaves the slot) belongs to the count: other mods
+		// would move items with the rest of it
+		if (!counted && !(current instanceof AbstractContainerScreen<?> && System.currentTimeMillis() - lastCounted < WHEEL_TAIL)) {
+			// whoever takes the wheel now starts from the new count
+			sendWheel(mc);
+			return false;
+		}
+		lastCounted = System.currentTimeMillis();
+		return true;
+	}
+
+	/** The wheel has to rest this long after changing a count before it does anything else. */
+	private static final long WHEEL_TAIL = 250;
+	private static long lastCounted;
+
+	private static boolean changeCount(Minecraft mc, net.minecraft.client.gui.screens.Screen current, double scrollY) {
 		if (!(current instanceof AbstractContainerScreen<?> screen) || !ModConfig.get().enabled || !ModConfig.get().inventoryCountWheel) return false;
 		if (!mc.hasControlDown() || mc.player == null || !mc.player.hasInfiniteMaterials()) return false;
 		Slot slot = ((AbstractContainerScreenAccessor) screen).itemstudio$hoveredSlot();
@@ -615,19 +632,20 @@ public final class ContainerTools {
 		int limit = de.cubenation.itemstudio.ui.CountWheel.limit(in, idx < 0 ? slot.getMaxStackSize(in) : 99);
 		int next = Math.min(limit, WHEEL.step(in.getCount(), limit, true, scrollY));
 		if (next == in.getCount()) return true;
-		if (idx >= 0) put(mc, idx, in.copyWithCount(next));
-		else wheelContainer(mc, screen, slot, in, next);
+		// a slot of yours is the same one in every window
+		wheelTo(mc, screen, idx < 0 ? slot : mc.player.inventoryMenu.getSlot(SyncHandler.SlotTarget.forInventoryIndex(idx).inventoryMenuSlot()), in, next);
 		return true;
 	}
 
-	/** Pause after the last wheel step before the new count of a container slot is sent. */
+	/** Pause after the last wheel step before the new count is sent. */
 	private static final long WHEEL_PAUSE = 150;
 
-	/** A container slot whose count was just scrolled: already shown, but not sent yet. */
+	/** A slot whose count was just scrolled: already shown, but not sent yet. */
 	private static final class Wheeled {
 		final AbstractContainerScreen<?> screen;
 		final Slot slot;
-		final ItemStack before;
+		/** What the server has. */
+		ItemStack before;
 		long last;
 
 		Wheeled(AbstractContainerScreen<?> screen, Slot slot, ItemStack before) {
@@ -639,24 +657,43 @@ public final class ContainerTools {
 
 	private static Wheeled wheeled;
 
-	/** Shows the new count right away and sends only the last one: every write into a container is three packets. */
-	private static void wheelContainer(Minecraft mc, AbstractContainerScreen<?> screen, Slot slot, ItemStack in, int count) {
+	/**
+	 * Shows the new count right away and sends only the last one: every write into a container is three packets, and the
+	 * server's answers to the steps in between would set the count back while you scroll.
+	 */
+	private static void wheelTo(Minecraft mc, AbstractContainerScreen<?> screen, Slot slot, ItemStack in, int count) {
 		if (wheeled != null && (wheeled.screen != screen || wheeled.slot != slot || !ItemStack.isSameItemSameComponents(wheeled.before, in))) sendWheel(mc);
 		if (wheeled == null) wheeled = new Wheeled(screen, slot, in.copy());
 		wheeled.last = System.currentTimeMillis();
 		slot.set(in.copyWithCount(count));
 	}
 
+	/** The slot whose new count is shown but not sent yet, or null. */
+	static Slot scrolledSlot() {
+		return wheeled == null ? null : wheeled.slot;
+	}
+
+	/** The server sent the slot in the middle of it: the count you scrolled to stays, unless there is another item now. */
+	static void keepScrolled(ItemStack shown, ItemStack sent) {
+		if (!ItemStack.isSameItemSameComponents(shown, sent)) return;
+		wheeled.before = sent.copy();
+		wheeled.slot.set(shown);
+	}
+
 	private static void sendWheel(Minecraft mc) {
 		Wheeled w = wheeled;
 		wheeled = null;
-		if (w == null || mc.player == null || mc.player.containerMenu != w.screen.getMenu()) return;
+		if (w == null || mc.player == null) return;
+		int idx = invIndex(w.slot);
+		if (idx < 0 && mc.player.containerMenu != w.screen.getMenu()) return;
 		ItemStack now = w.slot.getItem();
 		// something else (a hopper, another player) changed the slot meanwhile: leave it
 		if (!ItemStack.isSameItemSameComponents(now, w.before) || now.getCount() == w.before.getCount()) return;
 		// back to what the server has: the write starts from there
 		w.slot.set(w.before);
-		if (mc.player.hasInfiniteMaterials()) writeContainer(mc, w.screen.getMenu(), w.slot, now.copy());
+		if (!mc.player.hasInfiniteMaterials()) return;
+		if (idx < 0) writeContainer(mc, w.screen.getMenu(), w.slot, now.copy());
+		else if (put(mc, idx, now)) PendingWrites.own(mc, idx, w.before, now);
 	}
 
 	// ---------------------------------------------------------------- helpers

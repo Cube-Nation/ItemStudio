@@ -612,6 +612,8 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		if (!got.toString().equals(expect)) throw new AssertionError("Full inventory:\n  got    " + got + "\n  wanted " + expect);
 	}
 
+	private static volatile boolean lateHotbar;
+
 	/** Delete held down and dragged over a full chest whose server is a bit behind: all gone, and nothing counts as refused. */
 	private static void checkSweep(ClientGameTestContext context, TestSingleplayerContext world) {
 		for (int i = 0; i < 9; i++) world.getServer().runCommand("item replace entity @a hotbar." + i + " with minecraft:emerald " + (i + 1));
@@ -627,6 +629,23 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 					sendAllDataToRemote();
 					super.clicked(slot, button, input, who);
 					sendAllDataToRemote();
+				}
+
+				private final java.util.ArrayDeque<ItemStack> late = new java.util.ArrayDeque<>();
+
+				/** The first hotbar slot is reported four ticks late, as over a slow connection. */
+				@Override
+				public void broadcastChanges() {
+					if (!lateHotbar) {
+						super.broadcastChanges();
+						return;
+					}
+					late.add(player.getInventory().getItem(0).copy());
+					if (late.size() < 5) return;
+					ItemStack then = late.poll();
+					if (!ItemStack.matches(then, late.peek())) {
+						player.connection.send(new net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket(containerId, incrementStateId(), 54, late.peek()));
+					}
 				}
 			}, net.minecraft.network.chat.Component.literal("Slow chest")));
 		});
@@ -651,6 +670,47 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 			for (int i = 0; i < 9; i++) ok &= s(player.getInventory().getItem(i)).equals((i + 1) + " emerald");
 			return left + " left, hotbar " + (ok ? "ok" : "CHANGED");
 		}) + " " + messages;
+		// Ctrl + wheel in your own inventory: the answers to earlier steps never set the count back
+		hoverInv(context, 0);
+		lateHotbar = true;
+		context.waitTicks(6);
+		context.getInput().holdControl();
+		java.util.List<Integer> counts = new java.util.ArrayList<>();
+		for (int tick = 0; tick < 60; tick++) {
+			if (tick < 6) context.getInput().scroll(1);
+			context.waitTick();
+			counts.add(context.computeOnClient(mc -> mc.player.getInventory().getItem(0).getCount()));
+		}
+		context.getInput().releaseControl();
+		lateHotbar = false;
+		int server0 = world.getServer().computeOnServer(server -> server.getPlayerList().getPlayers().getFirst().getInventory().getItem(0).getCount());
+		System.out.println("[slots-test] own wheel: " + counts.stream().distinct().toList() + " server " + server0);
+		for (int i = 1; i < counts.size(); i++) {
+			if (counts.get(i) < counts.get(i - 1)) throw new AssertionError("Own wheel jumps back: " + counts);
+		}
+		if (server0 != counts.getLast() || server0 < 2) throw new AssertionError("Own wheel: " + counts + ", server " + server0);
+		// the wheel still turns when Ctrl is let go: that changes nothing. Item Scroller (only with -Pmods) moves items with
+		// the plain wheel, but not before the wheel has rested
+		context.getInput().holdControl();
+		context.getInput().scroll(-1);
+		context.waitTick();
+		context.getInput().releaseControl();
+		java.util.List<String> after = new java.util.ArrayList<>();
+		for (int tick = 0; tick < 50; tick++) {
+			if (tick < 4 || tick == 30) context.getInput().scroll(1);
+			context.waitTick();
+			after.add(context.computeOnClient(mc -> mc.player.getInventory().getItem(0).getCount() + "/" + mc.player.containerMenu.getSlot(0).getItem().getCount()));
+		}
+		String server1 = world.getServer().computeOnServer(server -> {
+			var player = server.getPlayerList().getPlayers().getFirst();
+			return player.getInventory().getItem(0).getCount() + "/" + player.containerMenu.getSlot(0).getItem().getCount();
+		});
+		boolean scroller = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("itemscroller");
+		System.out.println("[slots-test] own wheel, Ctrl let go" + (scroller ? " (Item Scroller)" : "") + ": " + after.stream().distinct().toList() + " server " + server1);
+		if (after.subList(0, 30).stream().distinct().count() != 1 || !after.getFirst().equals(server0 - 1 + "/0")
+			|| !after.getLast().equals(server1) || !server1.equals(scroller ? server0 - 2 + "/1" : server0 - 1 + "/0")) {
+			throw new AssertionError("Own wheel, Ctrl let go: " + after + ", server " + server1);
+		}
 		context.runOnClient(mc -> mc.player.closeContainer());
 		context.waitTicks(5);
 		world.getServer().runCommand("clear @a");
