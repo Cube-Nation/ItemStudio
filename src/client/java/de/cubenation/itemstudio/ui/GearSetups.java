@@ -33,31 +33,39 @@ final class GearSetups {
 		return SetupKit.itemEntries(ids);
 	}
 
-	/** Shared durability rows: unbreakable toggle and max durability. */
+	/** Shared durability rows: unbreakable toggle and {@link DurabilityForm}. */
 	static final class Durability {
-		int max;
-		boolean unbreakable;
+		private final DurabilityForm form = new DurabilityForm();
 
-		void load(ItemStack s, int fallback) {
-			Integer m = s.get(DataComponents.MAX_DAMAGE);
-			max = m == null ? fallback : m;
-			unbreakable = s.has(DataComponents.UNBREAKABLE);
+		/**
+		 * @param item the edited item, for the damage
+		 * @param src  the same item, or the vanilla template if the item isn't of this kind yet
+		 */
+		void load(ItemStack item, ItemStack src, int fallback) {
+			form.load(item, fallback);
+			loadTemplate(src, fallback);
 		}
 
-		void build(FormBuilder form, SetupContext ctx) {
-			form.toggle("Unbreakable", "Never loses durability.", unbreakable, v -> {
-				unbreakable = v;
+		/** Only the maximum; damage and Unbreakable always stay the item's own. */
+		void loadTemplate(ItemStack src, int fallback) {
+			form.loadMax(src, fallback);
+		}
+
+		boolean unbreakable() {
+			return form.unbreakable();
+		}
+
+		void build(FormBuilder builder, SetupContext ctx) {
+			builder.toggle("Unbreakable", "Never loses durability.", form.unbreakable(), v -> {
+				form.setUnbreakable(v);
 				ctx.rebuild().run();
 			});
-			if (!unbreakable) {
-				form.number("Durability", "How many uses until it breaks (iron sword: 250, diamond: 1561).", max, 1, 100_000, 10, true,
-					v -> max = (int) v);
-			}
+			if (!form.unbreakable()) form.build(builder, () -> { });
 		}
 
-		void apply(ItemStack s, HolderLookup.Provider r) {
-			SetupKit.setDurability(s, max, r);
-			if (unbreakable) s.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
+		void apply(ItemStack s) {
+			form.apply(s);
+			if (form.unbreakable()) s.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
 			else s.remove(DataComponents.UNBREAKABLE);
 		}
 	}
@@ -122,7 +130,7 @@ final class GearSetups {
 			boolean has = isPresent(s) || s.has(DataComponents.WEAPON);
 			ItemStack src = has ? s : SetupKit.proto("minecraft:iron_sword");
 			readStats(src, r);
-			durability.load(src, 250);
+			durability.load(s, src, 250);
 			if (has) er.load(s, r);
 			else er.loadFrom("minecraft:iron_sword", r);
 		}
@@ -149,7 +157,7 @@ final class GearSetups {
 					if (!SetupKit.NONE.equals(basedOn)) {
 						ItemStack p = SetupKit.proto(basedOn);
 						readStats(p, ctx.registries());
-						durability.load(p, 250);
+						durability.loadTemplate(p, 250);
 						er.load(p, ctx.registries());
 					}
 					ctx.rebuild().run();
@@ -163,7 +171,7 @@ final class GearSetups {
 				disableShield, 0, 1000, 0.5, false, v -> disableShield = v);
 			form.heading("Durability");
 			durability.build(form, ctx);
-			if (!durability.unbreakable) {
+			if (!durability.unbreakable()) {
 				form.number("Durability per hit", "Durability lost per attack (sword: 1, tools: 2).", damagePerHit, 0, 1000, 1, true,
 					v -> damagePerHit = (int) v);
 			}
@@ -181,13 +189,13 @@ final class GearSetups {
 			w.putInt("item_damage_per_attack", damagePerHit);
 			w.putFloat("disable_blocking_for_seconds", (float) disableShield);
 			SetupKit.put(s, DataComponents.WEAPON, w, r);
-			durability.apply(s, r);
+			durability.apply(s);
 			er.apply(s, r);
 		}
 
 		@Override
 		public List<String> writes() {
-			return List.of("attribute_modifiers", "weapon", "max_damage", "max_stack_size", "unbreakable", "enchantable", "repairable");
+			return List.of("attribute_modifiers", "weapon", "max_damage", "damage", "max_stack_size", "unbreakable", "enchantable", "repairable");
 		}
 	}
 
@@ -240,13 +248,14 @@ final class GearSetups {
 		public void load(ItemStack s, HolderLookup.Provider r) {
 			CompoundTag eq = SetupKit.compound(s, DataComponents.EQUIPPABLE, r);
 			boolean has = Set.of("head", "chest", "legs", "feet").contains(eq.getStringOr("slot", ""));
+			ItemStack src = has ? s : SetupKit.proto("minecraft:iron_helmet");
+			readFrom(src, r);
+			durability.load(s, src, 165);
 			if (has) {
 				slot = eq.getStringOr("slot", "head");
-				readFrom(s, r);
 				er.load(s, r);
 			} else {
 				slot = "head";
-				readFrom(SetupKit.proto("minecraft:iron_helmet"), r);
 				er.loadFrom("minecraft:iron_helmet", r);
 			}
 		}
@@ -262,7 +271,6 @@ final class GearSetups {
 			armor = SetupKit.amount(mods, "minecraft:armor", 0);
 			toughness = SetupKit.amount(mods, "minecraft:armor_toughness", 0);
 			knockback = SetupKit.amount(mods, "minecraft:knockback_resistance", 0);
-			durability.load(src, 165);
 		}
 
 		@Override
@@ -282,6 +290,7 @@ final class GearSetups {
 				"Copy stats & look from a vanilla armor piece…", false, e -> {
 					ItemStack p = SetupKit.proto(protoId(e.id(), slot));
 					readFrom(p, ctx.registries());
+					durability.loadTemplate(p, 165);
 					er.load(p, ctx.registries());
 					ctx.rebuild().run();
 				}).withTooltipText("Fills armor, toughness, durability, look, sound and repair material"));
@@ -298,7 +307,7 @@ final class GearSetups {
 			form.number("Knockback resist.", "0-1; netherite pieces: 0.1 each.", knockback, 0, 1, 0.05, false, v -> knockback = v);
 			form.heading("Durability");
 			durability.build(form, ctx);
-			if (!durability.unbreakable) {
+			if (!durability.unbreakable()) {
 				form.toggle("Damaged when hit", "Loses durability when the wearer takes damage.", damageOnHurt, v -> damageOnHurt = v);
 			}
 			form.toggle("Swap by right-click", "Right-click in hand swaps it with the worn item.", swappable, v -> swappable = v);
@@ -323,13 +332,13 @@ final class GearSetups {
 			if (toughness != 0) mods.add(SetupKit.modifier("minecraft:armor_toughness", id, toughness, slot));
 			if (knockback != 0) mods.add(SetupKit.modifier("minecraft:knockback_resistance", id, knockback, slot));
 			if (!mods.isEmpty()) SetupKit.mergeModifiers(s, mods, r);
-			durability.apply(s, r);
+			durability.apply(s);
 			er.apply(s, r);
 		}
 
 		@Override
 		public List<String> writes() {
-			return List.of("equippable", "attribute_modifiers", "max_damage", "max_stack_size", "unbreakable", "enchantable", "repairable");
+			return List.of("equippable", "attribute_modifiers", "max_damage", "damage", "max_stack_size", "unbreakable", "enchantable", "repairable");
 		}
 	}
 
@@ -387,7 +396,7 @@ final class GearSetups {
 			}
 			if (miningSpeed == 0) miningSpeed = 6;
 			damagePerBlock = t.getIntOr("damage_per_block", 1);
-			durability.load(src, 250);
+			durability.load(s, src, 250);
 			er.load(src, r);
 			adventure = adventureLoaded = s.has(DataComponents.CAN_BREAK);
 			keepRules = false;
@@ -400,7 +409,7 @@ final class GearSetups {
 				if (rule instanceof CompoundTag c && c.contains("speed")) miningSpeed = c.getFloatOr("speed", 1f);
 			}
 			damagePerBlock = t.getIntOr("damage_per_block", 1);
-			durability.load(p, 250);
+			durability.loadTemplate(p, 250);
 			er.load(p, r);
 		}
 
@@ -437,7 +446,7 @@ final class GearSetups {
 				false, v -> miningSpeed = v);
 			form.heading("Durability");
 			durability.build(form, ctx);
-			if (!durability.unbreakable) {
+			if (!durability.unbreakable()) {
 				form.number("Durability per block", "Durability lost per mined block.", damagePerBlock, 0, 1000, 1, true,
 					v -> damagePerBlock = (int) v);
 			}
@@ -468,13 +477,13 @@ final class GearSetups {
 			} else if (adventureLoaded) {
 				s.remove(DataComponents.CAN_BREAK);
 			}
-			durability.apply(s, r);
+			durability.apply(s);
 			er.apply(s, r);
 		}
 
 		@Override
 		public List<String> writes() {
-			return List.of("tool", "weapon", "attribute_modifiers", "max_damage", "max_stack_size", "unbreakable", "enchantable",
+			return List.of("tool", "weapon", "attribute_modifiers", "max_damage", "damage", "max_stack_size", "unbreakable", "enchantable",
 				"repairable", "can_break");
 		}
 	}
@@ -508,7 +517,7 @@ final class GearSetups {
 			cooldownScale = b.getFloatOr("disable_cooldown_scale", 1f);
 			ListTag red = b.getListOrEmpty("damage_reductions");
 			blockedPercent = red.isEmpty() || !(red.get(0) instanceof CompoundTag c) ? 100 : Math.round(c.getFloatOr("factor", 1f) * 100);
-			durability.load(src, 336);
+			durability.load(s, src, 336);
 			er.load(src, r);
 		}
 
@@ -541,13 +550,13 @@ final class GearSetups {
 			if (red.get(0) instanceof CompoundTag c) c.putFloat("factor", (float) (blockedPercent / 100.0));
 			b.put("damage_reductions", red);
 			SetupKit.put(s, DataComponents.BLOCKS_ATTACKS, b, r);
-			durability.apply(s, r);
+			durability.apply(s);
 			er.apply(s, r);
 		}
 
 		@Override
 		public List<String> writes() {
-			return List.of("blocks_attacks", "max_damage", "max_stack_size", "unbreakable", "enchantable", "repairable");
+			return List.of("blocks_attacks", "max_damage", "damage", "max_stack_size", "unbreakable", "enchantable", "repairable");
 		}
 	}
 
@@ -581,12 +590,12 @@ final class GearSetups {
 		public void load(ItemStack s, HolderLookup.Provider r) {
 			ItemStack src = s.has(DataComponents.KINETIC_WEAPON) ? s : SetupKit.proto(protoId());
 			read(src, r);
+			durability.load(s, src, 250);
 		}
 
 		private void read(ItemStack src, HolderLookup.Provider r) {
 			damage = SetupKit.amount(SetupKit.list(src, DataComponents.ATTRIBUTE_MODIFIERS, r), DAMAGE, 0) + 1;
 			reach = SetupKit.compound(src, DataComponents.ATTACK_RANGE, r).getFloatOr("max_reach", 4.5f);
-			durability.load(src, 250);
 		}
 
 		@Override
@@ -594,7 +603,9 @@ final class GearSetups {
 			form.dropdown("Tier", "Copies charge attack, reach, animation and repair from this vanilla spear.", tierOptions("spear"),
 				protoId(), Choices.pretty(tier), false, e -> {
 					tier = Choices.shortId(e.id()).replace("_spear", "");
-					read(SetupKit.proto(protoId()), ctx.registries());
+					ItemStack p = SetupKit.proto(protoId());
+					read(p, ctx.registries());
+					durability.loadTemplate(p, 250);
 					ctx.rebuild().run();
 				});
 			form.number("Attack damage", "Damage of a normal hit including the player's base damage of 1.", damage, 0, 2048, 0.5, false,
@@ -611,12 +622,12 @@ final class GearSetups {
 			CompoundTag range = SetupKit.compound(s, DataComponents.ATTACK_RANGE, r);
 			range.putFloat("max_reach", (float) reach);
 			SetupKit.put(s, DataComponents.ATTACK_RANGE, range, r);
-			durability.apply(s, r);
+			durability.apply(s);
 		}
 
 		@Override
 		public List<String> writes() {
-			return List.of("kinetic_weapon", "piercing_weapon", "attack_range", "attribute_modifiers", "weapon", "max_damage",
+			return List.of("kinetic_weapon", "piercing_weapon", "attack_range", "attribute_modifiers", "weapon", "max_damage", "damage",
 				"enchantable", "repairable", "…");
 		}
 	}

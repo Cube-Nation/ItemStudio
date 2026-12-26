@@ -26,6 +26,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /** Shared helpers for the "Make item" setups: component (de)coding as NBT, vanilla prototypes, effect lists. */
 public final class SetupKit {
 	public static final String NONE = "<none>";
@@ -232,20 +234,6 @@ public final class SetupKit {
 
 	// ---------------------------------------------------------------- durability / repair
 
-	/** Durability with the stack-size rule: damageable items stack to 1. 0 = remove durability. */
-	public static void setDurability(ItemStack s, int max, HolderLookup.Provider r) {
-		if (max <= 0) {
-			s.remove(DataComponents.MAX_DAMAGE);
-			s.remove(DataComponents.DAMAGE);
-			return;
-		}
-		s.set(DataComponents.MAX_STACK_SIZE, 1);
-		s.set(DataComponents.MAX_DAMAGE, max);
-		Integer dmg = s.get(DataComponents.DAMAGE);
-		// a smaller maximum must not leave the item broken
-		s.set(DataComponents.DAMAGE, dmg == null ? 0 : Math.min(dmg, max - 1));
-	}
-
 	/** Repair material: an item id, an item tag (#...) or NONE. */
 	public static void setRepair(ItemStack s, String idOrTag, HolderLookup.Provider r) {
 		if (idOrTag == null || idOrTag.isEmpty() || NONE.equals(idOrTag)) {
@@ -359,9 +347,9 @@ public final class SetupKit {
 		int secW = 40, lvlW = 30, delW = 18;
 		int effW = w - secW - lvlW - delW - 12;
 		if (!rows.isEmpty()) {
-			ctx.add().accept(new TextLabel(x, form.y(), effW, 10, Component.literal("Effect"), StudioColors.COL_MUTED));
-			ctx.add().accept(new TextLabel(x + effW + 4, form.y(), secW, 10, Component.literal("Seconds"), StudioColors.COL_MUTED));
-			ctx.add().accept(new TextLabel(x + effW + secW + 8, form.y(), lvlW, 10, Component.literal("Level"), StudioColors.COL_MUTED));
+			ctx.add().accept(new TextLabel(x, form.y(), effW, 10, Component.literal("Effect"), COL_MUTED));
+			ctx.add().accept(new TextLabel(x + effW + 4, form.y(), secW, 10, Component.literal("Seconds"), COL_MUTED));
+			ctx.add().accept(new TextLabel(x + effW + secW + 8, form.y(), lvlW, 10, Component.literal("Level"), COL_MUTED));
 			form.gap(12);
 		}
 		for (int i = 0; i < rows.size(); i++) {
@@ -500,7 +488,7 @@ public final class SetupKit {
 			int x = form.x();
 			int w = form.width();
 			ctx.add().accept(new TextLabel(x, form.y() + 4, w - 70, 10,
-				Component.literal("Removes: " + removed), StudioColors.COL_LABEL));
+				Component.literal("Removes: " + removed), COL_LABEL));
 			ctx.add().accept(FormBuilder.actionDropdown(ctx.font(), x + w - 66, form.y(), 44, "effect to remove", Choices.mobEffects(),
 				"+", true, e -> {
 					if (!remove.contains(e.id())) remove.add(e.id());

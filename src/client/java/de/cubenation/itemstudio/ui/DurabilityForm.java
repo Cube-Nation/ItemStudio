@@ -15,6 +15,8 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.function.IntConsumer;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Damage and max damage as one thing: a durability bar to drag and the two numbers next to each other. Both editors
  * ({@code damage}, {@code max_damage}), the header popup and the setups use it. Damage can't go above the maximum here;
@@ -24,13 +26,12 @@ public final class DurabilityForm {
 	/** Pixels {@link #build} takes. */
 	public static final int HEIGHT = 56;
 	private static final int COL_TEXT = 0xFFE0E0E0;
-	private static final int COL_LABEL = 0xFFCBD5E1;
-	private static final int COL_MUTED = 0xFF94A3B8;
-	private static final int COL_ERROR = 0xFFF87171;
 
 	private int max;
 	private int damage;
 	private boolean unbreakable;
+	/** A maximum below the damage leaves one use instead of none, see {@link #loadMax}. */
+	private boolean keepOneUse;
 	private EditBox damageBox;
 	/** The damage box follows the maximum; what was typed stays in {@link #damage} until the maximum is typed out. */
 	private boolean syncing;
@@ -42,9 +43,19 @@ public final class DurabilityForm {
 		unbreakable = s.has(DataComponents.UNBREAKABLE);
 	}
 
+	/**
+	 * Takes over only the maximum, e.g. of a vanilla item used as a template. The damage stays, and a smaller maximum
+	 * doesn't use the item up: one use is left.
+	 */
+	public void loadMax(ItemStack template, int fallbackMax) {
+		max = Math.max(1, template.getOrDefault(DataComponents.MAX_DAMAGE, fallbackMax));
+		keepOneUse = true;
+	}
+
 	/** Damage as the game counts it: never above the maximum. */
 	private int counted() {
-		return Math.min(damage, max);
+		if (damage <= max) return damage;
+		return keepOneUse ? max - 1 : max;
 	}
 
 	public boolean unbreakable() {
@@ -78,7 +89,8 @@ public final class DurabilityForm {
 		int labelW = font.width("Damage") + 6, ofW = font.width("of max") + 10;
 		int boxW = Mth.clamp((form.width() - labelW - ofW) / 2, 40, 80);
 		form.adder().accept(new TextLabel(x, y, labelW, 18, Component.literal("Damage"), COL_LABEL));
-		damageBox = numberBox(font, x + labelW, y, boxW, "Damage", damage, "Durability already used. The item breaks at the max.");
+		damageBox = numberBox(font, x + labelW, y, boxW, "Damage", keepOneUse ? counted() : damage,
+			"Durability already used. The item breaks at the max.");
 		form.adder().accept(damageBox);
 		form.adder().accept(new TextLabel(x + labelW + boxW + 5, y, ofW - 5, 18, Component.literal("of max"), COL_LABEL));
 		EditBox maxBox = numberBox(font, x + labelW + boxW + ofW, y, boxW, "Max durability", max,

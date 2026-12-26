@@ -332,7 +332,7 @@ final class SpecialSetups {
 		public void load(ItemStack s, HolderLookup.Provider r) {
 			ItemStack src = s.has(DataComponents.GLIDER) ? s : SetupKit.proto("minecraft:elytra");
 			wings = SetupKit.compound(src, DataComponents.EQUIPPABLE, r).contains("asset_id");
-			durability.load(src, 432);
+			durability.load(s, src, 432);
 			repair = SetupKit.repairOf(src, r);
 		}
 
@@ -358,13 +358,13 @@ final class SpecialSetups {
 			eq.putString("slot", "chest");
 			if (!wings) eq.remove("asset_id");
 			SetupKit.put(s, DataComponents.EQUIPPABLE, eq, r);
-			durability.apply(s, r);
+			durability.apply(s);
 			SetupKit.setRepair(s, repair, r);
 		}
 
 		@Override
 		public List<String> writes() {
-			return List.of("glider", "equippable", "max_damage", "max_stack_size", "unbreakable", "repairable");
+			return List.of("glider", "equippable", "max_damage", "damage", "max_stack_size", "unbreakable", "repairable");
 		}
 	}
 
