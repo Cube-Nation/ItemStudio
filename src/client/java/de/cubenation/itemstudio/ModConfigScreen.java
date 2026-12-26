@@ -102,29 +102,29 @@ public class ModConfigScreen extends Screen {
 				"Opening Text Studio and the item library have no key at first.", "Controls…",
 				() -> this.minecraft.gui.setScreen(new net.minecraft.client.gui.screens.options.controls.KeyBindsScreen(this, this.minecraft.options)));
 		} else if (tab == TAB_INVENTORIES) {
-			row.cycle("Show buttons", "When the three buttons below appear.",
+			row.cycle("Show buttons", "Game modes in which the buttons below appear.",
 				"The Delete key works in both cases, in Creative or with OP.",
 				new String[]{"Creative + OP", "Creative only"}, () -> cfg.buttonsCreativeOnly ? 1 : 0, v -> cfg.buttonsCreativeOnly = v == 1);
-			row.cycle("Trash can", "Deletes items and brings them back.",
-				"Next to every inventory (Creative or OP): place an item on it to delete it, click it to see the deleted items.",
+			row.cycle("Trash can", "Drop items on it to delete them, click to undo.",
+				"The deleted items are kept until you quit the game.",
 				new String[]{"Button", "Icon only", "Off"}, () -> Math.max(0, Math.min(2, cfg.containerTrash)), v -> cfg.containerTrash = v);
-			row.toggle("Library button", "Your saved items next to every inventory.", "In Creative or with OP.",
+			row.toggle("Library button", "Opens your saved items next to the inventory.", "Drop an item on it to save it.",
 				() -> cfg.libraryButton, v -> cfg.libraryButton = v);
-			row.toggle("Controls button", "Shows the extra keys and clicks.", "Next to every inventory, in Creative or with OP.",
+			row.toggle("Controls button", "Lists all extra keys and clicks when you point at it.", null,
 				() -> cfg.controlsButton, v -> cfg.controlsButton = v);
-			row.cycle("Ctrl + wheel", "Changes the count of a stack.",
-				"In Creative. Choose \"Own items\" if it triggers buttons in a server's chest menus, \"Off\" if another mod uses Ctrl + wheel.",
-				new String[]{"Everywhere", "Own items", "Off"}, () -> !cfg.inventoryCountWheel ? 2 : cfg.containerCountWheel ? 0 : 1,
+			row.cycle("Ctrl + wheel", "Scroll over a stack to change its count (Creative).",
+				"Choose \"Own inventory\" if it triggers buttons in a server's chest menus, \"Off\" if another mod uses Ctrl + wheel.",
+				new String[]{"Everywhere", "Own inventory", "Off"}, () -> !cfg.inventoryCountWheel ? 2 : cfg.containerCountWheel ? 0 : 1,
 				v -> {
 					cfg.inventoryCountWheel = v != 2;
 					if (v != 2) cfg.containerCountWheel = v == 0;
 				});
-			row.toggle("Middle click copies", "Hold Ctrl for one item, Shift for a full stack.",
-				"In Creative. Ctrl puts the copy on the cursor, Shift into the other inventory.",
+			row.toggle("Middle click copies", "Ctrl takes one item, Shift copies a stack across.",
+				"In Creative. Ctrl puts one copy on the cursor. Shift copies a full stack between your inventory and the open container, Ctrl + Shift only one item.",
 				() -> cfg.inventoryMiddleClick, v -> cfg.inventoryMiddleClick = v);
-			row.toggle("Search by item id", "Creative search also finds \"diamond_sword\".",
+			row.toggle("Search by item id", "The Creative search also finds ids like \"diamond_sword\".",
 				"Works in any language. Turn it off if another mod already does this.", () -> cfg.idSearch, v -> cfg.idSearch = v);
-			row.action("Item library", "All folders in full screen.", null, "Open…",
+			row.action("Item library", "Opens all your saved items in full screen.", null, "Open…",
 				() -> de.cubenation.itemstudio.library.LibraryScreen.open(this));
 		} else {
 			row.cycle("Chat button", "Opens Text Studio from the chat.",
