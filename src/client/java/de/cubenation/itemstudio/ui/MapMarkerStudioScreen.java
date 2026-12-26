@@ -352,7 +352,11 @@ public class MapMarkerStudioScreen extends StudioScreen {
 		String head = "Markers (" + markers.size() + ")" + (selection.size() > 1 ? " · " + selection.size() + " selected" : "");
 		graphics.text(this.font, head, leftX + 6, leftY + 7, COL_HEADING);
 		if (canvas != null) {
-			graphics.text(this.font, FormBuilder.cut(this.font, canvas.areaInfo(), rightW - 16 - 90), rightX + 8, rightY + 8, COL_MUTED);
+			String info = FormBuilder.cut(this.font, canvas.areaInfo(), rightW - 16 - 90);
+			graphics.text(this.font, info, rightX + 8, rightY + 8, COL_MUTED);
+			if (mouseX >= rightX + 8 && mouseX < rightX + 8 + this.font.width(info) && mouseY >= rightY + 6 && mouseY < rightY + 18) {
+				HelpText.show(graphics, this.font, List.of(), canvas.areaHelp(), mouseX, mouseY);
+			}
 		}
 		renderList(graphics, mouseX, mouseY);
 		renderPalette(graphics, mouseX, mouseY);

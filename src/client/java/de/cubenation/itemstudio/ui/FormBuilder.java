@@ -126,6 +126,13 @@ public class FormBuilder {
 		return this;
 	}
 
+	/** One line that never wraps; the details are in the tooltip, see {@link HelpText}. */
+	public FormBuilder hint(String text, String help) {
+		adder.accept(new TextLabel(x, y, width, 10, Component.literal(text), COL_MUTED).withHelp(help));
+		y += 12;
+		return this;
+	}
+
 	public FormBuilder dynamicNote(Supplier<Component> text) {
 		adder.accept(new TextLabel(x, y, width, 10, text, COL_MUTED));
 		y += 12;

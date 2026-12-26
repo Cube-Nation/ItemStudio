@@ -175,6 +175,9 @@ public class ScreenshotTest implements FabricClientGameTest {
 				Path dir = setWindow(context, profile);
 				show(context, profile, dir, "map_studio", () -> new MapMarkerStudioScreen(null,
 					Minecraft.getInstance().level.registryAccess(), map, sampleMarkers(), d -> { }));
+				ItemStack marked = map.copy();
+				marked.set(DataComponents.MAP_DECORATIONS, sampleMarkers());
+				show(context, profile, dir, "map_studio_inspector", () -> inspector(marked, DataComponents.MAP_DECORATIONS));
 			}
 		}
 	}
@@ -450,6 +453,11 @@ public class ScreenshotTest implements FabricClientGameTest {
 		nbt.putInt("level", 5);
 		nbt.put("nested", nbt.copy());
 		show.take("studio_nbt", () -> new NbtStudioScreen(null, "NBT Studio", nbt.copy(), v -> { }));
+		String longPage = "a\n".repeat(16) + "aa\n" + "b\n".repeat(8) + "end";
+		show.take("studio_book_quill", () -> BookStudioScreen.writable(null,
+			new net.minecraft.world.item.component.WritableBookContent(List.of(Filterable.passThrough(longPage))), v -> { }));
+		show.take("studio_book_long", () -> BookStudioScreen.written(null, null, new WrittenBookContent(Filterable.passThrough("Long"), "Author", 0,
+			List.of(Filterable.passThrough(Component.literal(longPage))), true), v -> { }));
 		show.take("studio_lore", () -> new LoreStudioScreen(null, sword.getOrDefault(DataComponents.LORE, ItemLore.EMPTY), v -> { }).withPreviewBase(sword));
 	}
 

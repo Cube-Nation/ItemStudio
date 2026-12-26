@@ -564,15 +564,28 @@ public final class MapMarkerCanvas extends AbstractWidget {
 	public String areaInfo() {
 		View v = view();
 		MapCenters.Center c = v.center();
-		String where = (c.exact() ? "✔ " : c.manual() ? "✎ " : "⚠ ") + "centre " + fmt(c.x()) + ", " + fmt(c.z())
-			+ " (" + c.source() + ")";
+		String where = (c.exact() ? "" : c.manual() ? "✎ " : "⚠ ") + "centre " + fmt(c.x()) + ", " + fmt(c.z());
 		MapId id = stack.get(DataComponents.MAP_ID);
 		String head = id == null ? "No map_id" : v.texture() == null ? "Map #" + id.id() + " not loaded" : "Map #" + id.id();
 		int out = outsideCount(v);
-		int ghosts = ghosts(v).size();
 		return head + " · 1:" + (1 << c.scale()) + " · " + where
-			+ (out > 0 ? " · " + out + " outside" : "")
-			+ (ghosts > 0 ? " · " + ghosts + " only on the server map" : "");
+			+ (out > 0 ? " · " + out + " outside" : "");
+	}
+
+	/** The details of {@link #areaInfo} for a tooltip, in the format of {@link de.cubenation.itemstudio.ui.HelpText}. */
+	public String areaHelp() {
+		View v = view();
+		MapCenters.Center c = v.center();
+		MapId id = stack.get(DataComponents.MAP_ID);
+		int out = outsideCount(v);
+		int ghosts = ghosts(v).size();
+		StringBuilder s = new StringBuilder("*Map: ").append(id == null ? "no map_id" : "#" + id.id() + (v.texture() == null ? ", not loaded" : ""))
+			.append(", scale 1:").append(1 << c.scale())
+			.append("\n*Centre: ").append(fmt(c.x())).append(", ").append(fmt(c.z())).append(" (").append(c.source()).append(")");
+		if (out > 0) s.append("\n*Outside: ").append(out).append(out == 1 ? " marker lies" : " markers lie").append(" outside the map and won't show in game");
+		if (ghosts > 0) s.append("\n*Server: ").append(ghosts).append(ghosts == 1 ? " marker is" : " markers are").append(" only on the server's map, not on this item");
+		if (centerUncertain()) s.append("\nNot sure about the centre? Right-click the map and choose \"Map centre…\"");
+		return s.toString();
 	}
 
 	/** True when the shown centre is only a guess or a user setting (not detected). */

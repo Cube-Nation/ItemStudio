@@ -1,5 +1,6 @@
 package de.cubenation.itemstudio.ui;
 
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.ActiveTextCollector;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -12,14 +13,17 @@ import net.minecraft.network.chat.Style;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
 
+import java.util.ArrayList;
 import java.util.List;
+
+import static de.cubenation.itemstudio.ui.StudioColors.*;
 
 /**
  * A book page drawn like the vanilla book screen: the real book texture, text wrapped at 114 px, 14 visible lines,
  * the "Page x of y" indicator and the page arrows. Hover events show their real tooltip.
  * <p>
- * Below the page a footer shows what a click on the hovered text does, and the lines that do not fit on the page
- * (the game cuts them off). Used by the Book Studio and by Text Studio's book preview.
+ * Below the page one line shows what a click on the hovered text does, or how many lines do not fit on the page (the
+ * game cuts them off; its tooltip shows them). Used by the Book Studio and by Text Studio's book preview.
  */
 public final class BookPageView {
 	/** Part of book.png that holds the page (the texture is 192 × 192 with transparent margins). */
@@ -65,9 +69,7 @@ public final class BookPageView {
 
 	/** Height of page plus footer at {@code scale}. */
 	public static int height(Font font, Component page, float scale) {
-		int cut = cutLines(font, page);
-		int footer = FOOTER_LINE + (cut > 0 ? FOOTER_LINE + Math.round(cut * 9 * scale) + 6 : 0);
-		return Math.round(H * scale) + 2 + footer;
+		return Math.round(H * scale) + 2 + FOOTER_LINE;
 	}
 
 	/**
@@ -111,26 +113,37 @@ public final class BookPageView {
 			g.text(font, font.plainSubstrByWidth(what, Math.max(40, Math.round(W * scale) + 120)), x, fy + 1, 0xFF38BDF8);
 		} else if (h != null && h.getInsertion() != null) {
 			g.text(font, "Shift-click inserts: " + h.getInsertion(), x, fy + 1, 0xFF38BDF8);
-		}
-		fy += FOOTER_LINE;
-		if (lines.size() > LINES) {
-			int cut = lines.size() - LINES;
-			g.text(font, "⚠ " + cut + (cut == 1 ? " line is" : " lines are") + " cut off in game:", x, fy + 1, 0xFFFBBF24);
-			fy += FOOTER_LINE;
-			int bw = Math.round((TEXT_W + 8) * scale);
-			int bh = Math.round((cut * 9 + 4) * scale);
-			g.fill(x, fy, x + bw, fy + bh, 0xFFE8DCC0);
-			g.pose().pushMatrix();
-			g.pose().translate(x + 4 * scale, fy + 2 * scale);
-			g.pose().scale(scale, scale);
-			for (int i = LINES; i < lines.size(); i++) {
-				g.text(font, lines.get(i), 0, (i - LINES) * 9, 0xFF000000, false);
+		} else if (lines.size() > LINES) {
+			String warning = cutWarning(font, lines.size() - LINES, Math.round(W * scale));
+			g.text(font, warning, x, fy + 1, COL_WARN);
+			if (mouseX >= x && mouseX < x + font.width(warning) && mouseY >= fy && mouseY < fy + FOOTER_LINE) {
+				g.setTooltipForNextFrame(font, cutTooltip(font, lines), mouseX, mouseY);
 			}
-			g.pose().popMatrix();
-			// faded: these lines are not visible in game
-			g.fill(x, fy, x + bw, fy + bh, 0x88111827);
 		}
 		return h;
+	}
+
+	/** The longest text that fits below the page. */
+	private static String cutWarning(Font font, int cut, int width) {
+		String n = "⚠ " + cut + (cut == 1 ? " line" : " lines");
+		for (String text : new String[]{n + " cut off in game", n + " cut off", n}) {
+			if (font.width(text) <= width) return text;
+		}
+		return "⚠ +" + cut;
+	}
+
+	/** The lines the game does not show, or the first of them. */
+	private static List<FormattedCharSequence> cutTooltip(Font font, List<FormattedCharSequence> lines) {
+		List<FormattedCharSequence> out = new ArrayList<>(font.split(
+			Component.literal("A page has room for " + LINES + " lines. Not shown in game:").withStyle(ChatFormatting.GRAY), 200));
+		int end = Math.min(lines.size(), LINES + 10);
+		// black page text would be unreadable on a tooltip
+		for (int i = LINES; i < end; i++) {
+			FormattedCharSequence line = lines.get(i);
+			out.add(sink -> line.accept((index, style, cp) -> sink.accept(index, PAGE_STYLE.getColor().equals(style.getColor()) ? style.withColor(ChatFormatting.WHITE) : style, cp)));
+		}
+		if (end < lines.size()) out.add(Component.literal("… and " + (lines.size() - end) + " more").withStyle(ChatFormatting.GRAY).getVisualOrderText());
+		return out;
 	}
 
 	/** -1 over the back arrow, +1 over the forward arrow (when drawn), else 0. */

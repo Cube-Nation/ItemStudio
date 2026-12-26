@@ -299,7 +299,6 @@ public class BookStudioScreen extends StudioScreen {
 		} else {
 			int idx = selected;
 			String text = writablePages.get(selected).raw();
-			int[] count = {text.length()};
 			// Book & quill pages are plain strings: formatting is stored as section-sign codes
 			add.accept(TextStudioLink.plainStringButton(x, form.y(), w, 20, "\u270e Format page in Text Studio\u2026",
 				() -> writablePages.get(idx).raw(), TextCapabilities.plainString("Book & quill page", true), WritableBookContent.PAGE_EDIT_LENGTH,
@@ -309,7 +308,6 @@ public class BookStudioScreen extends StudioScreen {
 					}
 				}));
 			form.gap(24);
-			form.dynamicNote(() -> Component.literal(count[0] + " / " + WritableBookContent.PAGE_EDIT_LENGTH + " characters (hard limit of the component)"));
 			int topY = form.y();
 			Component current = BookPageView.plain(text);
 			boolean side = w >= 150 + 8 + 110;
@@ -322,8 +320,9 @@ public class BookStudioScreen extends StudioScreen {
 				pageY = topY;
 			}
 			int boxY = buildFormatBar(add, x, topY, boxW);
-			int boxH = side ? Math.max(40, paneBottom - boxY - 8) : 70;
-			int end = boxY + boxH;
+			// the game draws the scrollbar right of the box and the character counter below it
+			int boxH = side ? Math.max(40, paneBottom - boxY - 22) : 70;
+			int end = boxY + boxH + 14;
 			if (!side) {
 				pageX = x;
 				pageY = end + 6;
@@ -332,12 +331,11 @@ public class BookStudioScreen extends StudioScreen {
 			} else {
 				end = Math.max(end, pageY + BookPageView.height(this.font, current, pageScale));
 			}
-			FastMultiLineEditBox box = FastMultiLineEditBox.create(this.font, x, boxY, boxW, boxH,
+			FastMultiLineEditBox box = FastMultiLineEditBox.create(this.font, x, boxY, boxW - 8, boxH,
 				Component.literal("Type the page text…"), Component.literal("Page " + (idx + 1)));
 			box.setCharacterLimit(WritableBookContent.PAGE_EDIT_LENGTH);
 			box.setValue(text);
 			box.setValueListener(s -> {
-				count[0] = s.length();
 				if (idx >= 0 && idx < writablePages.size()) {
 					writablePages.set(idx, Filterable.passThrough(s));
 				}

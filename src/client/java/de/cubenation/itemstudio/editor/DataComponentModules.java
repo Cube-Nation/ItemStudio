@@ -316,8 +316,8 @@ public final class DataComponentModules {
 			});
 			List<RegistrySearchList.Entry> types = Choices.registry(ctx.registries(), Registries.MAP_DECORATION_TYPE);
 			int cy = form.y() + 2;
-			// fit the editor area: leave room for the note below; too small = only the studio button
-			int size = Math.min(Math.min(width, 256), y + height - cy - 44);
+			// fit the editor area: leave room for the two lines below; too small = only the studio button
+			int size = Math.min(Math.min(width, 256), y + height - cy - 32);
 			if (size < 64) {
 				form.note(map.size() + (map.size() == 1 ? " marker." : " markers.") + " Not enough room for the map here: use the studio.");
 				return;
@@ -354,9 +354,9 @@ public final class DataComponentModules {
 			});
 			ctx.addWidget().accept(canvas);
 			form.gap(size + 6);
-			form.note(canvas.areaInfo());
-			form.note(map.size() + (map.size() == 1 ? " marker. " : " markers. ") + "Drag to move, wheel turns, right-click for more "
-				+ "(also on empty spots to add one, and \"Map centre…\" if the map's position is only guessed). Ctrl+click or drag a box to move several at once. A marker only shows in game while it lies inside the map's area.");
+			form.hint(map.size() + (map.size() == 1 ? " marker" : " markers") + " · right-click the map to add one",
+				"Right-click: Add a marker, or more options for this one\nDrag: Move a marker, or draw a box to select several\nWheel: Turn it\nCtrl + Click: Select more");
+			form.hint(canvas.areaInfo(), canvas.areaHelp());
 		}
 	}
 

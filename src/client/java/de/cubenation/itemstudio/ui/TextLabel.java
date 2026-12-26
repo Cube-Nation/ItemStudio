@@ -17,6 +17,7 @@ import java.util.function.Supplier;
 public class TextLabel extends AbstractWidget {
 	private final Supplier<Component> text;
 	private final int color;
+	private String help;
 
 	public TextLabel(int x, int y, int width, int height, Component text, int color) {
 		this(x, y, width, height, () -> text, color);
@@ -27,6 +28,12 @@ public class TextLabel extends AbstractWidget {
 		this.text = text;
 		this.color = color;
 		this.active = false;
+	}
+
+	/** Tooltip in the format of {@link HelpText}. */
+	public TextLabel withHelp(String help) {
+		this.help = help;
+		return this;
 	}
 
 	@Override
@@ -42,8 +49,9 @@ public class TextLabel extends AbstractWidget {
 			graphics.text(font, t, this.getX(), y, color);
 		} else {
 			graphics.text(font, font.plainSubstrByWidth(s, Math.max(8, this.getWidth() - font.width("…"))) + "…", this.getX(), y, color);
-			if (this.isHovered()) graphics.setTooltipForNextFrame(font, font.split(t, 240), mouseX, mouseY);
+			if (help == null && this.isHovered()) graphics.setTooltipForNextFrame(font, font.split(t, 240), mouseX, mouseY);
 		}
+		if (help != null && this.isHovered()) HelpText.show(graphics, font, java.util.List.of(), help, mouseX, mouseY);
 	}
 
 	@Override
