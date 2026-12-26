@@ -49,6 +49,27 @@ public class ChatStudioButton extends AbstractWidget {
 		this.chat = chat;
 	}
 
+	/**
+	 * Moves the button left of buttons that other mods put at the right end of the chat (e.g. No Chat Reports). Checked
+	 * on every frame, because they may be added or shown later.
+	 */
+	private void avoidOthers() {
+		int right = chat.width - 2;
+		// each step moves past one more widget, so this ends; back to the corner if there is no room at all
+		for (boolean moved = true; moved; ) {
+			moved = false;
+			for (AbstractWidget o : Screens.getWidgets(chat)) {
+				if (o == this || !o.visible || o instanceof EditBox || o.getWidth() > chat.width / 2) continue;
+				if (o.getY() >= getY() + HEIGHT || o.getY() + o.getHeight() <= getY()) continue;
+				if (o.getX() < right && o.getX() + o.getWidth() > right - getWidth()) {
+					right = o.getX() - 2;
+					moved = true;
+				}
+			}
+		}
+		setX(right - getWidth() < 2 ? chat.width - 2 - getWidth() : right - getWidth());
+	}
+
 	// ---------------------------------------------------------------- options menu
 
 	private static final String HIDE_LABEL = "Hide button";
@@ -165,6 +186,7 @@ public class ChatStudioButton extends AbstractWidget {
 				int bw = width(Screens.getFont(chat));
 				ChatStudioButton button = new ChatStudioButton(chat, w - bw - 2, h - 14 - HEIGHT - 2, bw);
 				Screens.getWidgets(chat).add(button);
+				button.avoidOthers();
 				// Screen events are per init: take menu clicks and Esc before the chat handles them
 				net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.allowMouseClick(chat).register((s, event) -> button.allowClick(event));
 				net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents.allowKeyPress(chat).register((s, event) -> {
@@ -209,6 +231,7 @@ public class ChatStudioButton extends AbstractWidget {
 
 	@Override
 	protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		avoidOthers();
 		renderButton(graphics, mouseX, mouseY);
 		if (menuOpen) {
 			renderMenu(graphics, mouseX, mouseY);

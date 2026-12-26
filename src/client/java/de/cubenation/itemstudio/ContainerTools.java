@@ -221,7 +221,7 @@ public final class ContainerTools {
 		} else {
 			return false;
 		}
-		a.add(new PopupMenu.Entry("Settings…", PopupMenu.TEXT, false, () -> mc.gui.setScreen(new ModConfigScreen(screen))));
+		a.add(new PopupMenu.Entry("Settings…", PopupMenu.TEXT, false, () -> mc.gui.setScreen(new ModConfigScreen(screen, ModConfigScreen.TAB_INVENTORIES))));
 		if (!cfg.controlsButton) a.add(new PopupMenu.Entry("Show the controls button", PopupMenu.TEXT, true, () -> {
 			cfg.controlsButton = true;
 			ModConfig.save();

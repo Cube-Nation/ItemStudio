@@ -2,6 +2,7 @@ package de.cubenation.itemstudio;
 
 import de.cubenation.itemstudio.ui.ScrollPane;
 import de.cubenation.itemstudio.ui.StyledButton;
+import de.cubenation.itemstudio.ui.TabSwitch;
 import de.cubenation.itemstudio.ui.ToggleSwitch;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -16,31 +17,48 @@ import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 
 /**
- * Settings (opened from Mod Menu): sections with a heading; each setting shows its name and a short description on
- * the left and only its control on the right (a switch, a value button or "Choose…"). Scrolls on small screens.
+ * Settings (opened from Mod Menu or a button's menu), split into tabs. Each setting is its name, one short dimmed
+ * line and its control on the right (a switch, a value button or "Choose…"); details are in the row's tooltip.
+ * Scrolls on small screens.
  */
 public class ModConfigScreen extends Screen {
 	private static final int COL_BG = 0xEE0F172A;
 	private static final int COL_BORDER = 0xFF334155;
-	private static final int COL_HEADING = 0xFF7DD3FC;
+	private static final int COL_ACCENT = 0xFF38BDF8;
 	private static final int COL_NAME = 0xFFF1F5F9;
-	private static final int COL_DESC = 0xFF94A3B8;
+	private static final int COL_DESC = 0xFF708199;
 	private static final int CONTROL_W = 84;
 
+	public static final int TAB_GENERAL = 0, TAB_INVENTORIES = 1, TAB_TEXT = 2;
+	private static final List<TabSwitch.Tab> TABS = List.of(
+		new TabSwitch.Tab("General", "General", COL_ACCENT, null),
+		new TabSwitch.Tab("Inventories", "Items", COL_ACCENT, null),
+		new TabSwitch.Tab("Text Studio", "Text", COL_ACCENT, null));
+
 	private final Screen parent;
+	private int tab;
 	private int scroll;
 	private ScrollPane pane;
 	private int panelX, panelY, panelW, panelH;
 	/** Text drawn in the pane this frame (positions already include the scroll). */
 	private final List<Text> texts = new ArrayList<>();
-	private final List<int[]> separators = new ArrayList<>();
+	private final List<Tip> tips = new ArrayList<>();
 
 	private record Text(FormattedCharSequence line, int x, int y, int color) {
 	}
 
+	/** Details of the row between the two y positions. */
+	private record Tip(int y0, int y1, String text) {
+	}
+
 	public ModConfigScreen(Screen parent) {
+		this(parent, TAB_GENERAL);
+	}
+
+	public ModConfigScreen(Screen parent, int tab) {
 		super(Component.literal("Item Studio Settings"));
 		this.parent = parent;
+		this.tab = tab;
 	}
 
 	@Override
@@ -48,13 +66,19 @@ public class ModConfigScreen extends Screen {
 		// only the widgets are rebuilt (not rebuildWidgets): the dragged scrollbar keeps the mouse
 		this.clearWidgets();
 		texts.clear();
-		separators.clear();
+		tips.clear();
 		ModConfig cfg = ModConfig.get();
 		panelW = Math.min(this.width - 12, 380);
-		panelH = this.height - 12;
+		panelH = Math.min(this.height - 12, 264); // room for the longest tab, the same for all tabs
 		panelX = (this.width - panelW) / 2;
-		panelY = 6;
+		panelY = (this.height - panelH) / 2;
 		this.addRenderableWidget(new StyledButton(panelX + panelW - 66, panelY + 6, 60, 18, Component.literal("Done"), this::onClose, 0xFF22C55E));
+		int tabX = panelX + 18 + this.font.width("Settings");
+		this.addRenderableWidget(new TabSwitch(tabX, panelY + 6, panelX + panelW - 74 - tabX, 18, TABS, tab, i -> {
+			tab = i;
+			scroll = 0;
+			this.init();
+		}));
 
 		int top = panelY + 30;
 		pane = new ScrollPane(panelX + 1, top, panelW - 2, panelY + panelH - 1 - top);
@@ -62,53 +86,53 @@ public class ModConfigScreen extends Screen {
 		int[] y = {top + 6 - scroll};
 		int left = panelX + 10;
 		int right = panelX + panelW - 12;
-		int textW = right - CONTROL_W - 10 - left;
+		Row row = new Row(add, y, left, right);
 
-		Row row = new Row(add, y, left, right, textW);
-
-		row.heading("General");
-		row.toggle("Close after apply", "The inspector closes as soon as your changes are sent.",
-			() -> cfg.closeAfterApply, v -> cfg.closeAfterApply = v);
-		row.toggle("Commands in Survival (OP)", "Without Creative but with OP, changes are sent as /item modify commands "
-			+ "(in Creative the whole item is always sent at once).", () -> cfg.allowCommandFallback, v -> cfg.allowCommandFallback = v);
-		row.toggle("Fit tooltips on screen", "Every tooltip, also from the game and other mods, stays on the screen: long ones are "
-			+ "wrapped wider or drawn smaller. Turn it off if another mod already does this.", () -> cfg.fitTooltips, v -> cfg.fitTooltips = v);
-		row.action("Key bindings", "Inspect item, Text Studio, item library, Delete key, … (several are unbound at first).",
-			"Controls…", () -> this.minecraft.gui.setScreen(new net.minecraft.client.gui.screens.options.controls.KeyBindsScreen(this, this.minecraft.options)));
-
-		row.heading("Inventories");
-		row.cycle("Trash can", "Next to every inventory (Creative or OP): place an item on it to delete it, click it to get deleted items back.",
-			new String[]{"Button", "Icon only", "Off"}, () -> Math.max(0, Math.min(2, cfg.containerTrash)), v -> cfg.containerTrash = v);
-		row.toggle("Controls button", "A \"?\" button next to every inventory (Creative or OP) that lists the extra keys and clicks.",
-			() -> cfg.controlsButton, v -> cfg.controlsButton = v);
-		row.toggle("Ctrl + wheel changes counts", "Ctrl + mouse wheel over a stack in your inventory changes its count (Creative). "
-			+ "Turn it off if another mod uses Ctrl + wheel.", () -> cfg.inventoryCountWheel, v -> cfg.inventoryCountWheel = v);
-		row.toggle("Middle click copies", "Ctrl + middle click puts one item on the cursor, Shift + middle click copies a full stack "
-			+ "into the other inventory (Creative).", () -> cfg.inventoryMiddleClick, v -> cfg.inventoryMiddleClick = v);
-		row.toggle("Search by item id", "The creative search also finds items by their id (\"diamond_sword\"), in any language. "
-			+ "Turn it off if another mod already does this.", () -> cfg.idSearch, v -> cfg.idSearch = v);
-		row.note("The Delete key that deletes stacks can be changed or unbound in Controls.");
-
-		row.heading("Item library");
-		row.toggle("Library button", "A bookshelf button left of every inventory (Creative or OP) with your saved items, hotbars and kits.",
-			() -> cfg.libraryButton, v -> cfg.libraryButton = v);
-		row.action("Item library", "Folders of saved items, on every server. Minecraft's saved hotbars are in there too.", "Open…",
-			() -> de.cubenation.itemstudio.library.LibraryScreen.open(this));
-
-		row.heading("Text Studio");
-		row.cycle("Chat button", "A button in the open chat that opens Text Studio and puts the result into the input line.",
-			new String[]{"Prominent", "Grey frame", "Icon only", "Off"},
-			() -> !cfg.chatTextStudioButton ? 3 : Math.max(0, Math.min(2, cfg.chatTextStudioButtonStyle)),
-			v -> {
-				cfg.chatTextStudioButton = v != 3;
-				if (v != 3) cfg.chatTextStudioButtonStyle = v;
-			});
-		row.action("Export formats", "Which outputs Text Studio offers: /tellraw, /title, JSON, MiniMessage, & codes, …",
-			"Choose…", () -> this.minecraft.gui.setScreen(new de.cubenation.itemstudio.ui.TextStudioOutputsScreen(this)));
-
-		row.heading("Mod");
-		row.toggle("Item Studio enabled", "Off turns off everything above, the item search and the chat button included; "
-			+ "only this screen stays.", () -> cfg.enabled, v -> cfg.enabled = v);
+		if (tab == TAB_GENERAL) {
+			row.toggle("Item Studio enabled", "Turns the whole mod on or off.",
+				"Off also turns off the item search, the fitted tooltips and all buttons. Only this screen stays.",
+				() -> cfg.enabled, v -> cfg.enabled = v);
+			row.toggle("Close after apply", "Closes the inspector once your changes are sent.", null,
+				() -> cfg.closeAfterApply, v -> cfg.closeAfterApply = v);
+			row.toggle("Edit in Survival (OP)", "Sends changes as /item modify commands.",
+				"Needs OP. In Creative the whole item is always sent at once, without commands.",
+				() -> cfg.allowCommandFallback, v -> cfg.allowCommandFallback = v);
+			row.toggle("Fit tooltips on screen", "Wraps or shrinks tooltips that are too long.",
+				"Also those of the game and other mods. Turn it off if another mod already does this.",
+				() -> cfg.fitTooltips, v -> cfg.fitTooltips = v);
+			row.action("Key bindings", "Inspector, Text Studio, library and Delete.",
+				"Opening Text Studio and the item library have no key at first.", "Controls…",
+				() -> this.minecraft.gui.setScreen(new net.minecraft.client.gui.screens.options.controls.KeyBindsScreen(this, this.minecraft.options)));
+		} else if (tab == TAB_INVENTORIES) {
+			row.cycle("Trash can", "Deletes items and brings them back.",
+				"Next to every inventory (Creative or OP): place an item on it to delete it, click it to see the deleted items.",
+				new String[]{"Button", "Icon only", "Off"}, () -> Math.max(0, Math.min(2, cfg.containerTrash)), v -> cfg.containerTrash = v);
+			row.toggle("Library button", "Your saved items next to every inventory.", "In Creative or with OP.",
+				() -> cfg.libraryButton, v -> cfg.libraryButton = v);
+			row.toggle("Controls button", "Shows the extra keys and clicks.", "Next to every inventory, in Creative or with OP.",
+				() -> cfg.controlsButton, v -> cfg.controlsButton = v);
+			row.toggle("Ctrl + wheel", "Changes the count of a stack.",
+				"In Creative. Turn it off if another mod uses Ctrl + wheel.", () -> cfg.inventoryCountWheel, v -> cfg.inventoryCountWheel = v);
+			row.toggle("Middle click copies", "Hold Ctrl for one item, Shift for a full stack.",
+				"In Creative. Ctrl puts the copy on the cursor, Shift into the other inventory.",
+				() -> cfg.inventoryMiddleClick, v -> cfg.inventoryMiddleClick = v);
+			row.toggle("Search by item id", "Creative search also finds \"diamond_sword\".",
+				"Works in any language. Turn it off if another mod already does this.", () -> cfg.idSearch, v -> cfg.idSearch = v);
+			row.action("Item library", "All folders in full screen.", null, "Open…",
+				() -> de.cubenation.itemstudio.library.LibraryScreen.open(this));
+		} else {
+			row.cycle("Chat button", "Opens Text Studio from the chat.",
+				"The finished text goes into the chat's input line.",
+				new String[]{"Prominent", "Grey frame", "Icon only", "Off"},
+				() -> !cfg.chatTextStudioButton ? 3 : Math.max(0, Math.min(2, cfg.chatTextStudioButtonStyle)),
+				v -> {
+					cfg.chatTextStudioButton = v != 3;
+					if (v != 3) cfg.chatTextStudioButtonStyle = v;
+				});
+			row.action("Export formats", "Which outputs Text Studio offers.",
+				"/tellraw, /title, JSON, SNBT, MiniMessage, & codes and § codes.", "Choose…",
+				() -> this.minecraft.gui.setScreen(new de.cubenation.itemstudio.ui.TextStudioOutputsScreen(this)));
+		}
 
 		int clamped = pane.finish(y[0], scroll, s -> {
 			scroll = s;
@@ -124,70 +148,48 @@ public class ModConfigScreen extends Screen {
 	private final class Row {
 		private final Consumer<AbstractWidget> add;
 		private final int[] y;
-		private final int left, right, textW;
-		private boolean first = true;
+		private final int left, right;
 
-		Row(Consumer<AbstractWidget> add, int[] y, int left, int right, int textW) {
+		Row(Consumer<AbstractWidget> add, int[] y, int left, int right) {
 			this.add = add;
 			this.y = y;
 			this.left = left;
 			this.right = right;
-			this.textW = textW;
 		}
 
-		void heading(String title) {
-			if (!first) {
-				y[0] += 6;
-				separators.add(new int[]{left, y[0], right});
-				y[0] += 6;
-			}
-			first = false;
-			texts.add(new Text(Component.literal(title).withStyle(s -> s.withBold(true)).getVisualOrderText(), left, y[0], COL_HEADING));
-			y[0] += 14;
-		}
-
-		/** Name and description; returns the y of the row's middle for the control. */
-		private int describe(String name, String desc) {
+		/** Name and description beside a control of this width; returns the row's top. */
+		private int describe(String name, String desc, String details, int controlW) {
 			int startY = y[0];
-			texts.add(new Text(Component.literal(name).getVisualOrderText(), left, y[0], COL_NAME));
+			texts.add(new Text(Component.literal(name).withStyle(s -> s.withBold(true)).getVisualOrderText(), left, y[0], COL_NAME));
 			y[0] += 11;
-			for (FormattedCharSequence line : font.split(Component.literal(desc), textW)) {
+			for (FormattedCharSequence line : font.split(Component.literal(desc), right - controlW - 10 - left)) {
 				texts.add(new Text(line, left, y[0], COL_DESC));
 				y[0] += 10;
 			}
-			y[0] += 7;
+			if (details != null) tips.add(new Tip(startY, y[0], details));
+			y[0] += 9;
 			return startY;
 		}
 
-		void toggle(String name, String desc, Supplier<Boolean> get, Consumer<Boolean> set) {
-			int ry = describe(name, desc);
-			ToggleSwitch sw = new ToggleSwitch(right - ToggleSwitch.WIDTH, ry, Component.literal(name), get.get(), set);
-			add.accept(sw);
+		void toggle(String name, String desc, String details, Supplier<Boolean> get, Consumer<Boolean> set) {
+			int ry = describe(name, desc, details, ToggleSwitch.WIDTH);
+			add.accept(new ToggleSwitch(right - ToggleSwitch.WIDTH, ry + 3, Component.literal(name), get.get(), set));
 		}
 
-		StyledButton cycle(String name, String desc, String[] values, Supplier<Integer> get, IntConsumer set) {
-			int ry = describe(name, desc);
+		void cycle(String name, String desc, String details, String[] values, Supplier<Integer> get, IntConsumer set) {
+			int ry = describe(name, desc, details, CONTROL_W);
 			StyledButton[] b = new StyledButton[1];
-			b[0] = new StyledButton(right - CONTROL_W, ry - 2, CONTROL_W, 18, Component.literal(values[get.get()]), () -> {
+			b[0] = new StyledButton(right - CONTROL_W, ry + 1, CONTROL_W, 18, Component.literal(values[get.get()]), () -> {
 				int next = (get.get() + 1) % values.length;
 				set.accept(next);
 				b[0].setMessage(Component.literal(values[next]));
 			}).withTooltipText("Click for the next option: " + String.join(", ", values));
 			add.accept(b[0]);
-			return b[0];
 		}
 
-		void action(String name, String desc, String label, Runnable run) {
-			int ry = describe(name, desc);
-			add.accept(new StyledButton(right - CONTROL_W, ry - 2, CONTROL_W, 18, Component.literal(label), run));
-		}
-
-		void note(String text) {
-			for (FormattedCharSequence line : font.split(Component.literal(text), right - left)) {
-				texts.add(new Text(line, left, y[0], 0xFF64748B));
-				y[0] += 10;
-			}
-			y[0] += 6;
+		void action(String name, String desc, String details, String label, Runnable run) {
+			int ry = describe(name, desc, details, CONTROL_W);
+			add.accept(new StyledButton(right - CONTROL_W, ry + 1, CONTROL_W, 18, Component.literal(label), run));
 		}
 	}
 
@@ -196,14 +198,18 @@ public class ModConfigScreen extends Screen {
 		g.fill(0, 0, this.width, this.height, 0x88000000);
 		g.fill(panelX, panelY, panelX + panelW, panelY + panelH, COL_BG);
 		g.outline(panelX, panelY, panelW, panelH, COL_BORDER);
-		g.text(this.font, this.title, panelX + 10, panelY + 11, COL_NAME);
+		g.text(this.font, "Settings", panelX + 10, panelY + 11, COL_NAME);
 		g.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
 		pane.enableScissor(g);
-		for (int[] s : separators) g.fill(s[0], s[1], s[2], s[1] + 1, 0xFF1E293B);
 		for (Text t : texts) g.text(this.font, t.line(), t.x(), t.y(), t.color(), false);
 		g.disableScissor();
 		super.extractRenderState(g, mouseX, mouseY, partialTick);
 		pane.renderScrollbar(g, scroll);
+		if (!pane.contains(mouseX, mouseY) || mouseX > panelX + panelW - 12 - CONTROL_W) return;
+		for (Tip t : tips) {
+			if (mouseY >= t.y0() && mouseY < t.y1())
+				g.setTooltipForNextFrame(this.font, this.font.split(Component.literal(t.text()), 200), mouseX, mouseY);
+		}
 	}
 
 	@Override
