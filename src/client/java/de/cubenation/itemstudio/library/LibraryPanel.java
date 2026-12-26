@@ -461,10 +461,12 @@ public final class LibraryPanel {
 		ItemStack stack = Library.stack(item);
 		if (stack.isEmpty()) {
 			host.say("Not available on this server: " + Library.itemId(item), true);
+		} else if (button == InputConstants.MOUSE_BUTTON_MIDDLE) {
+			ItemStack copy = event.hasControlDown() ? stack.copyWithCount(1) : fullStack(stack);
+			if (event.hasShiftDown()) host.quick(copy);
+			else take(copy);
 		} else if (event.hasShiftDown()) {
 			host.quick(stack.copy());
-		} else if (button == InputConstants.MOUSE_BUTTON_MIDDLE) {
-			take(fullStack(stack));
 		} else {
 			// taken on release: dragged to another place, it moves there instead
 			pressed = ref;

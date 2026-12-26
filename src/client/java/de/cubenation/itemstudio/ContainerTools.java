@@ -43,8 +43,8 @@ import java.util.List;
  *       it; clicked with an empty cursor it shows the recently deleted items ({@link SlotBoard#DESTROYED}).</li>
  *   <li>Library button left of the screen ({@link LibraryPopup}): folders of saved items.</li>
  * </ul>
- * A container slot (chest, …) is emptied by moving its stack into a free slot of your inventory and clearing that one,
- * since only your own inventory can be written directly (Creative slot packet or /item replace).
+ * Only your own inventory can be written directly (Creative slot packet or /item replace). In Creative a container slot
+ * (chest, …) is written through a borrowed hotbar slot; with OP it is emptied through the cursor.
  */
 public final class ContainerTools {
 	public static KeyMapping deleteKey;
@@ -89,9 +89,9 @@ public final class ContainerTools {
 	}
 
 	public static void register(KeyMapping.Category category) {
-		// no lang key: the name is shown as written
+		// no lang key: the name is shown as written; L also opens the advancements, but only outside of inventories
 		deleteKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("Delete item in inventories", InputConstants.KEY_DELETE, category));
-		libraryKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("Save item to library", InputConstants.KEY_K, category));
+		libraryKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("Save item to library", InputConstants.KEY_L, category));
 		ScreenEvents.AFTER_INIT.register((mc, screen, w, h) -> {
 			if (!(screen instanceof AbstractContainerScreen<?> acs)) return;
 			// in Creative the inventory key opens the survival inventory, whose init() opens the creative one: this event
@@ -105,8 +105,17 @@ public final class ContainerTools {
 			Info controls = new Info(acs, trash, library);
 			info = controls;
 			menu = null;
-			ScreenKeyboardEvents.allowKeyPress(screen).register((s, e) -> !(closeMenu(e) || library.keyPressed(mc, e) || keyPressed(mc, acs, e)));
+			ScreenKeyboardEvents.allowKeyPress(screen).register((s, e) -> {
+				// before the key does anything (Delete, close, …); Ctrl itself stays held while scrolling
+				if (e.key() != InputConstants.KEY_LCONTROL && e.key() != InputConstants.KEY_RCONTROL) sendWheel(mc);
+				if (mc.options.keySwapOffhand.matches(e) || mc.options.keyDrop.matches(e)
+					|| java.util.Arrays.stream(mc.options.keyHotbarSlots).anyMatch(k -> k.matches(e))) PendingWrites.dropAll();
+				return !(closeMenu(e) || library.keyPressed(mc, e) || keyPressed(mc, acs, e));
+			});
 			ScreenMouseEvents.allowMouseClick(screen).register((s, e) -> {
+				sendWheel(mc);
+				Slot clicked = ((AbstractContainerScreenAccessor) acs).itemstudio$hoveredSlot();
+				if (clicked != null) PendingWrites.drop(real(clicked));
 				if (menu != null) {
 					PopupMenu.Entry entry = menu.click(e.x(), e.y());
 					if (entry == null && menu.contains(e.x(), e.y())) return false;
@@ -145,6 +154,7 @@ public final class ContainerTools {
 			ScreenEvents.afterExtract(screen).register((s, g, mx, my, delta) -> {
 				mouseX = mx;
 				mouseY = my;
+				if (wheeled != null && System.currentTimeMillis() - wheeled.last > WHEEL_PAUSE) sendWheel(mc);
 				sweep(mc, acs);
 				trash.render(mc, g, mx, my);
 				library.render(mc, g, mx, my);
@@ -159,7 +169,10 @@ public final class ContainerTools {
 				if (menu != null) menu.render(g, mx, my);
 			});
 			// nothing taken out of the trash gets lost when the screen closes
-			ScreenEvents.remove(screen).register(s -> held.drop());
+			ScreenEvents.remove(screen).register(s -> {
+				held.drop();
+				if (wheeled != null && wheeled.screen == s) wheeled = null;
+			});
 		});
 	}
 
@@ -190,6 +203,10 @@ public final class ContainerTools {
 		Runnable hidden;
 		if (right && library.atButton(mc, mx, my)) {
 			title = "Item library";
+			a.add(new PopupMenu.Entry(library.open ? "Close the item library" : "Show the item library", PopupMenu.TEXT, false, () -> {
+				library.setOpen(!library.open);
+				if (library.open) trash.open = false;
+			}));
 			a.add(new PopupMenu.Entry("Full screen", PopupMenu.TEXT, false, library.expand()));
 			hide = "Hide the library button";
 			hidden = () -> {
@@ -237,6 +254,13 @@ public final class ContainerTools {
 		return true;
 	}
 
+	/** True if the buttons beside the window may show in this game mode (each can also be turned off on its own). */
+	static boolean buttonsAllowed(Minecraft mc) {
+		ModConfig cfg = ModConfig.get();
+		return cfg.enabled && mc.player != null
+			&& (cfg.buttonsCreativeOnly ? mc.player.hasInfiniteMaterials() : SyncHandler.canWriteInventory(mc));
+	}
+
 	/** The button above the trash can: lists the extra controls in inventories. */
 	private static final class Info {
 		private final AbstractContainerScreen<?> screen;
@@ -250,8 +274,7 @@ public final class ContainerTools {
 		}
 
 		private boolean shown(Minecraft mc) {
-			ModConfig cfg = ModConfig.get();
-			return cfg.enabled && cfg.controlsButton && mc.player != null && SyncHandler.canWriteInventory(mc)
+			return ModConfig.get().controlsButton && buttonsAllowed(mc)
 				// not half under an open library
 				&& !library.inPopup(x() - FRAME, y() + 9) && !library.inPopup(x() + 18, y() + 9);
 		}
@@ -282,10 +305,10 @@ public final class ContainerTools {
 				|| !screen.getMenu().getCarried().isEmpty() || !trash.held.isEmpty()) return;
 			ModConfig cfg = ModConfig.get();
 			buttonHelp(g, mc.font, screen, "## Items\n"
-				+ keyName(deleteKey) + ": Delete (hold it to sweep)\n"
+				+ keyLine(deleteKey, "Delete (hold it to sweep)")
 				+ (cfg.inventoryMiddleClick ? "Ctrl + Middle-click: Copy one item\n" : "")
 				+ (cfg.inventoryCountWheel ? "Ctrl + Wheel: Change the count\n" : "")
-				+ (saveKeyName() == null ? "" : saveKeyName() + ": Save to the library\n")
+				+ keyLine(libraryKey, "Save to the library")
 				+ (cfg.inventoryMiddleClick ? "## Between two inventories\n"
 					+ "Shift + Middle-click: Copy a full stack to the other one\n"
 					+ "Ctrl + Shift + Middle-click: Copy one item to the other one" : ""), 340, mx, my);
@@ -350,15 +373,12 @@ public final class ContainerTools {
 		return true;
 	}
 
-	/** Name of the key that saves the hovered item, or null if it is unbound. */
-	static String saveKeyName() {
-		return KeyMappingHelper.getBoundKeyOf(libraryKey).equals(InputConstants.UNKNOWN) ? null : keyName(libraryKey);
-	}
-
 	// ---------------------------------------------------------------- delete key
 
 	/** Delete held down: every slot the mouse passes over is deleted (see {@link #sweep}). */
 	private static boolean sweeping;
+	/** The slot Delete was last used on: not again before the mouse was elsewhere, even if the server puts the item back. */
+	private static Slot swept;
 
 	private static boolean keyPressed(Minecraft mc, AbstractContainerScreen<?> screen, KeyEvent event) {
 		if (!ModConfig.get().enabled || mc.player == null) return false;
@@ -368,6 +388,7 @@ public final class ContainerTools {
 		Slot slot = ((AbstractContainerScreenAccessor) screen).itemstudio$hoveredSlot();
 		if (slot == null || !slot.hasItem()) return false;
 		sweeping = true;
+		swept = slot;
 		return delete(mc, screen, slot);
 	}
 
@@ -383,7 +404,10 @@ public final class ContainerTools {
 			return;
 		}
 		Slot slot = ((AbstractContainerScreenAccessor) screen).itemstudio$hoveredSlot();
-		if (slot != null && slot.hasItem() && screen.getMenu().getCarried().isEmpty()) delete(mc, screen, slot);
+		if (slot != swept) swept = null;
+		if (slot == null || swept != null || !slot.hasItem() || !screen.getMenu().getCarried().isEmpty()) return;
+		swept = slot;
+		delete(mc, screen, slot);
 	}
 
 	/**
@@ -399,8 +423,12 @@ public final class ContainerTools {
 			return true;
 		}
 		if (idx < 0) {
-			// container slot: move it into a free slot of yours, then empty that one
 			AbstractContainerMenu menu = screen.getMenu();
+			if (mc.player.hasInfiniteMaterials()) {
+				if (writeContainer(mc, menu, slot, ItemStack.EMPTY, () -> SlotBoard.forget(stack))) deleted(stack);
+				return true;
+			}
+			// with OP: onto the cursor, which a command can empty
 			if (!menu.getCarried().isEmpty()) {
 				say("Put down the item on your cursor first.", true);
 				return true;
@@ -409,20 +437,71 @@ public final class ContainerTools {
 				say("This slot can't be emptied.", true);
 				return true;
 			}
-			Slot free = freeSlot(menu);
-			if (free == null) {
-				say("Deleting from a container needs one free slot in your inventory.", true);
-				return true;
-			}
 			click(mc, menu, slot, 0, ContainerInput.PICKUP);
-			click(mc, menu, free, 0, ContainerInput.PICKUP);
-			idx = invIndex(free);
+			if (SyncHandler.deleteFromCursor(mc, false)) deleted(stack);
+			return true;
 		}
-		if (put(mc, idx, ItemStack.EMPTY)) {
-			SlotBoard.remember(stack);
-			say("Deleted " + stack.getCount() + "× " + stack.getHoverName().getString() + " (trash can: get it back)", false);
-		}
+		if (put(mc, idx, ItemStack.EMPTY)) deleted(stack);
 		return true;
+	}
+
+	private static void deleted(ItemStack stack) {
+		SlotBoard.remember(stack);
+		say("Deleted " + stack.getCount() + "× " + stack.getHoverName().getString() + " (trash can: get it back)", false);
+	}
+
+	// ---------------------------------------------------------------- container slots in Creative
+
+	/**
+	 * Writes a stack into a container slot. The Creative slot packet only reaches your own inventory, so a hotbar slot is
+	 * borrowed for a moment: the stack goes in there, swaps places with the container slot (like a number key) and the
+	 * hotbar slot gets its own stack back. Needs no free slot and leaves the cursor alone.
+	 */
+	private static boolean writeContainer(Minecraft mc, AbstractContainerMenu menu, Slot slot, ItemStack stack) {
+		return writeContainer(mc, menu, slot, stack, null);
+	}
+
+	/** @param refused runs if the server turns out to refuse the change */
+	private static boolean writeContainer(Minecraft mc, AbstractContainerMenu menu, Slot slot, ItemStack stack, Runnable refused) {
+		if (PendingWrites.refuses(menu)) {
+			say("The server doesn't allow changes here.", true);
+			return false;
+		}
+		ItemStack in = slot.getItem();
+		if (!in.isEmpty() && (!slot.mayPickup(mc.player) || !slot.mayPlace(in))
+			|| !stack.isEmpty() && (!slot.mayPlace(stack) || stack.getCount() > slot.getMaxStackSize(stack))) {
+			say("This slot can't be changed.", true);
+			return false;
+		}
+		int idx = borrowedSlot(mc);
+		// checked before anything is sent: a refused stack would swap the wrong one
+		if (idx < 0 || !SyncHandler.creativeAccepts(mc, stack)) {
+			say("The server would not accept this change.", true);
+			return false;
+		}
+		ItemStack own = mc.player.getInventory().getItem(idx).copy();
+		if (!put(mc, idx, stack)) return false;
+		click(mc, menu, slot, idx, ContainerInput.SWAP);
+		put(mc, idx, own);
+		PendingWrites.borrowed(mc, idx, own);
+		PendingWrites.container(mc, slot, stack, refused);
+		return true;
+	}
+
+	/** The slot of this inventory index in the open window, or null. */
+	private static Slot menuSlot(AbstractContainerMenu menu, int idx) {
+		return idx < 0 ? null : menu.slots.stream().filter(s -> invIndex(s) == idx).findFirst().orElse(null);
+	}
+
+	/** The hotbar slot to borrow: an empty one if there is one, then one that is not in the hand; -1 if none can be restored. */
+	private static int borrowedSlot(Minecraft mc) {
+		Inventory inv = mc.player.getInventory();
+		int best = -1;
+		for (int i = 0; i < 9; i++) {
+			if (inv.getItem(i).isEmpty()) return i;
+			if ((best < 0 || best == inv.getSelectedSlot()) && SyncHandler.creativeAccepts(mc, inv.getItem(i))) best = i;
+		}
+		return best;
 	}
 
 	// ---------------------------------------------------------------- middle click
@@ -459,20 +538,18 @@ public final class ContainerTools {
 			return true;
 		}
 		if (!shift) {
-			// Ctrl + middle: one item on the cursor, with vanilla clicks only: clone the stack onto the cursor, put one into
-			// free slot A and the rest into free slot B, take the one back from A, then empty B
-			Slot a = freeSlot(menu, null);
-			Slot b = a == null ? null : freeSlot(menu, a);
-			if (b == null) {
-				say("One item on the cursor needs two free slots in your inventory: copied into your inventory instead.", true);
+			// Ctrl + middle: one item on the cursor, picked up from a borrowed slot (see writeContainer)
+			int idx = borrowedSlot(mc);
+			Slot borrowed = menuSlot(menu, idx);
+			if (borrowed == null || PendingWrites.refuses(menu) || !SyncHandler.creativeAccepts(mc, clone)) {
 				copyIntoInventory(mc, clone);
 				return true;
 			}
-			click(mc, menu, slot, 2, ContainerInput.CLONE);
-			click(mc, menu, a, 1, ContainerInput.PICKUP);
-			click(mc, menu, b, 0, ContainerInput.PICKUP);
-			click(mc, menu, a, 0, ContainerInput.PICKUP);
-			put(mc, invIndex(b), ItemStack.EMPTY);
+			ItemStack own = mc.player.getInventory().getItem(idx).copy();
+			if (!put(mc, idx, clone)) return true;
+			click(mc, menu, borrowed, 0, ContainerInput.PICKUP);
+			put(mc, idx, own);
+			PendingWrites.borrowed(mc, idx, own);
 			return true;
 		}
 		boolean fromYours = invIndex(slot) >= 0;
@@ -481,23 +558,15 @@ public final class ContainerTools {
 			copyIntoInventory(mc, clone);
 			return true;
 		}
-		// from your inventory into the open container: vanilla clicks only (clone onto the cursor, put it down)
 		Slot target = freeContainerSlot(menu, clone);
 		if (target == null) {
 			say("The container has no free slot.", true);
 			return true;
 		}
-		click(mc, menu, slot, 2, ContainerInput.CLONE);
-		click(mc, menu, target, ctrl ? 1 : 0, ContainerInput.PICKUP);
-		if (ctrl) {
-			// one item placed: the rest of the cloned stack goes away through a free slot of yours
-			Slot free = freeSlot(menu);
-			if (free != null) {
-				click(mc, menu, free, 0, ContainerInput.PICKUP);
-				put(mc, invIndex(free), ItemStack.EMPTY);
-			}
+		clone.setCount(Math.min(clone.getCount(), target.getMaxStackSize(clone)));
+		if (writeContainer(mc, menu, target, clone)) {
+			say("Copied " + clone.getCount() + "× " + clone.getHoverName().getString() + " into the container", false);
 		}
-		say("Copied " + clone.getCount() + "× " + clone.getHoverName().getString() + " into the container", false);
 		return true;
 	}
 
@@ -518,8 +587,9 @@ public final class ContainerTools {
 		return null;
 	}
 
-	private static String keyName(KeyMapping key) {
-		return key == null ? "?" : HelpText.key(key);
+	/** A line of help for a key that can be changed in the controls, or nothing if it is unbound. */
+	static String keyLine(KeyMapping key, String what) {
+		return key == null || key.isUnbound() ? "" : HelpText.key(key) + ": " + what + "\n";
 	}
 
 	// ---------------------------------------------------------------- Ctrl + wheel: count
@@ -527,8 +597,8 @@ public final class ContainerTools {
 	private static final de.cubenation.itemstudio.ui.CountWheel WHEEL = new de.cubenation.itemstudio.ui.CountWheel();
 
 	/**
-	 * Ctrl + wheel over a stack of your inventory changes its count, up to the stack size, as in the Item Studio
-	 * screens. Only in creative (the game takes counts from the client only there) and never without Ctrl, so the
+	 * Ctrl + wheel over a stack of your inventory or the open container changes its count, up to the stack size, as in the
+	 * Item Studio screens. Only in creative (the game takes counts from the client only there) and never without Ctrl, so the
 	 * plain wheel stays free for the screen and other mods. Called from MouseHandlerMixin, before other mods see the
 	 * wheel.
 	 */
@@ -539,11 +609,51 @@ public final class ContainerTools {
 		if (slot == null || popup != null && popup.screen() == screen && popup.covers(mc, mouseX, mouseY)) return false;
 		int idx = invIndex(slot);
 		ItemStack in = slot.getItem();
-		if (idx < 0 || in.isEmpty()) return false;
-		int limit = de.cubenation.itemstudio.ui.CountWheel.limit(in, 99);
+		if (in.isEmpty()) return false;
+		if (idx < 0 && (screen instanceof CreativeModeInventoryScreen || !ModConfig.get().containerCountWheel)) return false;
+		int limit = de.cubenation.itemstudio.ui.CountWheel.limit(in, idx < 0 ? slot.getMaxStackSize(in) : 99);
 		int next = Math.min(limit, WHEEL.step(in.getCount(), limit, true, scrollY));
-		if (next != in.getCount()) put(mc, idx, in.copyWithCount(next));
+		if (next == in.getCount()) return true;
+		if (idx >= 0) put(mc, idx, in.copyWithCount(next));
+		else wheelContainer(mc, screen, slot, in, next);
 		return true;
+	}
+
+	/** Pause after the last wheel step before the new count of a container slot is sent. */
+	private static final long WHEEL_PAUSE = 150;
+
+	/** A container slot whose count was just scrolled: already shown, but not sent yet. */
+	private static final class Wheeled {
+		final AbstractContainerScreen<?> screen;
+		final Slot slot;
+		final ItemStack before;
+		long last;
+
+		Wheeled(AbstractContainerScreen<?> screen, Slot slot, ItemStack before) {
+			this.screen = screen;
+			this.slot = slot;
+			this.before = before;
+		}
+	}
+
+	private static Wheeled wheeled;
+
+	/** Shows the new count right away and sends only the last one: every write into a container is three packets. */
+	private static void wheelContainer(Minecraft mc, AbstractContainerScreen<?> screen, Slot slot, ItemStack in, int count) {
+		if (wheeled != null && (wheeled.screen != screen || wheeled.slot != slot || !ItemStack.isSameItemSameComponents(wheeled.before, in))) sendWheel(mc);
+		if (wheeled == null) wheeled = new Wheeled(screen, slot, in.copy());
+		wheeled.last = System.currentTimeMillis();
+		slot.set(in.copyWithCount(count));
+	}
+
+	private static void sendWheel(Minecraft mc) {
+		Wheeled w = wheeled;
+		wheeled = null;
+		if (w == null || mc.player == null || mc.player.containerMenu != w.screen.getMenu()) return;
+		ItemStack now = w.slot.getItem();
+		// something else (a hopper, another player) changed the slot meanwhile: leave it
+		if (!ItemStack.isSameItemSameComponents(now, w.before) || now.getCount() == w.before.getCount()) return;
+		if (!mc.player.hasInfiniteMaterials() || !writeContainer(mc, w.screen.getMenu(), w.slot, now.copy())) w.slot.set(w.before);
 	}
 
 	// ---------------------------------------------------------------- helpers
@@ -556,23 +666,6 @@ public final class ContainerTools {
 	static int invIndex(Slot slot) {
 		Slot r = real(slot);
 		return r.container instanceof Inventory ? r.getContainerSlot() : -1;
-	}
-
-	/** A free slot of your inventory in this menu, main inventory first. */
-	private static Slot freeSlot(AbstractContainerMenu menu) {
-		return freeSlot(menu, null);
-	}
-
-	/** A free slot of your inventory other than {@code not}. */
-	private static Slot freeSlot(AbstractContainerMenu menu, Slot not) {
-		Slot hotbar = null;
-		for (Slot s : menu.slots) {
-			int idx = invIndex(s);
-			if (idx < 0 || idx > 35 || s.hasItem() || s == not) continue;
-			if (idx >= 9) return s;
-			if (hotbar == null) hotbar = s;
-		}
-		return hotbar;
 	}
 
 	private static int freeIndex(Inventory inv) {
@@ -589,7 +682,7 @@ public final class ContainerTools {
 		if (mc.gameMode != null && mc.player != null) mc.gameMode.handleContainerInput(menu.containerId, slot.index, button, input, mc.player);
 	}
 
-	private static boolean put(Minecraft mc, int invIdx, ItemStack stack) {
+	static boolean put(Minecraft mc, int invIdx, ItemStack stack) {
 		if (mc.level == null) return false;
 		SyncHandler.ApplyResult r = SyncHandler.putIntoInventory(mc, invIdx, stack, mc.level.registryAccess());
 		if (!r.success()) say(r.message(), true);
@@ -700,7 +793,7 @@ public final class ContainerTools {
 
 	/**
 	 * A stack taken out of the trash or the library in a screen whose cursor lives on the server (chests, …): held here
-	 * and put down into a slot of yours with the Creative slot packet.
+	 * and put down into a slot of yours or (in Creative) of the container.
 	 */
 	static final class Held {
 		private final AbstractContainerScreen<?> screen;
@@ -724,30 +817,37 @@ public final class ContainerTools {
 			this.fromTrash = fromTrash;
 		}
 
-		/** Puts it down into a slot of your inventory; anywhere else lets it go. Always uses the click. */
+		/** Puts it down into a slot; anywhere else lets it go. Always uses the click. */
 		boolean click(Minecraft mc, MouseButtonEvent event, boolean overUi) {
 			Slot slot = ((AbstractContainerScreenAccessor) screen).itemstudio$hoveredSlot();
 			int idx = slot == null || overUi ? -1 : invIndex(slot);
-			if (slot != null && !overUi && idx < 0) {
-				say("Put it into your inventory first: container slots can't be written directly.", true);
+			boolean container = slot != null && !overUi && idx < 0 && !(screen instanceof CreativeModeInventoryScreen);
+			if (container && !mc.player.hasInfiniteMaterials()) {
+				say("Put it into your inventory first: containers can only be filled directly in Creative mode.", true);
 				return true;
 			}
-			if (idx < 0 || idx > 40) {
+			if (!container && (idx < 0 || idx > 40)) {
 				drop();
 				return true;
 			}
 			ItemStack in = slot.getItem();
-			int n = event.button() == InputConstants.MOUSE_BUTTON_RIGHT ? 1 : stack.getCount();
+			int max = container ? slot.getMaxStackSize(stack) : 99;
+			int n = event.button() == InputConstants.MOUSE_BUTTON_RIGHT ? 1 : Math.min(max, stack.getCount());
 			if (in.isEmpty()) {
-				if (put(mc, idx, stack.copyWithCount(n))) stack.shrink(n);
+				if (write(mc, slot, stack.copyWithCount(n))) stack.shrink(n);
 			} else if (ItemStack.isSameItemSameComponents(in, stack)) {
-				int room = Math.max(0, Math.min(99, in.getMaxStackSize()) - in.getCount());
+				int room = Math.max(0, Math.min(max, in.getMaxStackSize()) - in.getCount());
 				n = Math.min(n, room);
-				if (n > 0 && put(mc, idx, in.copyWithCount(in.getCount() + n))) stack.shrink(n);
+				if (n > 0 && write(mc, slot, in.copyWithCount(in.getCount() + n))) stack.shrink(n);
 			} else {
 				say("That slot is taken: put it into an empty one.", true);
 			}
 			return true;
+		}
+
+		private boolean write(Minecraft mc, Slot slot, ItemStack to) {
+			int idx = invIndex(slot);
+			return idx >= 0 ? put(mc, idx, to) : writeContainer(mc, screen.getMenu(), slot, to);
 		}
 
 		/** Lets {@code n} items of it go without putting them anywhere. */
@@ -791,8 +891,7 @@ public final class ContainerTools {
 		}
 
 		private boolean shown(Minecraft mc) {
-			ModConfig cfg = ModConfig.get();
-			return cfg.enabled && cfg.containerTrash != 2 && mc.player != null && SyncHandler.canWriteInventory(mc);
+			return ModConfig.get().containerTrash != 2 && buttonsAllowed(mc);
 		}
 
 		private int x() {
@@ -929,13 +1028,20 @@ public final class ContainerTools {
 				menu.setCarried(carried.isEmpty() ? ItemStack.EMPTY : carried);
 				return true;
 			}
-			Slot free = freeSlot(menu);
-			if (free == null) {
-				say("Deleting needs one free slot in your inventory.", true);
+			if (!mc.player.hasInfiniteMaterials()) return SyncHandler.deleteFromCursor(mc, one && carried.getCount() > 1);
+			int idx = borrowedSlot(mc);
+			Slot borrowed = menuSlot(menu, idx);
+			if (borrowed == null) {
+				say("The server would not accept this change.", true);
 				return false;
 			}
-			click(mc, menu, free, one ? 1 : 0, ContainerInput.PICKUP);
-			return put(mc, invIndex(free), ItemStack.EMPTY);
+			// put down into a borrowed slot (see writeContainer), which then gets its own stack back
+			ItemStack own = mc.player.getInventory().getItem(idx).copy();
+			if (!put(mc, idx, ItemStack.EMPTY)) return false;
+			click(mc, menu, borrowed, one ? 1 : 0, ContainerInput.PICKUP);
+			put(mc, idx, own);
+			PendingWrites.borrowed(mc, idx, own);
+			return true;
 		}
 
 		/** A click on the list with a stack on the cursor: put it in, fill up or swap. False if there is none or it's elsewhere. */
@@ -986,6 +1092,7 @@ public final class ContainerTools {
 				buttonHelp(g, font, screen, "## Trash can\n"
 					+ "Click: Show deleted items\n"
 					+ "Drop: Place to delete\n"
+					+ keyLine(deleteKey, "Delete the item under the mouse")
 					+ "Right-click: More options", 240, mx, my);
 			}
 		}

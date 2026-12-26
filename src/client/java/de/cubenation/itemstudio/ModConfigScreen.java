@@ -67,7 +67,7 @@ public class ModConfigScreen extends Screen {
 		tips.clear();
 		ModConfig cfg = ModConfig.get();
 		panelW = Math.min(this.width - 12, 380);
-		panelH = Math.min(this.height - 12, 264); // room for the longest tab, the same for all tabs
+		panelH = Math.min(this.height - 12, 296); // room for the longest tab, the same for all tabs
 		panelX = (this.width - panelW) / 2;
 		panelY = (this.height - panelH) / 2;
 		this.addRenderableWidget(new StyledButton(panelX + panelW - 66, panelY + 6, 60, 18, Component.literal("Done"), this::onClose, 0xFF22C55E));
@@ -102,6 +102,9 @@ public class ModConfigScreen extends Screen {
 				"Opening Text Studio and the item library have no key at first.", "Controls…",
 				() -> this.minecraft.gui.setScreen(new net.minecraft.client.gui.screens.options.controls.KeyBindsScreen(this, this.minecraft.options)));
 		} else if (tab == TAB_INVENTORIES) {
+			row.cycle("Show buttons", "When the three buttons below appear.",
+				"The Delete key works in both cases, in Creative or with OP.",
+				new String[]{"Creative + OP", "Creative only"}, () -> cfg.buttonsCreativeOnly ? 1 : 0, v -> cfg.buttonsCreativeOnly = v == 1);
 			row.cycle("Trash can", "Deletes items and brings them back.",
 				"Next to every inventory (Creative or OP): place an item on it to delete it, click it to see the deleted items.",
 				new String[]{"Button", "Icon only", "Off"}, () -> Math.max(0, Math.min(2, cfg.containerTrash)), v -> cfg.containerTrash = v);
@@ -109,8 +112,13 @@ public class ModConfigScreen extends Screen {
 				() -> cfg.libraryButton, v -> cfg.libraryButton = v);
 			row.toggle("Controls button", "Shows the extra keys and clicks.", "Next to every inventory, in Creative or with OP.",
 				() -> cfg.controlsButton, v -> cfg.controlsButton = v);
-			row.toggle("Ctrl + wheel", "Changes the count of a stack.",
-				"In Creative. Turn it off if another mod uses Ctrl + wheel.", () -> cfg.inventoryCountWheel, v -> cfg.inventoryCountWheel = v);
+			row.cycle("Ctrl + wheel", "Changes the count of a stack.",
+				"In Creative. Choose \"Own items\" if it triggers buttons in a server's chest menus, \"Off\" if another mod uses Ctrl + wheel.",
+				new String[]{"Everywhere", "Own items", "Off"}, () -> !cfg.inventoryCountWheel ? 2 : cfg.containerCountWheel ? 0 : 1,
+				v -> {
+					cfg.inventoryCountWheel = v != 2;
+					if (v != 2) cfg.containerCountWheel = v == 0;
+				});
 			row.toggle("Middle click copies", "Hold Ctrl for one item, Shift for a full stack.",
 				"In Creative. Ctrl puts the copy on the cursor, Shift into the other inventory.",
 				() -> cfg.inventoryMiddleClick, v -> cfg.inventoryMiddleClick = v);

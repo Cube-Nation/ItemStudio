@@ -49,7 +49,7 @@ A client-side Fabric mod for Minecraft 26.3 that lets you inspect and edit items
 
 ### Inventory controls
 
-These work in every inventory screen (your inventory, the creative inventory, chests and other containers) and in the slots of the mod's own screens. Copying and changing counts needs Creative mode; deleting works in Creative or with OP. The mouse button next to the inventory lists them in game. Right-click it, the trash can or the bookshelf for settings or to hide that button. The trash can, Ctrl + wheel, the middle click copies and the item id search can each be turned off in the settings (for example if another mod already uses Ctrl + wheel).
+These work in every inventory screen (your inventory, the creative inventory, chests and other containers) and in the slots of the mod's own screens. Copying and changing counts needs Creative mode; deleting works in Creative or with OP. The mouse button next to the inventory lists them in game. Right-click it, the trash can or the bookshelf for settings or to hide that button. The trash can, Ctrl + wheel, the middle click copies and the item id search can each be turned off in the settings (for example if another mod already uses Ctrl + wheel), and the three buttons can be limited to Creative.
 
 | Input | Action |
 | --- | --- |
@@ -57,12 +57,12 @@ These work in every inventory screen (your inventory, the creative inventory, ch
 | Ctrl + middle click | Put one copy of the item on the cursor |
 | Shift + middle click | Copy a full stack into the other inventory |
 | Ctrl + Shift + middle click | Copy one item into the other inventory |
-| Ctrl + mouse wheel | Change the count of a stack (up to its stack size; the plain wheel always scrolls) |
+| Ctrl + mouse wheel | Change the count of a stack (up to its stack size), also in chests; can be limited to your own inventory in the settings, in case it presses buttons in a server's chest menus |
 | Item on the trash can | Delete it (right click: one item) |
 | Right click the controls, trash can or bookshelf button | Menu: settings, hide the button, clear the deleted items, full-screen library |
 | Click the trash can | Show recently deleted items (kept until you quit the game): click one to take it, click with an item to put it in or swap, Shift click to put one into your inventory |
 | Bookshelf button (Creative or OP) | Open the item library; drop an item on it to save it |
-| `K` over a slot (rebindable) | Save the item under the mouse to the library (open folder, else Unsorted) |
+| `L` over a slot (rebindable) | Save the item under the mouse to the library (open folder, else Unsorted) |
 | Unbound (set it in Controls) | Open the item library |
 | In the library | Click: pick an item up (in the same folder and out of Unsorted it moves, elsewhere it is copied), **Shift** + click: copy it to where you need it, right-click: edit and more, green arrow: load the row into your hotbar, blue arrow: save your hotbar into the empty row, right-click on an arrow or click on the row number: menu (replace the row with your hotbar, copy it to a vanilla hotbar, …), drag the number: swap rows or move them to a folder, **Ctrl + Z**: undo |
 

@@ -675,7 +675,7 @@ final class LibraryTest {
 		// the save key takes the hovered chest item into the unsorted ones (popup closed)
 		context.runOnClient(mc -> PreviewInteractionTest.invoke(popup(), "setOpen", false));
 		PreviewInteractionTest.hoverMenuSlot(context, 4);
-		context.getInput().pressKey(InputConstants.KEY_K);
+		context.getInput().pressKey(InputConstants.KEY_L);
 		context.waitTicks(3);
 		check("chest: save key", "7 emerald", mc -> s(Library.stack(Library.unsorted().get(0))));
 		check("chest: kit", "27 slots, 7 emerald", mc -> {

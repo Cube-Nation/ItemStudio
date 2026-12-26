@@ -58,6 +58,7 @@ public class CommandsTest implements FabricClientGameTest {
 			modifySeveral();
 			modifyEverySlot();
 			replaceEverySlot();
+			cursor();
 			giveEveryComponent();
 			texts();
 		}
@@ -310,6 +311,26 @@ public class CommandsTest implements FabricClientGameTest {
 			compare(what, FIRST, i -> i < part.size() && sent[i] ? part.get(i) : null, SLOTS);
 		}
 		notes.add(what + ": " + cases.size() + " changes, " + skipped + " too long for a command");
+	}
+
+	/** The trash can and Delete in containers: one item and the whole stack off the cursor. */
+	private void cursor() {
+		world.getServer().runOnServer(server -> server.getPlayerList().getPlayers().getFirst().containerMenu.setCarried(new ItemStack(Items.TORCH, 5)));
+		context.waitTicks(3);
+		for (boolean one : new boolean[]{true, false}) {
+			context.runOnClient(mc -> {
+				try {
+					var m = SyncHandler.class.getDeclaredMethod("deleteFromCursor", Minecraft.class, boolean.class);
+					m.setAccessible(true);
+					m.invoke(null, mc, one);
+				} catch (ReflectiveOperationException e) {
+					throw new IllegalStateException(e);
+				}
+			});
+			context.waitTicks(10);
+			expect("cursor, " + (one ? "one item" : "all"), one ? "4" : "0", world.getServer().computeOnServer(server ->
+				String.valueOf(server.getPlayerList().getPlayers().getFirst().containerMenu.getCarried().getCount())));
+		}
 	}
 
 	/** Same path as the inspector's Apply button. Returns false if the value is too long for a command. */

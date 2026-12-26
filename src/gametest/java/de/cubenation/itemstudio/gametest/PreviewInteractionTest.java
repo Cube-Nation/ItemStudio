@@ -28,18 +28,23 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		boolean slots = ScreenshotTest.wantedCheck("slots");
 		boolean search = ScreenshotTest.wantedCheck("search");
 		boolean library = ScreenshotTest.wantedCheck("library");
-		if (!preview && !slots && !search && !library) return;
-		try (TestSingleplayerContext world = context.worldBuilder().create()) {
+		boolean refused = ScreenshotTest.wantedCheck("refused");
+		if (!preview && !slots && !search && !library && !refused) return;
+		try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(ui -> ui.setAllowCommands(true)).create()) {
 			world.getServer().runCommand("gamemode creative @a");
 			context.waitFor(mc -> mc.player != null);
 			context.waitTicks(20);
 			if (search) checkCreativeSearch(context);
 			if (library) LibraryTest.run(context, world);
+			if (slots || refused) checkRefusingMenu(context, world);
 			if (slots) {
 				paletteOnInventory();
 				checkSlots(context);
 				checkInventoryShadow(context, world);
+				checkSlotKeys(context, world);
 				checkInventoryTools(context, world);
+				checkFullInventory(context, world);
+				checkButtonModes(context, world);
 			}
 			if (preview) {
 				checkDrag(context);
@@ -171,6 +176,87 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 			|| de.cubenation.itemstudio.ui.SlotBoard.DESTROYED.size() != 1) {
 			throw new AssertionError("Inventory shadow: back=" + back + " copied=" + copied + " moved=" + moved + " trashed=" + trashed + " restored=" + restored);
 		}
+	}
+
+	/** Ctrl + wheel, Ctrl / Shift + middle-click and Delete in a bundle and in the inventory beside it. */
+	private static void checkSlotKeys(ClientGameTestContext context, TestSingleplayerContext world) {
+		de.cubenation.itemstudio.ui.SlotBoard.DESTROYED.clear();
+		world.getServer().runCommand("clear @a");
+		world.getServer().runCommand("item replace entity @a inventory.0 with minecraft:emerald 5");
+		context.waitTicks(10);
+		context.runOnClient(mc -> mc.gui.setScreen(new de.cubenation.itemstudio.ui.ItemListStudioScreen(null,
+			de.cubenation.itemstudio.ui.ItemListStudioScreen.Mode.BUNDLE, java.util.List.of(
+				new ItemStack(net.minecraft.world.item.Items.DIAMOND, 3), new ItemStack(net.minecraft.world.item.Items.APPLE, 4)), l -> { })));
+		context.waitTicks(5);
+		java.util.List<String> got = new java.util.ArrayList<>();
+		hoverSlot(context, "EDIT", 0);
+		ctrlWheel(context);
+		got.add("wheel: " + state(context));
+		hoverSlot(context, "INVENTORY", 9);
+		ctrlWheel(context);
+		context.waitTicks(5);
+		got.add("wheelInv: " + state(context));
+		boardMiddle(context, "EDIT", 0, CTRL);
+		got.add("one: " + state(context));
+		click(context, "TRASH", -1, LEFT);
+		boardMiddle(context, "EDIT", 0, CTRL | SHIFT);
+		context.waitTicks(5);
+		got.add("oneToInv: " + state(context));
+		hoverSlot(context, "INVENTORY", 9);
+		context.getInput().pressKey(InputConstants.KEY_DELETE);
+		context.waitTicks(5);
+		got.add("deleteInv: " + state(context));
+		hoverSlot(context, "EDIT", 0);
+		context.getInput().pressKey(InputConstants.KEY_DELETE);
+		context.waitTicks(5);
+		got.add("delete: " + state(context));
+		// held down over one slot of a list: only that entry goes, not the ones moving up
+		hoverSlot(context, "INVENTORY", 10);
+		context.getInput().holdKey(InputConstants.KEY_DELETE);
+		context.waitTicks(5);
+		hoverSlot(context, "EDIT", 0);
+		context.waitTicks(5);
+		context.getInput().releaseKey(InputConstants.KEY_DELETE);
+		context.waitTicks(2);
+		got.add("sweep: " + context.computeOnClient(mc -> ((java.util.List<?>) get(mc.gui.screen(), "stacks")).size() + " left, inv10=" + mc.player.getInventory().getItem(10)));
+		context.runOnClient(mc -> mc.gui.setScreen(null));
+		de.cubenation.itemstudio.ui.SlotBoard.DESTROYED.clear();
+		String air = "0 minecraft:air";
+		java.util.List<String> expected = java.util.List.of(
+			"wheel: edit0=4 minecraft:diamond inv9=5 minecraft:emerald inv10=" + air + " carried=" + air,
+			"wheelInv: edit0=4 minecraft:diamond inv9=6 minecraft:emerald inv10=" + air + " carried=" + air,
+			"one: edit0=4 minecraft:diamond inv9=6 minecraft:emerald inv10=" + air + " carried=1 minecraft:diamond",
+			"oneToInv: edit0=4 minecraft:diamond inv9=6 minecraft:emerald inv10=1 minecraft:diamond carried=" + air,
+			"deleteInv: edit0=4 minecraft:diamond inv9=" + air + " inv10=1 minecraft:diamond carried=" + air,
+			"delete: edit0=4 minecraft:apple inv9=" + air + " inv10=1 minecraft:diamond carried=" + air,
+			"sweep: 0 left, inv10=" + air);
+		System.out.println("[slots-test] keys: " + String.join(" | ", got));
+		if (!got.equals(expected)) throw new AssertionError("Slot keys: " + String.join(" | ", got));
+	}
+
+	private static void hoverSlot(ClientGameTestContext context, String kind, int key) {
+		double[] pos = slotPos(context, kind, key);
+		context.getInput().setCursorPos(pos[0], pos[1]);
+		context.waitTicks(2);
+	}
+
+	private static void ctrlWheel(ClientGameTestContext context) {
+		context.getInput().holdControl();
+		context.waitTick();
+		context.getInput().scroll(1);
+		context.waitTick();
+		context.getInput().releaseControl();
+		context.waitTicks(2);
+	}
+
+	private static void boardMiddle(ClientGameTestContext context, String kind, int key, int mods) {
+		double[] pos = slotPos(context, kind, key);
+		context.runOnClient(mc -> {
+			double scale = mc.getWindow().getGuiScale();
+			mc.gui.screen().mouseClicked(new net.minecraft.client.input.MouseButtonEvent(pos[0] / scale, pos[1] / scale,
+				new net.minecraft.client.input.MouseButtonInfo(MIDDLE, mods)), false);
+		});
+		context.waitTicks(2);
 	}
 
 	private static String state(ClientGameTestContext context) {
@@ -372,6 +458,17 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		context.getInput().setCursorPos(shelf[0], shelf[1]);
 		context.waitTicks(3);
 		context.takeScreenshot("container_library_tooltip");
+		for (boolean open : new boolean[]{true, false}) {
+			context.getInput().setCursorPos(shelf[0], shelf[1]);
+			context.getInput().pressMouse(RIGHT);
+			context.waitTicks(3);
+			if (open) context.takeScreenshot("container_library_menu");
+			clickMenu(context, open ? "Show the item library" : "Close the item library");
+			context.waitTicks(2);
+			if (context.computeOnClient(mc -> (boolean) field(tools("popup"), null, "open")) != open) throw new AssertionError("Library menu: open should be " + open);
+		}
+		context.getInput().setCursorPos(shelf[0], shelf[1]);
+		context.waitTicks(2);
 		// with room beside the window the tooltips open away from it
 		int scale = context.computeOnClient(mc -> mc.options.guiScale().get());
 		scale(context, 1);
@@ -411,6 +508,213 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		got += " back=" + context.computeOnClient(mc -> mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>);
 		System.out.println("[slots-test] button menus: " + got);
 		if (!got.equals("hidden=true shown=true escape=true ModConfigScreen back=true")) throw new AssertionError("Button menus: " + got);
+	}
+
+	/** A chest with a completely full inventory: wheel, copies and Delete work, and the server's inventory stays as it was. */
+	private static void checkFullInventory(ClientGameTestContext context, TestSingleplayerContext world) {
+		world.getServer().runCommand("clear @a");
+		for (int i = 0; i < 36; i++) {
+			world.getServer().runCommand("item replace entity @a " + (i < 9 ? "hotbar." + i : "inventory." + (i - 9)) + " with minecraft:emerald " + (i + 1));
+		}
+		world.getServer().runCommand("execute at @p run setblock ~2 ~ ~ minecraft:air");
+		world.getServer().runCommand("execute at @p run setblock ~2 ~ ~ minecraft:chest");
+		world.getServer().runCommand("execute at @p run item replace block ~2 ~ ~ container.0 with minecraft:diamond 3");
+		world.getServer().runCommand("execute at @p run item replace block ~2 ~ ~ container.1 with minecraft:apple[custom_name=\"Named\"] 2");
+		context.waitTicks(10);
+		context.runOnClient(mc -> {
+			net.minecraft.core.BlockPos pos = mc.player.blockPosition().east(2);
+			mc.gameMode.useItemOn(mc.player, net.minecraft.world.InteractionHand.MAIN_HAND, new net.minecraft.world.phys.BlockHitResult(
+				net.minecraft.world.phys.Vec3.atCenterOf(pos), net.minecraft.core.Direction.UP, pos, false));
+		});
+		context.waitTicks(10);
+		java.util.List<String> got = new java.util.ArrayList<>();
+		hoverMenuSlot(context, 0);
+		ctrlWheel(context);
+		context.waitFor(mc -> tools("wheeled") == null);
+		context.waitTicks(10);
+		got.add("wheel " + serverChest(world));
+		context.runOnClient(mc -> de.cubenation.itemstudio.ModConfig.get().containerCountWheel = false);
+		ctrlWheel(context);
+		context.waitTicks(10);
+		context.runOnClient(mc -> de.cubenation.itemstudio.ModConfig.get().containerCountWheel = true);
+		got.add("off " + serverChest(world));
+		hoverMenuSlot(context, 1);
+		context.getInput().pressKey(InputConstants.KEY_DELETE);
+		context.waitTicks(10);
+		got.add("delete " + serverChest(world));
+		hoverInv(context, 9);
+		middle(context, CTRL | SHIFT);
+		context.waitTicks(10);
+		got.add("copy " + serverChest(world));
+		hoverMenuSlot(context, 0);
+		middle(context, CTRL);
+		context.waitTicks(10);
+		got.add("cursor " + serverChest(world));
+		hoverTrash(context);
+		context.getInput().pressMouse(LEFT);
+		context.waitTicks(10);
+		got.add("trash " + serverChest(world));
+		// out of the trash right into the chest: onto the same item, and into an empty slot
+		context.getInput().pressMouse(LEFT);
+		context.waitTicks(3);
+		for (int slot : new int[]{0, 2}) {
+			clickTrash(context, 0, LEFT);
+			hoverMenuSlot(context, slot);
+			context.getInput().pressMouse(LEFT);
+			context.waitTicks(10);
+		}
+		got.add("held " + serverChest(world) + " slot2=" + world.getServer().computeOnServer(server ->
+			s(server.getPlayerList().getPlayers().getFirst().containerMenu.getSlot(2).getItem())));
+		// Survival with OP: Delete in the chest and one item into the trash can, by command
+		world.getServer().runCommand("gamemode survival @a");
+		context.waitFor(mc -> !mc.player.hasInfiniteMaterials());
+		hoverMenuSlot(context, 2);
+		context.getInput().pressKey(InputConstants.KEY_DELETE);
+		context.waitTicks(10);
+		got.add("op " + serverChest(world) + " slot2=" + world.getServer().computeOnServer(server ->
+			s(server.getPlayerList().getPlayers().getFirst().containerMenu.getSlot(2).getItem())));
+		hoverMenuSlot(context, 0);
+		context.getInput().pressMouse(LEFT);
+		context.waitTicks(5);
+		hoverTrash(context);
+		context.getInput().pressMouse(RIGHT);
+		context.waitTicks(10);
+		got.add("opOne " + serverChest(world));
+		hoverMenuSlot(context, 0);
+		context.getInput().pressMouse(LEFT);
+		context.waitTicks(5);
+		world.getServer().runCommand("gamemode creative @a");
+		context.waitFor(mc -> mc.player.hasInfiniteMaterials());
+		// several steps, then closed at once: the count is sent before the chest closes
+		hoverMenuSlot(context, 0);
+		context.runOnClient(mc -> de.cubenation.itemstudio.ModConfig.get().containerCountWheel = true);
+		ctrlWheel(context);
+		ctrlWheel(context);
+		int shown = context.computeOnClient(mc -> mc.player.containerMenu.getSlot(0).getItem().getCount());
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(10);
+		int kept = world.getServer().computeOnServer(server -> {
+			var player = server.getPlayerList().getPlayers().getFirst();
+			return ((net.minecraft.world.Container) player.level().getBlockEntity(player.blockPosition().east(2))).getItem(0).getCount();
+		});
+		got.add("closed " + (shown > 4 && kept == shown ? "ok" : shown + " shown, " + kept + " on the server"));
+		context.waitTicks(3);
+		de.cubenation.itemstudio.ui.SlotBoard.DESTROYED.clear();
+		world.getServer().runCommand("kill @e[type=item]");
+		world.getServer().runCommand("clear @a");
+		System.out.println("[slots-test] full inventory: " + got);
+		String expect = "[wheel 4 diamond, 2 apple, 0 air ok, off 4 diamond, 2 apple, 0 air ok, delete 4 diamond, 0 air, 0 air ok, "
+			+ "copy 4 diamond, 1 emerald, 0 air ok, cursor 4 diamond, 1 emerald, 1 diamond ok, trash 4 diamond, 1 emerald, 0 air ok, held 5 diamond, 1 emerald, 0 air ok slot2=2 apple, "
+			+ "op 5 diamond, 1 emerald, 0 air ok slot2=0 air, opOne 0 air, 1 emerald, 4 diamond ok, closed ok]";
+		if (!got.toString().equals(expect)) throw new AssertionError("Full inventory:\n  got    " + got + "\n  wanted " + expect);
+	}
+
+	/** A menu of a server plugin that refuses every click: whatever is pressed there, your inventory stays as it is. */
+	private static void checkRefusingMenu(ClientGameTestContext context, TestSingleplayerContext world) {
+		for (int i = 0; i < 36; i++) {
+			world.getServer().runCommand("item replace entity @a " + (i < 9 ? "hotbar." + i : "inventory." + (i - 9)) + " with minecraft:emerald " + (i + 1));
+		}
+		context.waitTicks(10);
+		String got = "";
+		for (String action : new String[]{"delete", "wheel", "middle"}) {
+			world.getServer().runOnServer(server -> {
+				var player = server.getPlayerList().getPlayers().getFirst();
+				var items = new net.minecraft.world.SimpleContainer(9);
+				items.setItem(0, new ItemStack(net.minecraft.world.item.Items.DIAMOND, 3));
+				player.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inv, p) -> new net.minecraft.world.inventory.ChestMenu(
+					net.minecraft.world.inventory.MenuType.GENERIC_9x1, id, inv, items, 1) {
+					@Override
+					public void clicked(int slot, int button, net.minecraft.world.inventory.ContainerInput input, net.minecraft.world.entity.player.Player who) {
+						// like a real server far away: the state in the middle of the steps arrives first, the final one later
+						sendAllDataToRemote();
+						quietUntil = who.tickCount + 5;
+					}
+
+					private int quietUntil;
+
+					@Override
+					public void broadcastChanges() {
+						if (player.tickCount >= quietUntil) super.broadcastChanges();
+					}
+				}, net.minecraft.network.chat.Component.literal("Plugin menu")));
+			});
+			context.waitTicks(10);
+			hoverMenuSlot(context, 0);
+			switch (action) {
+				case "delete" -> {
+					context.getInput().holdKey(InputConstants.KEY_DELETE);
+					// the states in between are never shown
+					for (int tick = 0; tick < 30; tick++) {
+						context.waitTick();
+						String hotbar = context.computeOnClient(mc -> java.util.stream.IntStream.range(0, 9)
+							.mapToObj(i -> s(mc.player.getInventory().getItem(i))).collect(java.util.stream.Collectors.joining(",")));
+						if (!hotbar.equals(java.util.stream.IntStream.range(1, 10).mapToObj(i -> i + " emerald").collect(java.util.stream.Collectors.joining(",")))) {
+							throw new AssertionError("Hotbar flickers in tick " + tick + ": " + hotbar);
+						}
+					}
+					context.getInput().releaseKey(InputConstants.KEY_DELETE);
+				}
+				case "wheel" -> {
+					ctrlWheel(context);
+					ctrlWheel(context);
+				}
+				default -> middle(context, CTRL);
+			}
+			context.waitTicks(60);
+			got += action + " " + serverChest(world) + "; ";
+			context.runOnClient(mc -> mc.player.closeContainer());
+			context.waitTicks(5);
+			for (int i = 0; i < 9; i++) world.getServer().runCommand("item replace entity @a hotbar." + i + " with minecraft:emerald " + (i + 1));
+		}
+		world.getServer().runCommand("clear @a");
+		de.cubenation.itemstudio.ui.SlotBoard.DESTROYED.clear();
+		System.out.println("[slots-test] refusing menu: " + got);
+		String same = " 3 diamond, 0 air, 0 air ok; ";
+		if (!got.equals("delete" + same + "wheel" + same + "middle" + same)) throw new AssertionError("Refusing menu: " + got);
+	}
+
+	/** What the server has: the first two chest slots, the cursor, and whether the inventory of checkFullInventory is untouched. */
+	private static String serverChest(TestSingleplayerContext world) {
+		return world.getServer().computeOnServer(server -> {
+			var player = server.getPlayerList().getPlayers().getFirst();
+			var menu = player.containerMenu;
+			boolean ok = true;
+			for (int i = 0; i < 36; i++) ok &= s(player.getInventory().getItem(i)).equals((i + 1) + " emerald");
+			return s(menu.getSlot(0).getItem()) + ", " + s(menu.getSlot(1).getItem()) + ", " + s(menu.getCarried()) + (ok ? " ok" : " INVENTORY CHANGED");
+		});
+	}
+
+	/** The three buttons in Creative and in Survival with OP, with and without "Creative only". */
+	private static void checkButtonModes(ClientGameTestContext context, TestSingleplayerContext world) {
+		String got = "";
+		for (String mode : new String[]{"survival", "creative"}) {
+			world.getServer().runCommand("gamemode " + mode + " @a");
+			context.waitFor(mc -> mc.player.hasInfiniteMaterials() == mode.equals("creative"));
+			context.runOnClient(mc -> mc.gui.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(mc.player)));
+			context.waitTicks(3);
+			for (boolean only : new boolean[]{false, true}) {
+				got += context.computeOnClient(mc -> {
+					de.cubenation.itemstudio.ModConfig.get().buttonsCreativeOnly = only;
+					String shown = " ";
+					for (String button : new String[]{"info", "can", "popup"}) {
+						try {
+							var m = tools(button).getClass().getDeclaredMethod("shown", Minecraft.class);
+							m.setAccessible(true);
+							shown += (boolean) m.invoke(tools(button), mc) ? "1" : "0";
+						} catch (ReflectiveOperationException e) {
+							throw new IllegalStateException(e);
+						}
+					}
+					return shown;
+				});
+			}
+			context.runOnClient(mc -> {
+				de.cubenation.itemstudio.ModConfig.get().buttonsCreativeOnly = false;
+				mc.gui.setScreen(null);
+			});
+		}
+		System.out.println("[slots-test] button modes:" + got);
+		if (!got.equals(" 111 000 111 111")) throw new AssertionError("Button modes:" + got);
 	}
 
 	/** Moves the mouse onto one of the buttons beside the window. */
@@ -519,6 +823,8 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 	 * this calls ContainerTools' handler the way Fabric's click hook does.
 	 */
 	private static void middle(ClientGameTestContext context, int mods) {
+		// test ticks are faster than real ones: not a bouncing button
+		setStatic(PreviewInteractionTest.class.getClassLoader(), "de.cubenation.itemstudio.ContainerTools", "lastMiddle", 0L);
 		context.runOnClient(mc -> {
 			double scale = mc.getWindow().getGuiScale();
 			double x = mc.mouseHandler.xpos() / scale;
@@ -599,8 +905,8 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		click(context, "EDIT", key, button);
 	}
 
-	private static void click(ClientGameTestContext context, String kind, int key, int button) {
-		double[] pos = context.computeOnClient(mc -> {
+	private static double[] slotPos(ClientGameTestContext context, String kind, int key) {
+		return context.computeOnClient(mc -> {
 			Object board = get(mc.gui.screen(), "board");
 			for (Object slot : (java.util.List<?>) get(board, "slots")) {
 				if ((int) get(slot, "key") == key && get(slot, "kind").toString().equals(kind)) {
@@ -610,6 +916,10 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 			}
 			throw new IllegalStateException("no slot " + key);
 		});
+	}
+
+	private static void click(ClientGameTestContext context, String kind, int key, int button) {
+		double[] pos = slotPos(context, kind, key);
 		context.getInput().setCursorPos(pos[0], pos[1]);
 		context.waitTick();
 		context.getInput().pressMouse(button);

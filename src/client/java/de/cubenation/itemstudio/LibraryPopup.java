@@ -54,8 +54,7 @@ final class LibraryPopup implements LibraryPanel.Host {
 	}
 
 	boolean shown(Minecraft mc) {
-		ModConfig cfg = ModConfig.get();
-		return cfg.enabled && cfg.libraryButton && mc.player != null && SyncHandler.canWriteInventory(mc);
+		return ModConfig.get().libraryButton && ContainerTools.buttonsAllowed(mc);
 	}
 
 	// ---------------------------------------------------------------- places
@@ -279,6 +278,8 @@ final class LibraryPopup implements LibraryPanel.Host {
 			ContainerTools.buttonHelp(g, mc.font, screen, "## Item library\n"
 				+ "Click: Show saved items\n"
 				+ "Drop: Place to save a copy\n"
+				+ ContainerTools.keyLine(ContainerTools.libraryKey, "Save the item under the mouse")
+				+ ContainerTools.keyLine(ItemStudio.libraryKey, "Open or close")
 				+ "Right-click: More options", 240, mx, my);
 		}
 	}

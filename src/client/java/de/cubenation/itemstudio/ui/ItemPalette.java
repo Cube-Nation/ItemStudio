@@ -167,7 +167,7 @@ public final class ItemPalette {
 		board.clear(SlotBoard.Kind.BIN);
 		board.popup(0, 0, 0, 0);
 		board.add(SlotBoard.Kind.TRASH, -1, trashX, y - 2, () -> ItemStack.EMPTY, st -> false).emptyTip =
-			binOpen ? null : "## Trash can\nClick: Show deleted items\nDrop: Place to delete";
+			binOpen ? null : "## Trash can\nClick: Show deleted items\nDrop: Place to delete\nQ / Delete: Empty the slot under the mouse";
 		if (binOpen) buildPopup();
 		if (showLibrary()) return;
 		if (searchTab) {

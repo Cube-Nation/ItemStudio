@@ -159,6 +159,12 @@ public final class SyncHandler {
 		return player.hasInfiniteMaterials() || (ModConfig.get().allowCommandFallback && hasCommandPermission(mc, player));
 	}
 
+	/** True if the server takes this stack in a Creative slot packet. */
+	static boolean creativeAccepts(Minecraft mc, ItemStack stack) {
+		return stack.isEmpty() || stack.getCount() <= Math.min(99, stack.getMaxStackSize()) && mc.level != null
+			&& stack.isItemEnabled(mc.level.enabledFeatures()) && encodeProblem(mc, stack) == null;
+	}
+
 	/**
 	 * Puts a copy of {@code stack} into the given player inventory slot, replacing what is there
 	 * (Creative: slot packet, otherwise /item replace when the player has command rights).
@@ -180,7 +186,9 @@ public final class SyncHandler {
 			if (problem != null) {
 				return new ApplyResult(false, problem);
 			}
-			mc.gameMode.handleCreativeModeItemAdd(copy, target.inventoryMenuSlot());
+			// a copy of its own for the packet: it is sent later, and a click right after this may already empty the slot's stack
+			PendingWrites.drop(mc.player.inventoryMenu.getSlot(target.inventoryMenuSlot()));
+			mc.gameMode.handleCreativeModeItemAdd(copy.copy(), target.inventoryMenuSlot());
 			player.inventoryMenu.getSlot(target.inventoryMenuSlot()).set(copy);
 			return new ApplyResult(true, "Copied to " + target.displayLabel() + ".");
 		}
@@ -203,6 +211,18 @@ public final class SyncHandler {
 			return new ApplyResult(true, "Sent /item replace for " + target.displayLabel() + ".");
 		}
 		return new ApplyResult(false, "Needs Creative mode or OP rights to change your inventory.");
+	}
+
+	/**
+	 * Survival with OP: deletes the stack on the cursor, or one item of it, by command. The client shows it once the
+	 * server answers; if the command comes too early or fails, the stack just stays on the cursor.
+	 */
+	static boolean deleteFromCursor(Minecraft mc, boolean one) {
+		LocalPlayer player = mc.player;
+		if (player == null || player.connection == null || !ModConfig.get().allowCommandFallback || !hasCommandPermission(mc, player)) return false;
+		player.connection.sendCommand(itemCommand(mc) + (one ? " modify entity @s player.cursor {type:\"minecraft:set_count\",count:-1,add:true}"
+			: " replace entity @s player.cursor with minecraft:air"));
+		return true;
 	}
 
 	/**
@@ -281,7 +301,8 @@ public final class SyncHandler {
 			if (problem != null) {
 				return new ApplyResult(false, problem);
 			}
-			mc.gameMode.handleCreativeModeItemAdd(copy, target.inventoryMenuSlot());
+			PendingWrites.drop(mc.player.inventoryMenu.getSlot(target.inventoryMenuSlot()));
+			mc.gameMode.handleCreativeModeItemAdd(copy.copy(), target.inventoryMenuSlot());
 			mc.player.inventoryMenu.getSlot(target.inventoryMenuSlot()).set(copy);
 			return new ApplyResult(true, "Changes applied.");
 		}

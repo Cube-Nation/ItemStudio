@@ -62,6 +62,18 @@ public final class SlotBoard {
 	 * Adds a deleted stack, newest first. Fills up the newest entry of the same item only to a normal stack size (more
 	 * can't be sent to the server: a stack over 99 gets you disconnected), the rest becomes new entries.
 	 */
+	/** Takes a stack out again that was not deleted after all. */
+	public static void forget(ItemStack stack) {
+		int left = stack.getCount();
+		for (var it = DESTROYED.iterator(); it.hasNext() && left > 0; ) {
+			ItemStack in = it.next();
+			if (!ItemStack.isSameItemSameComponents(in, stack)) continue;
+			int n = Math.min(left, in.getCount());
+			left -= n;
+			if (n == in.getCount()) it.remove(); else in.shrink(n);
+		}
+	}
+
 	public static void remember(ItemStack stack) {
 		if (stack.isEmpty()) return;
 		int max = Math.max(1, Math.max(stack.getMaxStackSize(), Math.min(99, stack.getCount())));
@@ -396,7 +408,12 @@ public final class SlotBoard {
 		int button = event.button();
 		if (button == InputConstants.MOUSE_BUTTON_MIDDLE) {
 			ItemStack in = s.get.get();
-			if (!in.isEmpty() && carried.isEmpty()) carried = in.copyWithCount(Math.max(in.getCount(), in.getMaxStackSize()));
+			if (!in.isEmpty() && carried.isEmpty()) {
+				ItemStack copy = in.copyWithCount(event.hasControlDown() ? 1 : Math.max(in.getCount(), in.getMaxStackSize()));
+				if (!event.hasShiftDown()) carried = copy;
+				else if (s.kind == Kind.EDIT) toInventory(copy);
+				else quickCopy(copy);
+			}
 		} else if (button == InputConstants.MOUSE_BUTTON_LEFT && event.hasShiftDown()) {
 			quickMove(s);
 		} else if (button == InputConstants.MOUSE_BUTTON_LEFT) {
@@ -610,28 +627,38 @@ public final class SlotBoard {
 	}
 
 	/**
-	 * Ctrl + wheel over an edited stack changes its count, up to the stack size (max_stack_size is set in the editor).
+	 * Ctrl + wheel over a stack changes its count, up to the stack size (max_stack_size is set in the editor). In your
+	 * inventory only in Creative: elsewhere every step would be a command.
 	 * The plain wheel is left to the screen, so lists of slots always scroll.
 	 */
 	public boolean mouseScrolled(double mx, double my, double scrollY) {
 		if (!Minecraft.getInstance().hasControlDown()) return false;
 		Slot s = at(mx, my);
-		if (s == null || s.kind != Kind.EDIT || s.disabled) return false;
+		if (s == null || s.kind != Kind.EDIT && s.kind != Kind.INVENTORY || s.disabled) return false;
 		ItemStack in = s.get.get();
-		if (in.isEmpty()) return true;
+		if (in.isEmpty() || isOrigin(s)) return true;
+		var player = Minecraft.getInstance().player;
+		if (s.kind == Kind.INVENTORY && (player == null || !player.hasInfiniteMaterials())) {
+			status("Changing counts in your inventory needs Creative mode.", true);
+			return true;
+		}
 		// up to the stack size only (as everywhere with Ctrl + wheel); max_stack_size is changed in the editor
 		int limit = CountWheel.limit(in, s.max);
 		int next = Math.min(limit, wheel.step(in.getCount(), limit, true, scrollY));
 		if (next != in.getCount()) {
 			ItemStack c = in.copyWithCount(next);
-			selectedKey = s.key;
+			if (s.kind == Kind.EDIT) selectedKey = s.key;
 			s.set.apply(c);
 			onChange.run();
 		}
 		return true;
 	}
 
-	/** Q or Delete empties the hovered edited slot (or the selected one). */
+	/** The key held down to empty slots (-1: none) and the slot it emptied last: the others follow as the mouse moves. */
+	private int sweepKey = -1;
+	private Slot swept;
+
+	/** Q or Delete empties the hovered slot (or the selected one if the mouse is on none), held down every slot on the way. */
 	public boolean keyPressed(KeyEvent event) {
 		if (de.cubenation.itemstudio.ContainerTools.libraryKey != null && de.cubenation.itemstudio.ContainerTools.libraryKey.matches(event)) {
 			Slot over = at(mouseX, mouseY);
@@ -640,19 +667,44 @@ public final class SlotBoard {
 			status(saved.message(), saved.error());
 			return true;
 		}
-		if (event.key() != InputConstants.KEY_Q && event.key() != InputConstants.KEY_DELETE) return false;
+		var deleteKey = de.cubenation.itemstudio.ContainerTools.deleteKey;
+		if (event.key() != InputConstants.KEY_Q && event.key() != InputConstants.KEY_DELETE && (deleteKey == null || !deleteKey.matches(event))) return false;
+		// key repeat of a held key: sweep() takes the next slots
+		if (sweepKey == event.key()) return true;
 		Slot s = at(mouseX, mouseY);
-		if (s == null || s.kind != Kind.EDIT) {
-			s = null;
+		if (s == null) {
 			for (Slot t : slots) {
 				if (t.kind == Kind.EDIT && t.key == selectedKey) s = t;
 			}
 		}
-		if (s == null || s.disabled || s.get.get().isEmpty()) return false;
-		remember(s.get.get());
-		s.set.apply(ItemStack.EMPTY);
+		if (s == null || !empty(s)) return false;
+		sweepKey = event.key();
+		swept = s;
+		return true;
+	}
+
+	/** Empties a slot of the edited item or your inventory; the stack goes to the recently deleted items. */
+	private boolean empty(Slot s) {
+		if (s.kind != Kind.EDIT && s.kind != Kind.INVENTORY || s.disabled || isOrigin(s) || s.get.get().isEmpty()) return false;
+		ItemStack gone = s.get.get().copy();
+		if (!s.set.apply(ItemStack.EMPTY)) return true;
+		remember(gone);
 		onChange.run();
 		return true;
+	}
+
+	private void sweep() {
+		if (sweepKey < 0) return;
+		if (!InputConstants.isKeyDown(sweepKey)) {
+			sweepKey = -1;
+			swept = null;
+			return;
+		}
+		Slot s = at(mouseX, mouseY);
+		// the slots are new objects after every change; in a list the next entry moves up into the same place
+		if (s == null || swept != null && s.kind == swept.kind && s.x == swept.x && s.y == swept.y || !carried.isEmpty()) return;
+		swept = s;
+		empty(s);
 	}
 
 	// ---------------------------------------------------------------- rendering
@@ -661,6 +713,7 @@ public final class SlotBoard {
 	public void render(GuiGraphicsExtractor g, Font font, int mx, int my) {
 		mouseX = mx;
 		mouseY = my;
+		sweep();
 		boolean pop = inPopup(mx, my);
 		for (int pass = 0; pass < 2; pass++) {
 		if (pass == 1) {
@@ -759,13 +812,12 @@ public final class SlotBoard {
 		+ "Right-click: Take half, or put down one\n"
 		+ "Shift + Click: Move to the other side\n"
 		+ "Middle-click: Take a full stack\n"
+		+ "Ctrl + Middle-click: Take one item\n"
+		+ "Shift + Middle-click: Copy a full stack to the other side\n"
 		+ "Ctrl + Wheel: Change the count\n"
-		+ "Q / Delete: Empty the slot\n"
+		+ "Q / Delete: Empty the slot (hold it to sweep)\n"
 		+ "## Items from your inventory\n"
 		+ "Taking an item leaves a shadow in its slot.\n"
 		+ "Drop: Place it on a slot to copy it (in your inventory: move it)\n"
-		+ "Drop: Place it on the shadow to put it back\n"
-		+ "## Trash can\n"
-		+ "Drop: Place to delete\n"
-		+ "Click: Show deleted items";
+		+ "Drop: Place it on the shadow to put it back";
 }

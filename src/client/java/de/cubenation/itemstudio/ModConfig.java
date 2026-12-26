@@ -54,6 +54,8 @@ public class ModConfig {
 	 * 1 = "✎ Text Studio" with grey frame, 2 = small "✎" only.
 	 */
 	public int chatTextStudioButtonStyle = 0;
+	/** The buttons next to inventories (trash can, library, controls) only show in Creative, not in Survival with OP. */
+	public boolean buttonsCreativeOnly = false;
 	/** Trash can next to inventory and container screens: 0 = slot with frame, 1 = icon only, 2 = off. */
 	public int containerTrash = 0;
 	/** "?" button above the trash can that lists the extra controls in inventories. */
@@ -62,6 +64,8 @@ public class ModConfig {
 	public boolean libraryButton = true;
 	/** Ctrl + wheel over a stack in an inventory screen changes its count (Creative). */
 	public boolean inventoryCountWheel = true;
+	/** Ctrl + wheel also in the slots of chests and other containers, not only in your own inventory. */
+	public boolean containerCountWheel = true;
 	/** Ctrl / Shift + middle click in inventory screens copy items (Creative). */
 	public boolean inventoryMiddleClick = true;
 	/** The creative / recipe book search also matches item ids without a colon. */

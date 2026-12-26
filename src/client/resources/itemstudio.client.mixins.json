@@ -21,6 +21,7 @@
 		"CreativeModeInventoryScreenAccessor",
 		"TooltipMixin",
 		"MouseHandlerMixin",
+		"ClientPacketListenerMixin",
 		"GuiTooltipFitMixin",
 		"GuiGraphicsExtractorAccessor"
 	],
