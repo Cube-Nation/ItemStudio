@@ -24,6 +24,9 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 - **Layouts must work from a 427×240 GUI** (vanilla minimum) up to large screens: compute the right-hand
   buttons first and give the rest to flexible elements; shorten labels or switch to icons (with the full text in the
   tooltip) instead of letting widgets overlap. `StyledButton` already cuts labels that don't fit with "…".
+- **Studios extend `StudioScreen`** (panel, title, columns, Save & Close/Cancel, scrolling `Column`s) and use `RowList` for
+  lists with selection and "×"; popups over another screen extend `PopupScreen`. Colors come from `StudioColors` (static
+  import); only define a color in a screen if nothing else uses it.
 - **Consistent buttons:** primary action and Cancel/Close top right in every screen.
 - **Item stacks always go through slots:** `SlotScreen`/`SlotBoard` (inventory-style controls, inventory and search
   palette) for several stacks, `FormBuilder.item(...)` for a single one. No item dropdowns for stacks.
@@ -45,6 +48,7 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 ./gradlew.bat runClientGameTest -Pshots=library   # item library (LibraryTest): live vanilla hotbars, rows, search, versions, undo, sharing, old file format, popup in creative and a chest; library screenshots
 ./gradlew.bat runClientGameTest -Pshots=commands  # every command the mod writes, run on the test server (Survival with OP; see below)
 ./gradlew.bat runClientGameTest -Pshots=search    # creative search also finds item ids without a colon
+./gradlew.bat runClientGameTest -Pshots=studio_   # the studios that are not in the README (see studios() in ScreenshotTest)
 ./gradlew.bat updateScreenshots     # copy the README images to docs/screenshots
 ```
 

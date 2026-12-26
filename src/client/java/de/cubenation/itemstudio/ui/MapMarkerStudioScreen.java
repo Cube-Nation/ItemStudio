@@ -28,6 +28,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Studio for {@code map_decorations}: marker list and details on the left, the map with draggable markers and an icon
  * palette on the right.
@@ -36,19 +38,11 @@ import java.util.function.Consumer;
  * rotating, re-icon, duplicating and removing then act on all of them. Drag an icon from the palette onto the map to
  * add a marker; click one to change the icon of the selection.
  */
-public class MapMarkerStudioScreen extends Screen {
-	private static final int COL_BG_OUTER = 0xEE0F172A;
-	private static final int COL_BG_PANE = 0xDD111827;
-	private static final int COL_BORDER = 0xFF334155;
-	private static final int COL_TEXT = 0xFFF1F5F9;
-	private static final int COL_MUTED = 0xFF94A3B8;
-	private static final int COL_GREEN = 0xFF22C55E;
-	private static final int COL_RED = 0xFFEF4444;
+public class MapMarkerStudioScreen extends StudioScreen {
 	private static final int ROW_H = 18;
 	/** Palette cell size: shrinks from max to min when the window is too small for both map and palette. */
 	private static final int CELL_MAX = 18, CELL_MIN = 12;
 
-	private final Screen parent;
 	private final HolderLookup.Provider registries;
 	private final ItemStack stack;
 	private final Consumer<MapDecorations> onSave;
@@ -61,9 +55,10 @@ public class MapMarkerStudioScreen extends Screen {
 	private double listScroll;
 	private boolean pendingInit;
 
-	private int panelX, panelY, panelW, panelH;
-	private int leftX, leftY, leftW, leftH;
-	private int rightX, rightY, rightW, rightH;
+	private final Column details = new Column();
+	/** Counts up when another selection is made, so the details start at the top again. */
+	private int selectionChanges;
+
 	private int listX, listY, listW, listH;
 	private int paletteX, paletteY, paletteCols, cell = CELL_MAX;
 	private MapMarkerCanvas canvas;
@@ -73,8 +68,7 @@ public class MapMarkerStudioScreen extends Screen {
 
 	public MapMarkerStudioScreen(Screen parent, HolderLookup.Provider registries, ItemStack stack, MapDecorations initial,
 								 Consumer<MapDecorations> onSave) {
-		super(Component.literal("Map Marker Studio"));
-		this.parent = parent;
+		super(parent, Component.literal("Map Marker Studio"));
 		this.registries = registries;
 		this.stack = stack;
 		this.onSave = onSave;
@@ -88,30 +82,12 @@ public class MapMarkerStudioScreen extends Screen {
 		this.clearWidgets();
 		pendingInit = false;
 		selection.retainAll(markers.keySet());
-		int marginX = Math.max(8, Math.min(30, this.width / 16));
-		int marginY = Math.max(8, Math.min(20, this.height / 18));
-		panelX = marginX;
-		panelY = marginY;
-		panelW = this.width - marginX * 2;
-		panelH = this.height - marginY * 2;
-
-		int contentY = panelY + 34;
-		int contentH = panelH - 42;
-		leftW = Math.max(170, Math.min(230, (int) (panelW * 0.32)));
-		leftX = panelX + 8;
-		leftY = contentY;
-		leftH = contentH;
-		rightX = leftX + leftW + 8;
-		rightY = contentY;
-		rightW = panelX + panelW - rightX - 8;
-		rightH = contentH;
-
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose)
-			.withTooltipText("Discard all changes made in this studio"));
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70 - 98, panelY + 8, 92, 18, Component.literal("Save & Close"), () -> {
+		layoutPanel();
+		splitColumns(share(0.32, 170, 230));
+		addSaveAndCancel("Write the markers back to the item", () -> {
 			onSave.accept(new MapDecorations(new LinkedHashMap<>(markers)));
 			onClose();
-		}, COL_GREEN).withTooltipText("Write the markers back to the item"));
+		});
 
 		// the canvas first: the left side's buttons act through it
 		buildRight();
@@ -119,9 +95,6 @@ public class MapMarkerStudioScreen extends Screen {
 	}
 
 	// ---------------------------------------------------------------- left: list + details
-
-	private ScrollPane detailPane;
-	private int detailScroll;
 
 	private void buildLeft() {
 		int x = leftX + 6;
@@ -147,8 +120,12 @@ public class MapMarkerStudioScreen extends Screen {
 		this.addRenderableWidget(del);
 
 		int top = by + 24;
-		detailPane = new ScrollPane(leftX, top, leftW, leftY + leftH - top);
-		FormBuilder form = new FormBuilder(this.font, detailPane.adder(this::addRenderableWidget), x, top + 4 - detailScroll, w - 6);
+		details.build(leftX, top, leftW, leftY + leftH - top, selectionChanges,
+			(add, scroll) -> buildDetails(new FormBuilder(this.font, add, x, top + 4 - scroll, w - 6)));
+	}
+
+	private int buildDetails(FormBuilder form) {
+		int n = selection.size();
 		MapDecorations.Entry e = sel();
 		if (n == 0) {
 			form.heading("No marker selected");
@@ -191,14 +168,7 @@ public class MapMarkerStudioScreen extends Screen {
 			});
 			form.note("Drag one of them on the map to move the whole group; arrow keys nudge all.");
 		}
-		int clamped = detailPane.finish(form.y(), detailScroll, v -> {
-			detailScroll = v;
-			this.init();
-		});
-		if (clamped != detailScroll) {
-			detailScroll = clamped;
-			pendingInit = true;
-		}
+		return form.y();
 	}
 
 	// ---------------------------------------------------------------- right: map + palette
@@ -256,7 +226,7 @@ public class MapMarkerStudioScreen extends Screen {
 			@Override
 			public void selectionChanged() {
 				if (selection.size() == 1) anchor = selection.iterator().next();
-				detailScroll = 0;
+				selectionChanges++;
 				pendingInit = true;
 			}
 
@@ -374,21 +344,23 @@ public class MapMarkerStudioScreen extends Screen {
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		if (pendingInit && !canvasBusy()) this.init();
-		graphics.fill(0, 0, this.width, this.height, 0x88000000);
-		drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER);
-		graphics.text(this.font, this.title, panelX + 10, panelY + 13, COL_TEXT);
-		graphics.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
-		drawPanel(graphics, leftX, leftY, leftW, leftH, COL_BG_PANE);
-		drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANE);
+		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+	}
+
+	@Override
+	protected void renderBehind(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		String head = "Markers (" + markers.size() + ")" + (selection.size() > 1 ? " · " + selection.size() + " selected" : "");
-		graphics.text(this.font, head, leftX + 6, leftY + 7, FormBuilder.COL_HEADING);
+		graphics.text(this.font, head, leftX + 6, leftY + 7, COL_HEADING);
 		if (canvas != null) {
 			graphics.text(this.font, FormBuilder.cut(this.font, canvas.areaInfo(), rightW - 16 - 90), rightX + 8, rightY + 8, COL_MUTED);
 		}
 		renderList(graphics, mouseX, mouseY);
 		renderPalette(graphics, mouseX, mouseY);
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-		if (detailPane != null) detailPane.renderScrollbar(graphics, detailScroll);
+	}
+
+	/** The icon being dragged out of the palette. */
+	@Override
+	protected void renderAbove(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		if (paletteDrag >= 0 && paletteMoved && paletteDrag < types.size()) {
 			graphics.nextStratum();
 			// over the map: show it exactly where it will land (block centre, same size as the markers)
@@ -509,7 +481,7 @@ public class MapMarkerStudioScreen extends Screen {
 			selection.add(key);
 			anchor = key;
 		}
-		detailScroll = 0;
+		selectionChanges++;
 		pendingInit = true;
 	}
 
@@ -551,14 +523,6 @@ public class MapMarkerStudioScreen extends Screen {
 			listScroll = Math.max(0, Math.min(maxScroll, listScroll - scrollY * ROW_H));
 			return true;
 		}
-		if (detailPane != null && detailPane.contains(mouseX, mouseY) && detailPane.maxScroll() > 0) {
-			int next = detailPane.scrollBy(detailScroll, scrollY);
-			if (next != detailScroll) {
-				detailScroll = next;
-				this.init();
-			}
-			return true;
-		}
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 	}
 
@@ -591,15 +555,5 @@ public class MapMarkerStudioScreen extends Screen {
 			}
 		}
 		return super.keyPressed(event);
-	}
-
-	@Override
-	public void onClose() {
-		Minecraft.getInstance().gui.setScreen(parent);
-	}
-
-	private static void drawPanel(GuiGraphicsExtractor g, int x, int y, int w, int h, int bg) {
-		g.fill(x, y, x + w, y + h, bg);
-		g.outline(x, y, w, h, COL_BORDER);
 	}
 }

@@ -13,17 +13,14 @@ import net.minecraft.world.item.ItemStack;
 
 import java.util.function.Consumer;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Base of every screen that edits item stacks in slots (container, bundle, equipment, a single item): the edited
  * slots top left, the {@link ItemPalette} (your inventory or a search over all items) below them, details of the
  * selected slot on the right, Save and Cancel top right. All slots use the {@link SlotBoard} controls.
  */
 public abstract class SlotScreen extends Screen {
-	protected static final int COL_BG_OUTER = 0xEE0F172A;
-	protected static final int COL_BG_PANE = 0xDD111827;
-	protected static final int COL_BORDER = 0xFF334155;
-	protected static final int COL_TEXT = 0xFFF1F5F9;
-	protected static final int COL_MUTED = 0xFF94A3B8;
 
 	protected final Screen parent;
 	protected final SlotBoard board = new SlotBoard();
@@ -300,19 +297,16 @@ public abstract class SlotScreen extends Screen {
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		graphics.fill(0, 0, this.width, this.height, 0x88000000);
-		graphics.fill(panelX, panelY, panelX + panelW, panelY + panelH, COL_BG_OUTER);
-		graphics.outline(panelX, panelY, panelW, panelH, COL_BORDER);
+		StudioScreen.drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER);
 		graphics.text(this.font, this.title, panelX + 10, panelY + 8, COL_TEXT);
 		String status = board.status();
 		String sub = status != null ? status : subtitle();
-		int subColor = status != null ? (board.statusError() ? FormBuilder.COL_ERROR : FormBuilder.COL_OK) : COL_MUTED;
+		int subColor = status != null ? (board.statusError() ? COL_ERROR : COL_OK) : COL_MUTED;
 		int buttonsLeft = panelX + panelW - 8 - buttonsWidth();
 		graphics.text(this.font, FormBuilder.cut(this.font, sub, buttonsLeft - panelX - 16), panelX + 10, panelY + 18, subColor);
 		graphics.fill(panelX + 1, panelY + 28, panelX + panelW - 1, panelY + 29, COL_BORDER);
-		graphics.fill(leftX, colY, leftX + leftW, colY + colH, COL_BG_PANE);
-		graphics.outline(leftX, colY, leftW, colH, COL_BORDER);
-		graphics.fill(rightX, colY, rightX + rightW, colY + colH, COL_BG_PANE);
-		graphics.outline(rightX, colY, rightW, colH, COL_BORDER);
+		StudioScreen.drawPanel(graphics, leftX, colY, leftW, colH, COL_BG_PANE);
+		StudioScreen.drawPanel(graphics, rightX, colY, rightW, colH, COL_BG_PANE);
 		if (isLibrary()) {
 			int ty = colY + 6;
 			for (var line : HelpText.parts(this.font, "Click: Move or copy it\nRight-click: Edit and more\nDrop: Place to save a copy", rightW - 12)) {

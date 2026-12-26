@@ -1,5 +1,24 @@
 package de.cubenation.itemstudio.gametest;
 
+import net.minecraft.world.item.component.Fireworks;
+import net.minecraft.world.item.component.FireworkExplosion;
+import net.minecraft.world.item.component.CustomModelData;
+import net.minecraft.world.item.alchemy.Potions;
+import net.minecraft.world.item.alchemy.PotionContents;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.effect.MobEffectInstance;
+import it.unimi.dsi.fastutil.ints.IntList;
+import de.cubenation.itemstudio.ui.LoreStudioScreen;
+import de.cubenation.itemstudio.ui.NbtStudioScreen;
+import de.cubenation.itemstudio.ui.CustomModelDataStudioScreen;
+import de.cubenation.itemstudio.ui.FireworksStudioScreen;
+import de.cubenation.itemstudio.ui.PotionStudioScreen;
+import de.cubenation.itemstudio.ui.EquippableStudioScreen;
+import de.cubenation.itemstudio.ui.KineticWeaponStudioScreen;
+import de.cubenation.itemstudio.ui.BlocksAttacksStudioScreen;
+import de.cubenation.itemstudio.ui.ConsumableStudioScreen;
+import de.cubenation.itemstudio.ui.ToolStudioScreen;
+import de.cubenation.itemstudio.ui.EnchantmentStudioScreen;
 import de.cubenation.itemstudio.MiniMessageParser;
 import de.cubenation.itemstudio.SyncHandler;
 import de.cubenation.itemstudio.ui.AttributeStudioScreen;
@@ -250,6 +269,8 @@ public class ScreenshotTest implements FabricClientGameTest {
 			return screen;
 		});
 
+		studios(show, sword);
+
 		// Text Studio with a styled message
 		show.take("text_studio", () -> new TextStudioScreen(null,
 			"<b><gradient:#7DD3FC:#C084FC>Welcome to the server!</gradient></b>\n"
@@ -407,6 +428,33 @@ public class ScreenshotTest implements FabricClientGameTest {
 
 	private interface Shooter {
 		void take(String name, Supplier<Screen> screen);
+	}
+
+	/** The studios that aren't in the README, with the values of vanilla items ("-Pshots=studio_"). */
+	private static void studios(Shooter show, ItemStack sword) {
+		show.take("studio_enchantment", () -> new EnchantmentStudioScreen(null, registries(), sword.get(DataComponents.ENCHANTMENTS), v -> { }));
+		show.take("studio_tool", () -> new ToolStudioScreen(null, registries(), new ItemStack(Items.DIAMOND_PICKAXE).get(DataComponents.TOOL), v -> { }));
+		show.take("studio_consumable", () -> new ConsumableStudioScreen(null, new ItemStack(Items.ENCHANTED_GOLDEN_APPLE).get(DataComponents.CONSUMABLE), v -> { }));
+		show.take("studio_blocks_attacks", () -> new BlocksAttacksStudioScreen(null, registries(), new ItemStack(Items.SHIELD).get(DataComponents.BLOCKS_ATTACKS), v -> { }));
+		show.take("studio_kinetic", () -> new KineticWeaponStudioScreen(null, new ItemStack(Items.IRON_SPEAR).get(DataComponents.KINETIC_WEAPON), v -> { }));
+		show.take("studio_equippable", () -> new EquippableStudioScreen(null, registries(), new ItemStack(Items.ELYTRA).get(DataComponents.EQUIPPABLE), v -> { }));
+		show.take("studio_potion", () -> new PotionStudioScreen(null, new PotionContents(java.util.Optional.of(Potions.TURTLE_MASTER), java.util.Optional.of(0x9B4DCA),
+			java.util.List.of(new MobEffectInstance(MobEffects.SPEED, 600, 1), new MobEffectInstance(MobEffects.GLOWING, 200)), java.util.Optional.empty()), v -> { }));
+		show.take("studio_fireworks", () -> new FireworksStudioScreen(null, new Fireworks(2, java.util.List.of(
+			new FireworkExplosion(FireworkExplosion.Shape.STAR, IntList.of(0xFF0000, 0xFFAA00), IntList.of(0x0000FF), true, false),
+			new FireworkExplosion(FireworkExplosion.Shape.CREEPER, IntList.of(0x00FF00), IntList.of(), false, true))), v -> { }));
+		show.take("studio_model_data", () -> new CustomModelDataStudioScreen(null, new CustomModelData(java.util.List.of(1f, 2.5f), java.util.List.of(true),
+			java.util.List.of("sword"), java.util.List.of(0xFF8800)), v -> { }));
+		net.minecraft.nbt.CompoundTag nbt = new net.minecraft.nbt.CompoundTag();
+		nbt.putString("name", "Test");
+		nbt.putInt("level", 5);
+		nbt.put("nested", nbt.copy());
+		show.take("studio_nbt", () -> new NbtStudioScreen(null, "NBT Studio", nbt.copy(), v -> { }));
+		show.take("studio_lore", () -> new LoreStudioScreen(null, sword.getOrDefault(DataComponents.LORE, ItemLore.EMPTY), v -> { }).withPreviewBase(sword));
+	}
+
+	private static HolderLookup.Provider registries() {
+		return Minecraft.getInstance().level.registryAccess();
 	}
 
 	private static ItemStack remainder(ItemStack left) {

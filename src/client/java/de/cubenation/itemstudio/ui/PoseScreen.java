@@ -3,7 +3,6 @@ package de.cubenation.itemstudio.ui;
 import de.cubenation.itemstudio.editor.RegistrySearchList;
 import de.cubenation.itemstudio.entity.EntityEdit;
 import de.cubenation.itemstudio.entity.EntityFields;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.nbt.ByteTag;
@@ -17,22 +16,18 @@ import net.minecraft.world.entity.LivingEntity;
 import java.util.ArrayList;
 import java.util.List;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Armor stand pose: pick a body part, turn it with three sliders (X, Y, Z in degrees), start from a preset, mirror
  * left and right. The preview on the left shows the stand with the current pose; drag over it to look around.
  */
-public class PoseScreen extends Screen {
-	private static final int COL_BG_OUTER = 0xEE0F172A;
-	private static final int COL_BG_PANE = 0xDD111827;
-	private static final int COL_BORDER = 0xFF334155;
-	private static final int COL_TEXT = 0xFFF1F5F9;
-	private static final int COL_MUTED = 0xFF94A3B8;
+public class PoseScreen extends EntityPreviewStudio {
 	private static final String[] PART_LABELS = {"Head", "Body", "Left arm", "Right arm", "Left leg", "Right leg"};
 	/** Body layout of the part buttons (index into PARTS); seen from the front, so the stand's right arm is on the left. */
 	private static final int[][] PART_GRID = {{-1, 0, -1}, {3, 1, 2}, {5, -1, 4}};
 	private static final int[] AXIS_COLORS = {0xFFF87171, 0xFF4ADE80, 0xFF60A5FA};
 
-	private final Screen parent;
 	private final EntityEdit edit;
 	private final Runnable onDone;
 	private final float[][] pose = new float[6][3];
@@ -40,17 +35,9 @@ public class PoseScreen extends Screen {
 	private boolean showArms;
 	private int part = 3;
 
-	private int panelX, panelY, panelW, panelH;
-	private int previewX, previewY, previewW, previewH;
-	private int ctrlX, ctrlW;
-	private Entity preview;
-	private boolean previewDirty = true;
-	private final EntityPreview view = new EntityPreview();
-
 	/** Edits the pose in {@code edit} (written on Done). */
 	public PoseScreen(Screen parent, EntityEdit edit, Runnable onDone) {
-		super(Component.literal("Pose"));
-		this.parent = parent;
+		super(parent, Component.literal("Pose Studio"));
 		this.edit = edit;
 		this.onDone = onDone;
 		CompoundTag stored = edit.stored("Pose") instanceof CompoundTag c ? c : new CompoundTag();
@@ -77,12 +64,7 @@ public class PoseScreen extends Screen {
 	protected void init() {
 		this.clearWidgets();
 		previewDirty = true;
-		int marginX = Math.max(8, Math.min(30, this.width / 16));
-		int marginY = Math.max(8, Math.min(20, this.height / 18));
-		panelX = marginX;
-		panelY = marginY;
-		panelW = this.width - marginX * 2;
-		panelH = this.height - marginY * 2;
+		layoutPanel();
 		int right = panelX + panelW - 8;
 		this.addRenderableWidget(new StyledButton(right - 62, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose)
 			.withTooltipText("Discard the pose changes"));
@@ -94,18 +76,13 @@ public class PoseScreen extends Screen {
 			onClose();
 		}, 0xFF22C55E).withTooltipText("Keep this pose"));
 
-		int bodyY = panelY + 34;
-		int bodyH = panelY + panelH - 8 - bodyY;
 		previewW = Math.max(90, Math.min(200, (panelW - 16) * 2 / 5));
-		previewX = panelX + 8;
-		previewY = bodyY;
-		previewH = bodyH;
-		ctrlX = previewX + previewW + 8;
-		ctrlW = right - ctrlX;
+		splitColumns(previewW);
+		previewX = leftX;
 
-		int y = bodyY + 4;
-		int x = ctrlX + 6;
-		int w = ctrlW - 12;
+		int y = rightY + 4;
+		int x = rightX + 6;
+		int w = rightW - 12;
 		// presets, mirror, arms
 		List<RegistrySearchList.Entry> presets = new ArrayList<>();
 		presets.add(RegistrySearchList.Entry.of("default", "Default"));
@@ -184,59 +161,17 @@ public class PoseScreen extends Screen {
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		graphics.fill(0, 0, this.width, this.height, 0x88000000);
-		graphics.fill(panelX, panelY, panelX + panelW, panelY + panelH, COL_BG_OUTER);
-		graphics.outline(panelX, panelY, panelW, panelH, COL_BORDER);
-		graphics.text(this.font, "Pose Studio", panelX + 10, panelY + 13, COL_TEXT);
-		graphics.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
-		graphics.fill(previewX, previewY, previewX + previewW, previewY + previewH, COL_BG_PANE);
-		graphics.outline(previewX, previewY, previewW, previewH, COL_BORDER);
-		graphics.fill(ctrlX, previewY, ctrlX + ctrlW, previewY + previewH, COL_BG_PANE);
-		graphics.outline(ctrlX, previewY, ctrlW, previewH, COL_BORDER);
-		renderPreview(graphics, mouseX, mouseY);
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-	}
-
-	private void renderPreview(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-		if (previewDirty) {
-			preview = edit.probe().preview(previewData());
-			previewDirty = false;
-		}
-		if (!(preview instanceof LivingEntity living)) {
-			graphics.centeredText(this.font, "No preview", previewX + previewW / 2, previewY + previewH / 2, COL_MUTED);
-			return;
-		}
-		int h = previewH - 18;
-		int scale = (int) Math.max(8, Math.min(90, Math.min(h * 0.75f / Math.max(0.5f, living.getBbHeight()), (previewW - 12) / 1.6f)));
-		try {
-			view.render(graphics, previewX + 4, previewY + 4, previewX + previewW - 4, previewY + previewH - 16, scale, living);
-		} catch (RuntimeException e) {
-			preview = null;
-		}
-		view.hint(graphics, this.font, mouseX, mouseY, previewX + previewW / 2, previewY + previewH - 12, previewW - 6);
+	protected Entity createPreview() {
+		return edit.probe().preview(previewData());
 	}
 
 	@Override
-	public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
-		if (view.mouseClicked(event, doubleClick)) return true;
-		return super.mouseClicked(event, doubleClick);
+	protected int previewScale(LivingEntity living) {
+		return (int) Math.max(8, Math.min(90, Math.min((contentH - 18) * 0.75f / Math.max(0.5f, living.getBbHeight()), (previewW - 12) / 1.6f)));
 	}
 
 	@Override
-	public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event, double dx, double dy) {
-		if (view.mouseDragged(dx, dy)) return true;
-		return super.mouseDragged(event, dx, dy);
-	}
-
-	@Override
-	public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
-		if (view.mouseReleased()) return true;
-		return super.mouseReleased(event);
-	}
-
-	@Override
-	public void onClose() {
-		Minecraft.getInstance().gui.setScreen(parent);
+	protected void drawNoPreview(GuiGraphicsExtractor graphics, Entity preview) {
+		graphics.centeredText(this.font, "No preview", previewX + previewW / 2, contentY + contentH / 2, COL_MUTED);
 	}
 }

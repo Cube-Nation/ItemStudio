@@ -10,11 +10,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /** "Make item" tile: item icon, name, one-line description, "Edit" badge when the item already has this behaviour. */
 public final class SetupTile extends AbstractWidget {
 	public static final int HEIGHT = 34;
-	private static final int COL_TEXT = 0xFFF1F5F9;
-	private static final int COL_BORDER = 0xFF334155;
 
 	private final ItemSetup setup;
 	private final ItemStack icon;
@@ -54,7 +54,7 @@ public final class SetupTile extends AbstractWidget {
 		String desc = setup.description;
 		String shown = font.plainSubstrByWidth(desc, textW);
 		if (shown.length() < desc.length()) shown = font.plainSubstrByWidth(desc, textW - font.width("…")) + "…";
-		g.text(font, shown, textX, y + 19, FormBuilder.COL_MUTED);
+		g.text(font, shown, textX, y + 19, COL_MUTED);
 	}
 
 	@Override

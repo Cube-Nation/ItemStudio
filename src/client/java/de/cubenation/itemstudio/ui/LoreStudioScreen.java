@@ -14,6 +14,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Lore Studio: edits the lines of {@code lore} (vanilla max {@link ItemLore#MAX_LINES} lines).
  * <p>
@@ -21,27 +23,17 @@ import java.util.function.Consumer;
  * selected line (add / insert above / duplicate / move / remove / edit in Text Studio) and every visible row also
  * has its own explicit ✎ and × buttons. Clicking a row only selects it.
  */
-public class LoreStudioScreen extends Screen {
-	private static final int COL_BG_OUTER = 0xEE0F172A;
-	private static final int COL_BG_PANE = 0xDD111827;
-	private static final int COL_BORDER = 0xFF334155;
-	private static final int COL_TEXT_PRIMARY = 0xFFF1F5F9;
-	private static final int COL_TEXT_MUTED = 0xFF94A3B8;
-	private static final int COL_ACCENT_BLUE = 0xFF3B82F6;
-	private static final int COL_ACCENT_GREEN = 0xFF22C55E;
-	private static final int COL_ACCENT_RED = 0xFFEF4444;
+public class LoreStudioScreen extends StudioScreen {
 	private static final int ROW_H = 20;
 	/** Default style vanilla applies to lore lines (ItemLore.LORE_STYLE is private). */
 	private static final Style LORE_STYLE = Style.EMPTY.withColor(ChatFormatting.DARK_PURPLE).withItalic(true);
 
-	private final Screen parent;
 	private final Consumer<ItemLore> onSave;
 	private final List<Component> lines;
 	private int selectedIdx;
 	/** First visible row (scrolling is row-based so the per-row buttons stay aligned). */
 	private int scrollRow = 0;
 
-	private int panelX, panelY, panelW, panelH;
 	private int listX, listY, listW, listH;
 
 	/** Item used for the tooltip preview in Text Studio (null = no item preview). */
@@ -53,11 +45,21 @@ public class LoreStudioScreen extends Screen {
 	}
 
 	public LoreStudioScreen(Screen parent, ItemLore initial, Consumer<ItemLore> onSave) {
-		super(Component.literal("Lore Studio"));
-		this.parent = parent;
+		super(parent, Component.literal("Lore Studio"));
 		this.onSave = onSave;
 		this.lines = new ArrayList<>(initial != null ? initial.lines() : List.of());
 		this.selectedIdx = lines.isEmpty() ? -1 : 0;
+	}
+
+	/** Wider margins than the other studios. */
+	@Override
+	protected void layoutPanel() {
+		int marginX = Math.max(8, Math.min(40, this.width / 12));
+		int marginY = Math.max(8, Math.min(24, this.height / 16));
+		panelX = marginX;
+		panelY = marginY;
+		panelW = this.width - marginX * 2;
+		panelH = this.height - marginY * 2;
 	}
 
 	private int visibleRows() {
@@ -71,14 +73,7 @@ public class LoreStudioScreen extends Screen {
 	@Override
 	protected void init() {
 		this.clearWidgets();
-
-		int marginX = Math.max(8, Math.min(40, this.width / 12));
-		int marginY = Math.max(8, Math.min(24, this.height / 16));
-		panelX = marginX;
-		panelY = marginY;
-		panelW = this.width - marginX * 2;
-		panelH = this.height - marginY * 2;
-
+		layoutPanel();
 		if (selectedIdx >= lines.size()) selectedIdx = lines.size() - 1;
 
 		this.addRenderableWidget(new StyledButton(panelX + panelW - 70, panelY + 6, 62, 18, Component.literal("Cancel"), this::onClose)
@@ -86,7 +81,7 @@ public class LoreStudioScreen extends Screen {
 		this.addRenderableWidget(new StyledButton(panelX + panelW - 70 - 98, panelY + 6, 92, 18, Component.literal("Save & Close"), () -> {
 			if (onSave != null) onSave.accept(new ItemLore(List.copyOf(lines)));
 			this.onClose();
-		}, COL_ACCENT_GREEN).withTooltipText("Write the lore lines back to the item"));
+		}, COL_GREEN).withTooltipText("Write the lore lines back to the item"));
 
 		boolean hasSel = selectedIdx >= 0 && selectedIdx < lines.size();
 		String fullMsg = "Vanilla allows at most " + ItemLore.MAX_LINES + " lore lines.";
@@ -98,11 +93,11 @@ public class LoreStudioScreen extends Screen {
 				lines.addAll(edited);
 				selectedIdx = lines.isEmpty() ? -1 : Math.min(Math.max(0, selectedIdx), lines.size() - 1);
 				scrollRow = 0;
-			}), COL_ACCENT_BLUE)
+			}), COL_BLUE)
 			.withTooltipText("Edit all lines in one Text Studio: Enter starts a new lore line");
 		bar.add(all);
 
-		StyledButton add = new StyledButton(0, 0, 0, 18, Component.literal("+ Add line…"), () -> openEditor(lines.size(), null), COL_ACCENT_GREEN)
+		StyledButton add = new StyledButton(0, 0, 0, 18, Component.literal("+ Add line…"), () -> openEditor(lines.size(), null), COL_GREEN)
 			.withTooltipText(full() ? fullMsg : "Write a new line in Text Studio and append it at the end");
 		add.active = !full();
 		bar.add(add);
@@ -111,18 +106,18 @@ public class LoreStudioScreen extends Screen {
 			int at = hasSel ? selectedIdx + 1 : lines.size();
 			lines.add(at, Component.empty());
 			select(at);
-		}, COL_ACCENT_GREEN).withTooltipText(full() ? fullMsg : "Insert an empty spacer line below the selected line (or at the end)");
+		}, COL_GREEN).withTooltipText(full() ? fullMsg : "Insert an empty spacer line below the selected line (or at the end)");
 		blank.active = !full();
 		bar.add(blank);
 
-		StyledButton insert = new StyledButton(0, 0, 0, 18, Component.literal("Insert above…"), () -> openEditor(selectedIdx, null), COL_ACCENT_GREEN)
+		StyledButton insert = new StyledButton(0, 0, 0, 18, Component.literal("Insert above…"), () -> openEditor(selectedIdx, null), COL_GREEN)
 			.withTooltipText(full() ? fullMsg : "Write a new line in Text Studio and insert it above the selected line");
 		insert.active = hasSel && !full();
 		bar.add(insert);
 
 		StyledButton edit = new StyledButton(0, 0, 0, 18, Component.literal("✎ Edit…"), () -> {
 			if (selectedIdx >= 0 && selectedIdx < lines.size()) openEditor(selectedIdx, lines.get(selectedIdx));
-		}, COL_ACCENT_BLUE).withTooltipText("Edit the selected line in Text Studio (colours, gradients, fonts, …)");
+		}, COL_BLUE).withTooltipText("Edit the selected line in Text Studio (colours, gradients, fonts, …)");
 		edit.active = hasSel;
 		bar.add(edit);
 
@@ -145,7 +140,7 @@ public class LoreStudioScreen extends Screen {
 		down.active = hasSel && selectedIdx < lines.size() - 1;
 		bar.add(down);
 
-		StyledButton del = new StyledButton(0, 0, 0, 18, Component.literal("× Remove"), () -> remove(selectedIdx), COL_ACCENT_RED)
+		StyledButton del = new StyledButton(0, 0, 0, 18, Component.literal("× Remove"), () -> remove(selectedIdx), COL_RED)
 			.withTooltipText("Remove the selected line");
 		del.active = hasSel;
 		bar.add(del);
@@ -168,9 +163,9 @@ public class LoreStudioScreen extends Screen {
 			int ry = listY + 2 + r * ROW_H;
 			int idx = i;
 			this.addRenderableWidget(new StyledButton(listX + listW - 44, ry + 1, 20, 17, Component.literal("✎"),
-				() -> openEditor(idx, lines.get(idx)), COL_ACCENT_BLUE).withTooltipText("Edit line " + (i + 1) + " in Text Studio"));
+				() -> openEditor(idx, lines.get(idx)), COL_BLUE).withTooltipText("Edit line " + (i + 1) + " in Text Studio"));
 			this.addRenderableWidget(new StyledButton(listX + listW - 22, ry + 1, 20, 17, Component.literal("×"),
-				() -> remove(idx), COL_ACCENT_RED).withTooltipText("Remove line " + (i + 1)));
+				() -> remove(idx), COL_RED).withTooltipText("Remove line " + (i + 1)));
 		}
 	}
 
@@ -252,18 +247,24 @@ public class LoreStudioScreen extends Screen {
 		Minecraft.getInstance().gui.setScreen(studio);
 	}
 
+	/** One list over the whole width. */
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		graphics.fill(0, 0, this.width, this.height, 0x88000000);
-		drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER, COL_BORDER);
-		graphics.text(this.font, "Lore Studio", panelX + 10, panelY + 11, COL_TEXT_PRIMARY);
-		String count = lines.size() + " / " + ItemLore.MAX_LINES + " lines";
-		graphics.text(this.font, count, panelX + 10 + this.font.width("Lore Studio") + 10, panelY + 11, full() ? COL_ACCENT_RED : COL_TEXT_MUTED);
-		graphics.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
+	protected void drawColumns(GuiGraphicsExtractor graphics) {
+		drawPanel(graphics, listX, listY, listW, listH, COL_BG_PANE);
+	}
 
-		drawPanel(graphics, listX, listY, listW, listH, COL_BG_PANE, COL_BORDER);
+	@Override
+	protected void drawTitle(GuiGraphicsExtractor graphics) {
+		graphics.text(this.font, "Lore Studio", panelX + 10, panelY + 11, COL_TEXT);
+		String count = lines.size() + " / " + ItemLore.MAX_LINES + " lines";
+		graphics.text(this.font, count, panelX + 10 + this.font.width("Lore Studio") + 10, panelY + 11, full() ? COL_RED : COL_MUTED);
+	}
+
+	@Override
+	protected void renderBehind(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+
 		if (lines.isEmpty()) {
-			graphics.centeredText(this.font, "No lore lines yet. Use \"+ Add line…\" above.", listX + listW / 2, listY + 18, COL_TEXT_MUTED);
+			graphics.centeredText(this.font, "No lore lines yet. Use \"+ Add line…\" above.", listX + listW / 2, listY + 18, COL_MUTED);
 		} else {
 			int rows = visibleRows();
 			int numW = this.font.width(lines.size() + ".") + 4;
@@ -277,7 +278,7 @@ public class LoreStudioScreen extends Screen {
 				boolean sel = i == selectedIdx;
 				boolean hov = mouseX >= listX + 2 && mouseX < listX + listW - 48 && mouseY >= ry && mouseY < ry + ROW_H;
 				graphics.fill(listX + 3, ry, listX + listW - 3, ry + ROW_H - 1, sel ? 0x662563EB : (hov ? 0x443B82F6 : 0x441E293B));
-				graphics.text(this.font, (i + 1) + ".", listX + 8, ry + 6, COL_TEXT_MUTED);
+				graphics.text(this.font, (i + 1) + ".", listX + 8, ry + 6, COL_MUTED);
 				Component line = lines.get(i);
 				if (line.getString().isEmpty()) {
 					graphics.text(this.font, "(empty line)", textX, ry + 6, 0xFF64748B);
@@ -287,7 +288,7 @@ public class LoreStudioScreen extends Screen {
 					if (!parts.isEmpty()) {
 						graphics.text(this.font, parts.getFirst(), textX, ry + 6, 0xFFFFFFFF);
 						if (parts.size() > 1) {
-							graphics.text(this.font, "…", textX + Math.max(20, textMaxW), ry + 6, COL_TEXT_MUTED);
+							graphics.text(this.font, "…", textX + Math.max(20, textMaxW), ry + 6, COL_MUTED);
 						}
 					}
 				}
@@ -295,14 +296,12 @@ public class LoreStudioScreen extends Screen {
 			graphics.disableScissor();
 			if (lines.size() > rows) {
 				String more = "Lines " + (scrollRow + 1) + "–" + Math.min(lines.size(), scrollRow + rows) + " of " + lines.size() + " (scroll)";
-				graphics.text(this.font, more, listX + listW - this.font.width(more) - 4, listY + listH + 4, COL_TEXT_MUTED);
+				graphics.text(this.font, more, listX + listW - this.font.width(more) - 4, listY + listH + 4, COL_MUTED);
 			}
 		}
 		graphics.text(this.font, this.font.plainSubstrByWidth(
 				"Click a line to select it; double-click or ✎ edits it. Preview uses the default lore style (purple italic).", listW - 130),
-			listX, listY + listH + 4, COL_TEXT_MUTED);
-
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+			listX, listY + listH + 4, COL_MUTED);
 	}
 
 	@Override
@@ -339,18 +338,5 @@ public class LoreStudioScreen extends Screen {
 			return true;
 		}
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollYDelta);
-	}
-
-	@Override
-	public void onClose() {
-		Minecraft.getInstance().gui.setScreen(parent);
-	}
-
-	private static void drawPanel(GuiGraphicsExtractor g, int x, int y, int w, int h, int bg, int border) {
-		g.fill(x, y, x + w, y + h, bg);
-		g.fill(x, y, x + w, y + 1, border);
-		g.fill(x, y + h - 1, x + w, y + h, border);
-		g.fill(x, y, x + 1, y + h, border);
-		g.fill(x + w - 1, y, x + w, y + h, border);
 	}
 }

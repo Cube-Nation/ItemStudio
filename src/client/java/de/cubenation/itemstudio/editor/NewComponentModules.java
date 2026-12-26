@@ -22,6 +22,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Editors for the components added in 26.x: compostable, cooking_fuel, brewing_fuel, villager_food.
  * <p>
@@ -117,7 +119,7 @@ public final class NewComponentModules {
 			}
 			if (ctx.type() == DataComponents.COOKING_FUEL) {
 				ctx.addWidget().accept(new TextLabel(x, form.y(), width, 10,
-					Component.literal("Reference: coal 1600, blaze rod 2400, lava bucket 20000 ticks."), FormBuilder.COL_MUTED));
+					Component.literal("Reference: coal 1600, blaze rod 2400, lava bucket 20000 ticks."), COL_MUTED));
 			}
 		}
 

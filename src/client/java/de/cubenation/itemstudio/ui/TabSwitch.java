@@ -11,6 +11,8 @@ import net.minecraft.network.chat.Component;
 import java.util.List;
 import java.util.function.IntConsumer;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Segmented switch: one pill with equal segments; the selected one is filled in its accent color. {@code selected}
  * may be -1 (no segment active, e.g. while another view is shown).
@@ -19,7 +21,6 @@ public final class TabSwitch extends AbstractWidget {
 	public record Tab(String label, String shortLabel, int accent, String tooltip) {
 	}
 
-	private static final int COL_FRAME = 0xFF334155;
 	private static final int COL_BG = 0xFF0B1120;
 
 	private final List<Tab> tabs;
@@ -55,8 +56,8 @@ public final class TabSwitch extends AbstractWidget {
 		var font = Minecraft.getInstance().font;
 		int x = getX(), y = getY(), w = getWidth(), h = getHeight();
 		// pill: frame with cut corners
-		g.fill(x + 1, y, x + w - 1, y + h, COL_FRAME);
-		g.fill(x, y + 1, x + w, y + h - 1, COL_FRAME);
+		g.fill(x + 1, y, x + w - 1, y + h, COL_BORDER);
+		g.fill(x, y + 1, x + w, y + h - 1, COL_BORDER);
 		g.fill(x + 1, y + 1, x + w - 1, y + h - 1, COL_BG);
 		int hover = this.isHovered() ? segAt(mouseX) : -1;
 		Tab tip = null;

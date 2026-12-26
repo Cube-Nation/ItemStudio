@@ -359,9 +359,9 @@ public final class SetupKit {
 		int secW = 40, lvlW = 30, delW = 18;
 		int effW = w - secW - lvlW - delW - 12;
 		if (!rows.isEmpty()) {
-			ctx.add().accept(new TextLabel(x, form.y(), effW, 10, Component.literal("Effect"), FormBuilder.COL_MUTED));
-			ctx.add().accept(new TextLabel(x + effW + 4, form.y(), secW, 10, Component.literal("Seconds"), FormBuilder.COL_MUTED));
-			ctx.add().accept(new TextLabel(x + effW + secW + 8, form.y(), lvlW, 10, Component.literal("Level"), FormBuilder.COL_MUTED));
+			ctx.add().accept(new TextLabel(x, form.y(), effW, 10, Component.literal("Effect"), StudioColors.COL_MUTED));
+			ctx.add().accept(new TextLabel(x + effW + 4, form.y(), secW, 10, Component.literal("Seconds"), StudioColors.COL_MUTED));
+			ctx.add().accept(new TextLabel(x + effW + secW + 8, form.y(), lvlW, 10, Component.literal("Level"), StudioColors.COL_MUTED));
 			form.gap(12);
 		}
 		for (int i = 0; i < rows.size(); i++) {
@@ -500,7 +500,7 @@ public final class SetupKit {
 			int x = form.x();
 			int w = form.width();
 			ctx.add().accept(new TextLabel(x, form.y() + 4, w - 70, 10,
-				Component.literal("Removes: " + removed), FormBuilder.COL_LABEL));
+				Component.literal("Removes: " + removed), StudioColors.COL_LABEL));
 			ctx.add().accept(FormBuilder.actionDropdown(ctx.font(), x + w - 66, form.y(), 44, "effect to remove", Choices.mobEffects(),
 				"+", true, e -> {
 					if (!remove.contains(e.id())) remove.add(e.id());

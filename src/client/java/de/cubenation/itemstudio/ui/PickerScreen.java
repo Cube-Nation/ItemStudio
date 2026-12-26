@@ -10,31 +10,24 @@ import net.minecraft.resources.Identifier;
 import java.util.List;
 import java.util.function.Consumer;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Modal "dropdown" dialog: a searchable list drawn over the parent screen. Picking an entry calls the
  * callback first (so the parent can store the new value) and then returns to the parent, which re-inits.
  */
-public class PickerScreen extends Screen {
-	private static final int COL_DIM = 0x99000000;
-	private static final int COL_PANEL = 0xF00F172A;
-	private static final int COL_BORDER = 0xFF3B82F6;
-	private static final int COL_TEXT = 0xFFF1F5F9;
-	private static final int COL_MUTED = 0xFF94A3B8;
-
-	private final Screen parent;
+public class PickerScreen extends PopupScreen {
 	private final List<RegistrySearchList.Entry> entries;
 	private final String selectedId;
 	private final Consumer<RegistrySearchList.Entry> onPick;
 	private final boolean allowCustomId;
 	private final String hint;
 
-	private int px, py, pw, ph;
 	private String query = "";
 
 	public PickerScreen(Screen parent, String title, String hint, List<RegistrySearchList.Entry> entries, String selectedId,
 						boolean allowCustomId, Consumer<RegistrySearchList.Entry> onPick) {
-		super(Component.literal(title));
-		this.parent = parent;
+		super(parent, Component.literal(title));
 		this.hint = hint;
 		this.entries = entries;
 		this.selectedId = selectedId == null ? "" : selectedId;
@@ -61,13 +54,10 @@ public class PickerScreen extends Screen {
 	protected void init() {
 		this.clearWidgets();
 		int rows = Math.min(entries.size(), 14);
-		pw = Math.min(380, this.width - 32);
 		int listH = Math.max(40, rows * 19 + 6);
 		int searchH = needsSearch() ? 24 : 0;
-		ph = Math.min(this.height - 24, 26 + searchH + listH + 28);
+		layoutPanel(Math.min(380, this.width - 32), Math.min(this.height - 24, 26 + searchH + listH + 28));
 		listH = ph - 26 - searchH - 28;
-		px = (this.width - pw) / 2;
-		py = (this.height - ph) / 2;
 
 		int cy = py + 24;
 		RegistrySearchList.SearchEditBox search = null;
@@ -114,25 +104,8 @@ public class PickerScreen extends Screen {
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		if (parent != null) {
-			try {
-				parent.extractRenderState(graphics, -1, -1, partialTick);
-			} catch (RuntimeException ignored) {
-				// Parent rendering is purely cosmetic here.
-			}
-		}
-		graphics.fill(0, 0, this.width, this.height, COL_DIM);
-		graphics.fill(px, py, px + pw, py + ph, COL_PANEL);
-		graphics.outline(px, py, pw, ph, COL_BORDER);
-		graphics.text(this.font, this.title, px + 8, py + 8, COL_TEXT);
+	protected void renderPanel(GuiGraphicsExtractor graphics) {
 		String count = entries.size() + " options";
 		graphics.text(this.font, count, px + pw - 8 - this.font.width(count), py + 8, COL_MUTED);
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-	}
-
-	@Override
-	public void onClose() {
-		Minecraft.getInstance().gui.setScreen(parent);
 	}
 }

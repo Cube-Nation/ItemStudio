@@ -1,12 +1,12 @@
 package de.cubenation.itemstudio.ui;
 
 import de.cubenation.itemstudio.editor.RegistrySearchList;
-import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
@@ -19,6 +19,8 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.function.Consumer;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Full-screen studio for {@code enchantments} / {@code stored_enchantments}.
  * <p>
@@ -26,18 +28,9 @@ import java.util.function.Consumer;
  * Right: editor for the selected enchantment: type (dropdown), level 1–255 (typed, with I–V / max / 10 / 255 presets),
  * plus hints for the vanilla max level, supported items and incompatibilities.
  */
-public class EnchantmentStudioScreen extends Screen {
-	private static final int COL_BG_OUTER = 0xEE0F172A;
-	private static final int COL_BG_PANE = 0xDD111827;
-	private static final int COL_BORDER = 0xFF334155;
-	private static final int COL_TEXT = 0xFFF1F5F9;
-	private static final int COL_MUTED = 0xFF94A3B8;
-	private static final int COL_GREEN = 0xFF22C55E;
-	private static final int COL_RED = 0xFFEF4444;
+public class EnchantmentStudioScreen extends StudioScreen {
 	private static final int COL_PURPLE = 0xFFA855F7;
-	private static final int COL_WARN = 0xFFFBBF24;
 	private static final int ROW_H = 20;
-	private static final int X_W = 14;
 	private static final int MAX_LEVEL = 255;
 
 	private static final class Row {
@@ -50,22 +43,17 @@ public class EnchantmentStudioScreen extends Screen {
 		}
 	}
 
-	private final Screen parent;
 	private final HolderLookup.Provider registries;
 	private final Consumer<ItemEnchantments> onSave;
 	private final List<Row> rows = new ArrayList<>();
 
 	private int selected;
-	private double listScroll = 0;
 
-	private int panelX, panelY, panelW, panelH;
-	private int leftX, leftY, leftW, leftH;
-	private int rightX, rightY, rightW, rightH;
-	private int listX, listY, listW, listH;
+	private final Column details = new Column();
+	private final RowList list = addList(new EnchantmentList());
 
 	public EnchantmentStudioScreen(Screen parent, HolderLookup.Provider registries, ItemEnchantments initial, Consumer<ItemEnchantments> onSave) {
-		super(Component.literal("Enchantment Studio"));
-		this.parent = parent;
+		super(parent, Component.literal("Enchantment Studio"));
 		HolderLookup.Provider reg = registries;
 		if (reg == null && Minecraft.getInstance().level != null) {
 			reg = Minecraft.getInstance().level.registryAccess();
@@ -186,43 +174,24 @@ public class EnchantmentStudioScreen extends Screen {
 	@Override
 	protected void init() {
 		this.clearWidgets();
-		int marginX = Math.max(8, Math.min(30, this.width / 16));
-		int marginY = Math.max(8, Math.min(20, this.height / 18));
-		panelX = marginX;
-		panelY = marginY;
-		panelW = this.width - marginX * 2;
-		panelH = this.height - marginY * 2;
-
-		int contentY = panelY + 34;
-		int contentH = panelH - 42;
-		leftW = Math.max(170, Math.min(260, (int) (panelW * 0.38)));
-		leftX = panelX + 8;
-		leftY = contentY;
-		leftH = contentH;
-		rightX = leftX + leftW + 8;
-		rightY = contentY;
-		rightW = panelX + panelW - rightX - 8;
-		rightH = contentH;
-
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose)
-			.withTooltipText("Discard all changes made in this studio"));
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70 - 98, panelY + 8, 92, 18, Component.literal("Save & Close"), () -> {
+		layoutPanel();
+		splitColumns(share(0.38, 170, 260));
+		addSaveAndCancel("Write the enchantments back to the item", () -> {
 			if (onSave != null) onSave.accept(buildResult());
 			onClose();
-		}, COL_GREEN).withTooltipText("Write the enchantments back to the item"));
+		});
 
 		buildLeftPane();
-		buildRightPane();
+		details.build(rightX, rightY, rightW, rightH, selected, this::buildDetails);
 	}
 
 	private void buildLeftPane() {
 		int x = leftX + 8;
 		int w = leftW - 16;
-		this.addRenderableWidget(new TextLabel(x, leftY + 6, w, 12, Component.literal("Enchantments (" + rows.size() + ")"), FormBuilder.COL_HEADING));
-		listX = x;
-		listY = leftY + 22;
-		listW = w;
-		listH = Math.max(ROW_H * 2, leftY + leftH - listY - 30);
+		this.addRenderableWidget(new TextLabel(x, leftY + 6, w, 12, Component.literal("Enchantments (" + rows.size() + ")"), COL_HEADING));
+		int listY = leftY + 22;
+		int listH = Math.max(ROW_H * 2, leftY + leftH - listY - 30);
+		list.place(x, listY, w, listH);
 
 		int by = listY + listH + 6;
 		int clearW = 64;
@@ -237,7 +206,7 @@ public class EnchantmentStudioScreen extends Screen {
 				if (h == null) return;
 				rows.add(new Row(h, Math.max(1, h.value().getMaxLevel())));
 				selected = rows.size() - 1;
-				listScroll = Double.MAX_VALUE;
+				list.scrollToEnd();
 			});
 		add.withTooltipText("Pick an enchantment to add. It is added at its vanilla max level; change the level on the right.\n"
 			+ "Picking one that is already on the item selects it.");
@@ -252,31 +221,11 @@ public class EnchantmentStudioScreen extends Screen {
 		this.addRenderableWidget(clear);
 	}
 
-	private int rightScroll = 0;
-	private int rightScrollFor = -1;
-	private ScrollPane rightPane;
-	private java.util.function.Consumer<net.minecraft.client.gui.components.AbstractWidget> rightAdd = this::addRenderableWidget;
-
-	private void buildRightPane() {
-		if (rightScrollFor != selected) {
-			rightScroll = 0;
-			rightScrollFor = selected;
-		}
-		rightPane = new ScrollPane(rightX, rightY, rightW, rightH);
-		rightAdd = rightPane.adder(this::addRenderableWidget);
-		int bottom = buildRightPaneContent();
-		int clamped = rightPane.finish(bottom, rightScroll, v -> { rightScroll = v; this.init(); });
-		if (clamped != rightScroll) {
-			rightScroll = clamped;
-			this.init();
-		}
-	}
-
 	/** @return the y where the content ended */
-	private int buildRightPaneContent() {
+	private int buildDetails(Consumer<AbstractWidget> add, int scroll) {
 		int x = rightX + 8;
 		int w = rightW - 16;
-		FormBuilder form = new FormBuilder(this.font, rightAdd, x, rightY + 8 - rightScroll, w, Math.min(100, w * 2 / 5));
+		FormBuilder form = new FormBuilder(this.font, add, x, rightY + 8 - scroll, w, Math.min(100, w * 2 / 5));
 		if (registries == null) {
 			form.heading("Enchantments unavailable");
 			form.note("No registry access (not in a world). Enchantments are data-driven and can only be listed while connected to a world.");
@@ -322,7 +271,7 @@ public class EnchantmentStudioScreen extends Screen {
 			}
 			String tip = i == 5 ? "Set to the vanilla max level (" + max + ")"
 				: lvl > max ? "Set level to " + lvl + " (above vanilla max " + max + ")" : "Set level to " + lvl;
-			rightAdd.accept(new StyledButton(px, py, bw, 18, Component.literal(labels[i]), () -> {
+			add.accept(new StyledButton(px, py, bw, 18, Component.literal(labels[i]), () -> {
 				if (hasSelection()) rows.get(selected).level = lvl;
 				this.init();
 			}, lvl > max ? COL_PURPLE : 0).setHighlighted(row.level == lvl).withTooltipText(tip));
@@ -343,7 +292,7 @@ public class EnchantmentStudioScreen extends Screen {
 		form.note("Incompatible with: " + (excl.isEmpty() ? "nothing" : String.join(", ", excl)));
 		List<String> conflicts = conflictsOnItem(h);
 		if (!conflicts.isEmpty()) {
-			rightAdd.accept(new TextLabel(x, form.y(), w, 10,
+			add.accept(new TextLabel(x, form.y(), w, 10,
 				Component.literal("⚠ Conflicts with " + String.join(", ", conflicts) + " on this item (allowed via commands, impossible in survival)"),
 				COL_WARN));
 			return form.y() + 12;
@@ -354,114 +303,61 @@ public class EnchantmentStudioScreen extends Screen {
 	// ---------------------------------------------------------------- rendering & input
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		graphics.fill(0, 0, this.width, this.height, 0x88000000);
-		drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER);
-		graphics.text(this.font, "Enchantment Studio", panelX + 10, panelY + 13, COL_TEXT);
-		graphics.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
-		drawPanel(graphics, leftX, leftY, leftW, leftH, COL_BG_PANE);
-		drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANE);
-
-		renderList(graphics, mouseX, mouseY);
+	protected void renderBehind(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		if (rows.isEmpty()) {
+			// not RowList.emptyText(): that would cut the last letter in the narrowest layout
+			graphics.text(this.font, "No enchantments on this item.", list.x() + 6, list.y() + 6, COL_MUTED);
+		}
 		if (registries != null && !hasSelection()) {
 			graphics.text(this.font, rows.isEmpty() ? "No enchantments yet." : "Select an enchantment on the left.", rightX + 10, rightY + 10, COL_MUTED);
 			graphics.text(this.font, "Use \"+ Add enchantment\" to add one.", rightX + 10, rightY + 24, COL_MUTED);
 		}
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-		if (rightPane != null) {
-			rightPane.renderScrollbar(graphics, rightScroll);
-		}
 	}
 
-	private void renderList(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-		graphics.fill(listX, listY, listX + listW, listY + listH, 0x66000000);
-		graphics.outline(listX, listY, listW, listH, COL_BORDER);
-		if (rows.isEmpty()) {
-			graphics.text(this.font, "No enchantments on this item.", listX + 6, listY + 6, COL_MUTED);
-			return;
+	private final class EnchantmentList extends RowList {
+		EnchantmentList() {
+			super(ROW_H);
 		}
-		int maxScroll = Math.max(0, rows.size() * ROW_H - (listH - 2));
-		listScroll = Math.max(0, Math.min(listScroll, maxScroll));
-		graphics.enableScissor(listX + 1, listY + 1, listX + listW - 1, listY + listH - 1);
-		boolean inList = mouseX >= listX && mouseX < listX + listW && mouseY >= listY && mouseY < listY + listH;
-		for (int i = 0; i < rows.size(); i++) {
-			int ry = listY + 1 + i * ROW_H - (int) listScroll;
-			if (ry + ROW_H < listY || ry > listY + listH) continue;
-			boolean hov = inList && mouseY >= ry && mouseY < ry + ROW_H;
-			int bg = i == selected ? 0x772563EB : hov ? 0x44334155 : 0;
-			if (bg != 0) graphics.fill(listX + 1, ry, listX + listW - 1, ry + ROW_H, bg);
-			Row r = rows.get(i);
-			boolean warn = r.level > r.holder.value().getMaxLevel() || !conflictsOnItem(r.holder).isEmpty();
+
+		@Override
+		protected int size() {
+			return rows.size();
+		}
+
+		@Override
+		protected int selected() {
+			return selected;
+		}
+
+		@Override
+		protected void select(int index) {
+			selected = index;
+		}
+
+		@Override
+		protected boolean removable() {
+			return true;
+		}
+
+		@Override
+		protected void remove(int index) {
+			rows.remove(index);
+			selected = selectionAfterRemove(selected, index, rows.size());
+		}
+
+		@Override
+		protected void drawRow(GuiGraphicsExtractor g, Font font, int index, int x, int y, int w, boolean hovered) {
+			Row r = rows.get(index);
+			boolean aboveMax = r.level > r.holder.value().getMaxLevel();
 			String lvl = roman(r.level);
-			int lvlW = this.font.width(lvl);
-			int bx = listX + listW - X_W - 4;
-			int lvlX = bx - 6 - lvlW;
-			int nameX = listX + 5;
-			if (warn) {
-				graphics.text(this.font, "⚠", nameX, ry + 6, COL_WARN);
+			int lvlX = x + w - 6 - font.width(lvl);
+			int nameX = x + 5;
+			if (aboveMax || !conflictsOnItem(r.holder).isEmpty()) {
+				g.text(font, "⚠", nameX, y + 6, COL_WARN);
 				nameX += 10;
 			}
-			graphics.text(this.font, this.font.plainSubstrByWidth(name(r.holder), lvlX - nameX - 4), nameX, ry + 6, COL_TEXT);
-			graphics.text(this.font, lvl, lvlX, ry + 6, r.level > r.holder.value().getMaxLevel() ? COL_PURPLE : 0xFFC4B5FD);
-			int byy = ry + (ROW_H - X_W) / 2;
-			boolean xHov = hov && mouseX >= bx && mouseX < bx + X_W && mouseY >= byy && mouseY < byy + X_W;
-			graphics.fill(bx, byy, bx + X_W, byy + X_W, xHov ? 0xCCEF4444 : 0x66EF4444);
-			graphics.centeredText(this.font, "×", bx + X_W / 2, byy + 3, COL_TEXT);
+			g.text(font, font.plainSubstrByWidth(name(r.holder), lvlX - nameX - 4), nameX, y + 6, COL_TEXT);
+			g.text(font, lvl, lvlX, y + 6, aboveMax ? COL_PURPLE : 0xFFC4B5FD);
 		}
-		graphics.disableScissor();
-	}
-
-	@Override
-	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
-			double mx = event.x();
-			double my = event.y();
-			if (mx >= listX && mx < listX + listW && my >= listY && my < listY + listH) {
-				int idx = (int) ((my - listY - 1 + listScroll) / ROW_H);
-				if (idx >= 0 && idx < rows.size()) {
-					int ry = listY + 1 + idx * ROW_H - (int) listScroll;
-					int bx = listX + listW - X_W - 4;
-					int byy = ry + (ROW_H - X_W) / 2;
-					if (mx >= bx && mx < bx + X_W && my >= byy && my < byy + X_W) {
-						rows.remove(idx);
-						if (selected >= rows.size() || selected > idx) selected--;
-						if (selected < 0 && !rows.isEmpty()) selected = 0;
-					} else {
-						selected = idx;
-					}
-					this.init();
-					return true;
-				}
-			}
-		}
-		return super.mouseClicked(event, doubleClick);
-	}
-
-	@Override
-	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		if (mouseX >= listX && mouseX <= listX + listW && mouseY >= listY && mouseY <= listY + listH) {
-			int maxScroll = Math.max(0, rows.size() * ROW_H - (listH - 2));
-			listScroll = Math.max(0, Math.min(maxScroll, listScroll - scrollY * ROW_H));
-			return true;
-		}
-		if (rightPane != null && rightPane.contains(mouseX, mouseY) && rightPane.maxScroll() > 0) {
-			int next = rightPane.scrollBy(rightScroll, scrollY);
-			if (next != rightScroll) {
-				rightScroll = next;
-				this.init();
-			}
-			return true;
-		}
-		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
-	}
-
-	@Override
-	public void onClose() {
-		Minecraft.getInstance().gui.setScreen(parent);
-	}
-
-	private static void drawPanel(GuiGraphicsExtractor g, int x, int y, int w, int h, int bg) {
-		g.fill(x, y, x + w, y + h, bg);
-		g.outline(x, y, w, h, COL_BORDER);
 	}
 }

@@ -3,6 +3,7 @@ package de.cubenation.itemstudio.ui.sound;
 import de.cubenation.itemstudio.editor.RegistrySearchList;
 import de.cubenation.itemstudio.ui.Choices;
 import de.cubenation.itemstudio.ui.FormBuilder;
+import de.cubenation.itemstudio.ui.StudioScreen;
 import de.cubenation.itemstudio.ui.StyledButton;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
@@ -25,6 +26,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Sound picker with a preview: every sound (registry and resource packs) on the left; on the right the files the
  * chosen sound plays (variants), each with its waveform and length. Click or drag in the waveform to jump, play from
@@ -32,16 +35,7 @@ import java.util.function.Consumer;
  * <p>
  * Keys (while not typing): Space = play/pause, ← / → = 1 s (Shift: 5 s), Home = start.
  */
-public class SoundStudioScreen extends Screen {
-	private static final int COL_BG_OUTER = 0xEE0F172A;
-	private static final int COL_BG_PANE = 0xDD111827;
-	private static final int COL_BORDER = 0xFF334155;
-	private static final int COL_TEXT = 0xFFF1F5F9;
-	private static final int COL_MUTED = 0xFF94A3B8;
-	private static final int COL_ACCENT = 0xFF38BDF8;
-	private static final int COL_GREEN = 0xFF22C55E;
-
-	private final Screen parent;
+public class SoundStudioScreen extends StudioScreen {
 	private final List<RegistrySearchList.Entry> entries;
 	private final boolean allowCustomId;
 	private final Consumer<RegistrySearchList.Entry> onPick;
@@ -60,7 +54,6 @@ public class SoundStudioScreen extends Screen {
 
 	private String query = "";
 	private double listScroll;
-	private int panelX, panelY, panelW, panelH, leftX, leftW, rightX, rightW, contentY, contentH;
 	private StyledButton playBtn;
 	private Waveform wave;
 
@@ -72,8 +65,7 @@ public class SoundStudioScreen extends Screen {
 
 	private SoundStudioScreen(Screen parent, String title, List<RegistrySearchList.Entry> given, String selectedId,
 							  boolean allowCustomId, Consumer<RegistrySearchList.Entry> onPick) {
-		super(Component.literal("Sound Studio" + (title == null || title.isBlank() ? "" : " · " + title)));
-		this.parent = parent;
+		super(parent, Component.literal("Sound Studio" + (title == null || title.isBlank() ? "" : " · " + title)));
 		this.allowCustomId = allowCustomId;
 		this.onPick = onPick;
 		// the given options, plus sounds only resource packs define
@@ -150,18 +142,8 @@ public class SoundStudioScreen extends Screen {
 	@Override
 	protected void init() {
 		this.clearWidgets();
-		int marginX = Math.max(8, Math.min(30, this.width / 16));
-		int marginY = Math.max(8, Math.min(20, this.height / 18));
-		panelX = marginX;
-		panelY = marginY;
-		panelW = this.width - marginX * 2;
-		panelH = this.height - marginY * 2;
-		contentY = panelY + 34;
-		contentH = panelH - 42;
-		leftX = panelX + 8;
-		leftW = Math.max(150, Math.min(240, (int) (panelW * 0.34)));
-		rightX = leftX + leftW + 8;
-		rightW = panelX + panelW - rightX - 8;
+		layoutPanel();
+		splitColumns(share(0.34, 150, 240));
 
 		this.addRenderableWidget(new StyledButton(panelX + panelW - 70, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose));
 		StyledButton use = new StyledButton(panelX + panelW - 70 - 98, panelY + 8, 92, 18, Component.literal("Use sound"), () -> {
@@ -279,7 +261,7 @@ public class SoundStudioScreen extends Screen {
 	@Override
 	public void onClose() {
 		player.release();
-		Minecraft.getInstance().gui.setScreen(parent);
+		super.onClose();
 	}
 
 	@Override
@@ -332,15 +314,17 @@ public class SoundStudioScreen extends Screen {
 		pollLoading();
 		if (list != null) listScroll = list.getScrollY();
 		if (playBtn != null) playBtn.setMessage(Component.literal(player.isPlaying() ? "⏸" : "▶"));
-		g.fill(0, 0, this.width, this.height, 0x88000000);
-		g.fill(panelX, panelY, panelX + panelW, panelY + panelH, COL_BG_OUTER);
-		g.outline(panelX, panelY, panelW, panelH, COL_BORDER);
-		g.text(this.font, this.title, panelX + 10, panelY + 13, COL_TEXT);
-		g.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
-		int rightH = contentH;
-		g.fill(rightX - 4, contentY - 2, rightX + rightW + 4, contentY + rightH, COL_BG_PANE);
-		g.outline(rightX - 4, contentY - 2, rightW + 8, rightH + 2, COL_BORDER);
+		super.extractRenderState(g, mouseX, mouseY, partialTick);
+	}
 
+	/** Only the right side has a background, a bit larger than its content. */
+	@Override
+	protected void drawColumns(GuiGraphicsExtractor g) {
+		drawPanel(g, rightX - 4, contentY - 2, rightW + 8, contentH + 2, COL_BG_PANE);
+	}
+
+	@Override
+	protected void renderBehind(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
 		if (current == null) {
 			g.text(this.font, "Pick a sound on the left to see and hear it.", rightX + 4, contentY + 6, COL_MUTED);
 		} else {
@@ -349,7 +333,7 @@ public class SoundStudioScreen extends Screen {
 			g.text(this.font, FormBuilder.cut(this.font, sub, rightW - 8), rightX + 4, contentY + 14, COL_MUTED);
 			int vy = contentY + 30;
 			if (variants.size() > 1) {
-				g.text(this.font, "Variant", rightX + 4, vy + 4, FormBuilder.COL_LABEL);
+				g.text(this.font, "Variant", rightX + 4, vy + 4, COL_LABEL);
 				vy += 20;
 			}
 			if (variants.isEmpty()) {
@@ -361,7 +345,10 @@ public class SoundStudioScreen extends Screen {
 				g.text(this.font, FormBuilder.cut(this.font, info, rightW - 8), rightX + 4, vy + 1, COL_MUTED);
 			}
 		}
-		super.extractRenderState(g, mouseX, mouseY, partialTick);
+	}
+
+	@Override
+	protected void renderAbove(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
 		if (wave != null) {
 			String status = loadError != null ? "⚠ " + loadError
 				: loading != null ? "Decoding… " + fmt(progress.get() / 44100.0) + " s"

@@ -20,6 +20,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Visual, searchable & filterable Atlas Sprite picker grid reading real loaded sprites
  * directly from Minecraft's AtlasManager (all atlases, zero missing textures).
@@ -28,9 +30,7 @@ public class SpritePickerScreen extends Screen {
 	private static final int COL_BG_OUTER = 0xE60F172A;
 	private static final int COL_BG_PANEL = 0xCC1E293B;
 	private static final int COL_BG_TILE_HOVER = 0x883B82F6;
-	private static final int COL_BORDER = 0xFF334155;
 	private static final int COL_TEXT_PRIMARY = 0xFFF8FAFC;
-	private static final int COL_TEXT_MUTED = 0xFF94A3B8;
 
 	private static final int TILE_SIZE = 24;
 	private static final int TILE_GAP = 4;
@@ -255,11 +255,11 @@ public class SpritePickerScreen extends Screen {
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		graphics.fill(0, 0, this.width, this.height, 0x88000000);
-		drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER, COL_BORDER);
+		StudioScreen.drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER);
 
 		String catName = categories.isEmpty() ? "" : categories.get(activeCategoryIdx).label() + " · ";
 		graphics.text(this.font, "Atlas Sprite Picker — " + catName + filtered.size() + " sprites", panelX + 12, panelY + 13, COL_TEXT_PRIMARY);
-		drawPanel(graphics, gridX - 2, gridY - 2, gridW + 4, gridH + 4, COL_BG_PANEL, COL_BORDER);
+		StudioScreen.drawPanel(graphics, gridX - 2, gridY - 2, gridW + 4, gridH + 4, COL_BG_PANEL);
 
 		hoveredEntry = null;
 		int totalRows = (filtered.size() + cols - 1) / cols;
@@ -303,7 +303,7 @@ public class SpritePickerScreen extends Screen {
 		String footerInfo = hoveredEntry != null
 			? hoveredEntry.tag() + "  (Click: insert · Shift+Click: keep open)"
 			: "Click: insert & close · Shift+Click: insert & keep open";
-		graphics.text(this.font, footerInfo, panelX + 12, panelY + panelH - 22, hoveredEntry != null ? 0xFF4ADE80 : COL_TEXT_MUTED);
+		graphics.text(this.font, footerInfo, panelX + 12, panelY + panelH - 22, hoveredEntry != null ? 0xFF4ADE80 : COL_MUTED);
 
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
 
@@ -311,7 +311,7 @@ public class SpritePickerScreen extends Screen {
 			int tw = Math.min(panelW - 40, this.font.width(toastMessage) + 20);
 			int tx = panelX + (panelW - tw) / 2;
 			int ty = panelY + panelH - 52;
-			drawPanel(graphics, tx, ty, tw, 18, 0xEE14532D, 0xFF4ADE80);
+			StudioScreen.drawPanel(graphics, tx, ty, tw, 18, 0xEE14532D, 0xFF4ADE80);
 			graphics.centeredText(this.font, toastMessage, tx + tw / 2, ty + 5, COL_TEXT_PRIMARY);
 		}
 	}
@@ -358,13 +358,6 @@ public class SpritePickerScreen extends Screen {
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollYDelta);
 	}
 
-	private static void drawPanel(GuiGraphicsExtractor graphics, int x, int y, int w, int h, int bgColor, int borderColor) {
-		graphics.fill(x, y, x + w, y + h, bgColor);
-		graphics.fill(x, y, x + w, y + 1, borderColor);
-		graphics.fill(x, y + h - 1, x + w, y + h, borderColor);
-		graphics.fill(x, y, x + 1, y + h, borderColor);
-		graphics.fill(x + w - 1, y, x + w, y + h, borderColor);
-	}
 
 	@Override
 	public void onClose() {

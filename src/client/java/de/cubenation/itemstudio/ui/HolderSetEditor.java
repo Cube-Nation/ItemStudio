@@ -24,6 +24,8 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Reusable editor for a {@link HolderSet} of one registry, rendered into any screen or editor pane.
  * <p>
@@ -35,8 +37,6 @@ import java.util.function.Consumer;
  */
 public final class HolderSetEditor<T> {
 	private static final int COL_TEXT = 0xFFE2E8F0;
-	private static final int COL_RED = 0xFFF87171;
-	private static final int COL_ACCENT = 0xFF38BDF8;
 
 	private final ResourceKey<? extends Registry<T>> registryKey;
 	private final String noun;
@@ -71,7 +71,7 @@ public final class HolderSetEditor<T> {
 
 		// --- mode row
 		int labelW = Math.min(44, w / 5);
-		add.accept(new TextLabel(x, y, labelW, 18, Component.literal("Mode"), FormBuilder.COL_LABEL));
+		add.accept(new TextLabel(x, y, labelW, 18, Component.literal("Mode"), COL_LABEL));
 		int bw = (w - labelW - 4 - 4) / 2;
 		int bx = x + labelW + 4;
 		StyledButton tagBtn = FormBuilder.dropdownButton(font, bx, y, bw, noun + " tag", tagEntries(registries),
@@ -111,7 +111,7 @@ public final class HolderSetEditor<T> {
 					sb.appendCodePoint(cp);
 					return true;
 				});
-				add.accept(new TextLabel(x, y, w, 10, Component.literal(sb.toString()), FormBuilder.COL_MUTED));
+				add.accept(new TextLabel(x, y, w, 10, Component.literal(sb.toString()), COL_MUTED));
 				y += 10;
 			}
 			return y + 4;
@@ -132,13 +132,13 @@ public final class HolderSetEditor<T> {
 			page = 0;
 			onChange.accept(HolderSet.direct(List.of()));
 			rebuild.run();
-		}, COL_RED).withTooltipText("Remove every " + noun + " from the list");
+		}, COL_ERROR).withTooltipText("Remove every " + noun + " from the list");
 		clear.active = !list.isEmpty();
 		add.accept(clear);
 		y += 22;
 
 		if (list.isEmpty()) {
-			add.accept(new TextLabel(x, y, w, 12, Component.literal("(empty — matches no " + noun + ")"), FormBuilder.COL_MUTED));
+			add.accept(new TextLabel(x, y, w, 12, Component.literal("(empty — matches no " + noun + ")"), COL_MUTED));
 			return y + 14;
 		}
 
@@ -161,7 +161,7 @@ public final class HolderSetEditor<T> {
 				next.remove(idx);
 				onChange.accept(HolderSet.direct(next));
 				rebuild.run();
-			}, COL_RED).withTooltipText("Remove " + displayName(h) + " from the list"));
+			}, COL_ERROR).withTooltipText("Remove " + displayName(h) + " from the list"));
 			y += rowH;
 		}
 		if (paged) {
@@ -178,7 +178,7 @@ public final class HolderSetEditor<T> {
 			add.accept(prev);
 			add.accept(nextBtn);
 			add.accept(new TextLabel(x + 28, y, w - 56, 18,
-				Component.literal("Page " + (page + 1) + "/" + pages + " · " + list.size() + " " + plural), FormBuilder.COL_MUTED));
+				Component.literal("Page " + (page + 1) + "/" + pages + " · " + list.size() + " " + plural), COL_MUTED));
 			y += 22;
 		}
 		return y;

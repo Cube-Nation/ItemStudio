@@ -19,6 +19,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Reusable editor for a list of RGB colours (firework colours, fade colours, ...) inside a studio screen.
  * <p>
@@ -48,7 +50,7 @@ public final class ColorListEditor {
 		int w = form.width();
 		int y = form.y();
 
-		TextLabel heading = new TextLabel(x, y, w, 12, Component.literal(title + " (" + colors.size() + ")"), FormBuilder.COL_HEADING);
+		TextLabel heading = new TextLabel(x, y, w, 12, Component.literal(title + " (" + colors.size() + ")"), COL_HEADING);
 		if (tooltip != null) {
 			heading.setTooltip(Tooltip.create(Component.literal(tooltip)));
 		}
@@ -56,7 +58,7 @@ public final class ColorListEditor {
 		y += 14;
 
 		if (colors.isEmpty()) {
-			adder.accept(new TextLabel(x + 4, y, w - 4, 12, Component.literal("(no colours)"), FormBuilder.COL_MUTED));
+			adder.accept(new TextLabel(x + 4, y, w - 4, 12, Component.literal("(no colours)"), COL_MUTED));
 			y += 14;
 		} else {
 			int cols = Math.max(1, Math.min(4, (w + CHIP_GAP) / (MIN_CHIP_W + CHIP_GAP)));
@@ -100,12 +102,12 @@ public final class ColorListEditor {
 		hex.setMaxLength(7);
 		hex.setHint(Component.literal("#RRGGBB").withStyle(ChatFormatting.DARK_GRAY));
 		hex.setTooltip(Tooltip.create(Component.literal("Custom colour as hex, e.g. #FF8800, then press Add")));
-		hex.setResponder(t -> hex.setTextColor(t.isBlank() || parseHex(t) != null ? 0xFFE0E0E0 : FormBuilder.COL_ERROR));
+		hex.setResponder(t -> hex.setTextColor(t.isBlank() || parseHex(t) != null ? 0xFFE0E0E0 : COL_ERROR));
 		adder.accept(hex);
 		adder.accept(new StyledButton(boxX + boxW + 2, y, addBtnW, 18, Component.literal("Add"), () -> {
 			Integer rgb = parseHex(hex.getValue());
 			if (rgb == null) {
-				hex.setTextColor(FormBuilder.COL_ERROR);
+				hex.setTextColor(COL_ERROR);
 				return;
 			}
 			IntList next = new IntArrayList(colors);

@@ -1,13 +1,12 @@
 package de.cubenation.itemstudio.ui;
 
 import de.cubenation.itemstudio.editor.RegistrySearchList;
-import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -25,6 +24,8 @@ import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Full-screen studio for the {@code attribute_modifiers} component.
  * <p>
@@ -32,31 +33,19 @@ import java.util.function.UnaryOperator;
  * Right: labelled editor for every field of the selected entry: attribute, modifier id, amount, operation,
  * slot group and tooltip display (default / hidden / custom text).
  */
-public class AttributeStudioScreen extends Screen {
-	private static final int COL_BG_OUTER = 0xEE0F172A;
-	private static final int COL_BG_PANE = 0xDD111827;
-	private static final int COL_BORDER = 0xFF334155;
-	private static final int COL_TEXT = 0xFFF1F5F9;
-	private static final int COL_MUTED = 0xFF94A3B8;
-	private static final int COL_GREEN = 0xFF22C55E;
-	private static final int COL_RED = 0xFFEF4444;
+public class AttributeStudioScreen extends StudioScreen {
 	private static final int ROW_H = 24;
-	private static final int X_W = 14;
 
-	private final Screen parent;
 	private final Consumer<ItemAttributeModifiers> onSave;
 	private final List<ItemAttributeModifiers.Entry> entries;
 
 	private int selected;
-	private double listScroll = 0;
 	/** Text currently typed in the modifier-id box; may be invalid (then the entry keeps its last valid id). */
 	private String idDraft = null;
 	private int idDraftFor = -1;
 
-	private int panelX, panelY, panelW, panelH;
-	private int leftX, leftY, leftW, leftH;
-	private int rightX, rightY, rightW, rightH;
-	private int listX, listY, listW, listH;
+	private final Column details = new Column();
+	private final RowList list = addList(new ModifierList());
 
 	/** Item used for the tooltip preview in Text Studio (null = no item preview). */
 	private net.minecraft.world.item.ItemStack previewBase;
@@ -67,8 +56,7 @@ public class AttributeStudioScreen extends Screen {
 	}
 
 	public AttributeStudioScreen(Screen parent, ItemAttributeModifiers initial, Consumer<ItemAttributeModifiers> onSave) {
-		super(Component.literal("Attribute Modifiers Studio"));
-		this.parent = parent;
+		super(parent, Component.literal("Attribute Modifiers Studio"));
 		this.onSave = onSave;
 		this.entries = new ArrayList<>(initial != null ? initial.modifiers() : List.of());
 		this.selected = entries.isEmpty() ? -1 : 0;
@@ -244,45 +232,26 @@ public class AttributeStudioScreen extends Screen {
 			idDraft = null;
 			idDraftFor = selected;
 		}
-		int marginX = Math.max(8, Math.min(30, this.width / 16));
-		int marginY = Math.max(8, Math.min(20, this.height / 18));
-		panelX = marginX;
-		panelY = marginY;
-		panelW = this.width - marginX * 2;
-		panelH = this.height - marginY * 2;
-
-		int contentY = panelY + 34;
-		int contentH = panelH - 42;
-		leftW = Math.max(170, Math.min(270, (int) (panelW * 0.38)));
-		leftX = panelX + 8;
-		leftY = contentY;
-		leftH = contentH;
-		rightX = leftX + leftW + 8;
-		rightY = contentY;
-		rightW = panelX + panelW - rightX - 8;
-		rightH = contentH;
-
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose)
-			.withTooltipText("Discard all changes made in this studio"));
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70 - 98, panelY + 8, 92, 18, Component.literal("Save & Close"), () -> {
+		layoutPanel();
+		splitColumns(share(0.38, 170, 270));
+		addSaveAndCancel("Write all modifiers back to the item", () -> {
 			if (onSave != null) {
 				onSave.accept(new ItemAttributeModifiers(List.copyOf(entries)));
 			}
 			onClose();
-		}, COL_GREEN).withTooltipText("Write all modifiers back to the item"));
+		});
 
 		buildLeftPane();
-		buildRightPane();
+		details.build(rightX, rightY, rightW, rightH, selected, this::buildDetails);
 	}
 
 	private void buildLeftPane() {
 		int x = leftX + 8;
 		int w = leftW - 16;
-		this.addRenderableWidget(new TextLabel(x, leftY + 6, w, 12, Component.literal("Modifiers (" + entries.size() + ")"), FormBuilder.COL_HEADING));
-		listX = x;
-		listY = leftY + 22;
-		listW = w;
-		listH = Math.max(ROW_H * 2, leftY + leftH - listY - 52);
+		this.addRenderableWidget(new TextLabel(x, leftY + 6, w, 12, Component.literal("Modifiers (" + entries.size() + ")"), COL_HEADING));
+		int listY = leftY + 22;
+		int listH = Math.max(ROW_H * 2, leftY + leftH - listY - 52);
+		list.place(x, listY, w, listH);
 
 		int by = listY + listH + 6;
 		this.addRenderableWidget(new StyledButton(x, by, w, 18, Component.literal("+ Add modifier"), () -> {
@@ -291,18 +260,11 @@ public class AttributeStudioScreen extends Screen {
 			entries.add(entry(attr, new AttributeModifier(uniqueId(attr, slot, -1), 1.0, AttributeModifier.Operation.ADD_VALUE),
 				slot, ItemAttributeModifiers.Display.attributeModifiers()));
 			selected = entries.size() - 1;
-			listScroll = Double.MAX_VALUE;
+			list.scrollToEnd();
 			this.init();
 		}, COL_GREEN).withTooltipText("Add a new modifier (+1 Attack Damage in the main hand) and select it for editing"));
 
-		boolean has = hasSelection();
-		int by2 = by + 22;
-		int third = (w - 8) / 3;
-		StyledButton up = new StyledButton(x, by2, third, 18, Component.literal("▲ Up"), () -> move(-1))
-			.withTooltipText("Move the selected modifier up (only affects tooltip order)");
-		StyledButton down = new StyledButton(x + third + 4, by2, third, 18, Component.literal("▼ Down"), () -> move(1))
-			.withTooltipText("Move the selected modifier down");
-		StyledButton dup = new StyledButton(x + (third + 4) * 2, by2, w - (third + 4) * 2, 18, Component.literal("Duplicate"), () -> {
+		addMoveButtons(x, by + 22, w, selected, entries.size(), this::move, () -> {
 			if (!hasSelection()) return;
 			ItemAttributeModifiers.Entry e = cur();
 			AttributeModifier m = e.modifier();
@@ -310,52 +272,22 @@ public class AttributeStudioScreen extends Screen {
 			entries.add(selected + 1, entry(e.attribute(), new AttributeModifier(id, m.amount(), m.operation()), e.slot(), e.display()));
 			selected++;
 			this.init();
-		}).withTooltipText("Copy the selected modifier (gets a new unique id) — e.g. to add the same bonus for another slot");
-		up.active = has && selected > 0;
-		down.active = has && selected < entries.size() - 1;
-		dup.active = has;
-		this.addRenderableWidget(up);
-		this.addRenderableWidget(down);
-		this.addRenderableWidget(dup);
+		}, "Move the selected modifier up (only affects tooltip order)", "Move the selected modifier down",
+			"Copy the selected modifier (gets a new unique id) — e.g. to add the same bonus for another slot");
 	}
 
 	private void move(int delta) {
-		int target = selected + delta;
-		if (!hasSelection() || target < 0 || target >= entries.size()) return;
-		ItemAttributeModifiers.Entry e = entries.remove(selected);
-		entries.add(target, e);
-		selected = target;
+		selected = moveEntry(entries, selected, delta);
 		idDraftFor = selected;
 		this.init();
 	}
 
-	private int rightScroll = 0;
-	private int rightScrollFor = -1;
-	private ScrollPane rightPane;
-	private java.util.function.Consumer<net.minecraft.client.gui.components.AbstractWidget> rightAdd = this::addRenderableWidget;
-
-	private void buildRightPane() {
-		if (rightScrollFor != selected) {
-			rightScroll = 0;
-			rightScrollFor = selected;
-		}
-		rightPane = new ScrollPane(rightX, rightY, rightW, rightH);
-		rightAdd = rightPane.adder(this::addRenderableWidget);
-		int bottom = buildRightPaneContent();
-		int clamped = rightPane.finish(bottom, rightScroll, v -> { rightScroll = v; this.init(); });
-		if (clamped != rightScroll) {
-			rightScroll = clamped;
-			this.init();
-		}
-	}
-
-	/** @return the y where the content ended */
-	private int buildRightPaneContent() {
+	private int buildDetails(java.util.function.Consumer<net.minecraft.client.gui.components.AbstractWidget> add, int scroll) {
 		if (!hasSelection()) return rightY;
 		int x = rightX + 8;
 		int w = rightW - 16;
 		ItemAttributeModifiers.Entry e = cur();
-		FormBuilder form = new FormBuilder(this.font, rightAdd, x, rightY + 8 - rightScroll, w, Math.min(110, w * 2 / 5));
+		FormBuilder form = new FormBuilder(this.font, add, x, rightY + 8 - scroll, w, Math.min(110, w * 2 / 5));
 		form.heading("Modifier #" + (selected + 1));
 
 		// Attribute
@@ -379,7 +311,7 @@ public class AttributeStudioScreen extends Screen {
 				}
 			});
 		idBox.setWidth(Math.max(40, idBox.getWidth() - autoW - 4));
-		rightAdd.accept(new StyledButton(idBox.getX() + idBox.getWidth() + 4, idBox.getY(), autoW, 18, Component.literal("↻ Auto"), () -> {
+		add.accept(new StyledButton(idBox.getX() + idBox.getWidth() + 4, idBox.getY(), autoW, 18, Component.literal("↻ Auto"), () -> {
 			if (!hasSelection()) return;
 			Identifier id = uniqueId(cur().attribute(), cur().slot(), selected);
 			update(en -> entry(en.attribute(), new AttributeModifier(id, en.modifier().amount(), en.modifier().operation()), en.slot(), en.display()));
@@ -448,7 +380,7 @@ public class AttributeStudioScreen extends Screen {
 				}
 				Minecraft.getInstance().gui.setScreen(studio);
 			});
-			rightAdd.accept(new TextLabel(form.x(), form.y(), form.width(), 10,
+			add.accept(new TextLabel(form.x(), form.y(), form.width(), 10,
 				Component.literal("Preview: ").withStyle(ChatFormatting.GRAY).append(text.copy()), COL_TEXT));
 			return form.y() + 12;
 		}
@@ -500,24 +432,16 @@ public class AttributeStudioScreen extends Screen {
 	// ---------------------------------------------------------------- rendering & input
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		graphics.fill(0, 0, this.width, this.height, 0x88000000);
-		drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER);
-		graphics.text(this.font, "Attribute Modifiers Studio", panelX + 10, panelY + 13, COL_TEXT);
-		graphics.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
-		drawPanel(graphics, leftX, leftY, leftW, leftH, COL_BG_PANE);
-		drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANE);
-
-		renderList(graphics, mouseX, mouseY);
+	protected void renderBehind(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		if (!hasSelection()) {
 			graphics.text(this.font, entries.isEmpty() ? "No modifiers yet." : "Select a modifier on the left.", rightX + 10, rightY + 10, COL_MUTED);
 			graphics.text(this.font, "Use \"+ Add modifier\" to create one.", rightX + 10, rightY + 24, COL_MUTED);
 			graphics.text(this.font, this.font.plainSubstrByWidth("Saving an empty list removes the item's vanilla attributes.", rightW - 20), rightX + 10, rightY + 38, COL_MUTED);
 		}
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-		if (rightPane != null) {
-			rightPane.renderScrollbar(graphics, rightScroll);
-		}
+	}
+
+	@Override
+	protected void renderAbove(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		renderTooltipPreview(graphics, mouseX, mouseY);
 	}
 
@@ -538,94 +462,54 @@ public class AttributeStudioScreen extends Screen {
 		}
 	}
 
-	private void renderList(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-		graphics.fill(listX, listY, listX + listW, listY + listH, 0x66000000);
-		graphics.outline(listX, listY, listW, listH, COL_BORDER);
-		if (entries.isEmpty()) {
-			graphics.text(this.font, "No modifiers on this item.", listX + 6, listY + 6, COL_MUTED);
-			return;
+	private final class ModifierList extends RowList {
+		ModifierList() {
+			super(ROW_H);
 		}
-		int maxScroll = Math.max(0, entries.size() * ROW_H - (listH - 2));
-		listScroll = Math.max(0, Math.min(listScroll, maxScroll));
-		graphics.enableScissor(listX + 1, listY + 1, listX + listW - 1, listY + listH - 1);
-		boolean inList = mouseX >= listX && mouseX < listX + listW && mouseY >= listY && mouseY < listY + listH;
-		for (int i = 0; i < entries.size(); i++) {
-			int ry = listY + 1 + i * ROW_H - (int) listScroll;
-			if (ry + ROW_H < listY || ry > listY + listH) continue;
-			boolean hov = inList && mouseY >= ry && mouseY < ry + ROW_H;
-			int bg = i == selected ? 0x772563EB : hov ? 0x44334155 : 0;
-			if (bg != 0) graphics.fill(listX + 1, ry, listX + listW - 1, ry + ROW_H, bg);
-			ItemAttributeModifiers.Entry e = entries.get(i);
-			int textW = listW - X_W - 12;
-			graphics.text(this.font, this.font.plainSubstrByWidth((i + 1) + ". " + effectText(e), textW), listX + 5, ry + 3, COL_TEXT);
+
+		@Override
+		protected int size() {
+			return entries.size();
+		}
+
+		@Override
+		protected int selected() {
+			return selected;
+		}
+
+		@Override
+		protected void select(int index) {
+			selected = index;
+		}
+
+		@Override
+		protected String emptyText() {
+			return "No modifiers on this item.";
+		}
+
+		@Override
+		protected boolean removable() {
+			return true;
+		}
+
+		@Override
+		protected void remove(int index) {
+			entries.remove(index);
+			selected = selectionAfterRemove(selected, index, entries.size());
+			idDraftFor = -2;
+		}
+
+		@Override
+		protected void drawRow(GuiGraphicsExtractor g, Font font, int index, int x, int y, int w, boolean hovered) {
+			ItemAttributeModifiers.Entry e = entries.get(index);
+			int textW = w - 8;
+			g.text(font, font.plainSubstrByWidth((index + 1) + ". " + effectText(e), textW), x + 5, y + 3, COL_TEXT);
 			String sub = "[" + e.slot().getSerializedName() + "]" + switch (e.display().type()) {
 				case DEFAULT -> "";
 				case HIDDEN -> " · hidden";
 				case OVERRIDE -> " · custom text";
 			};
-			graphics.text(this.font, this.font.plainSubstrByWidth(sub, textW), listX + 5, ry + 13, COL_MUTED);
-			// explicit remove button
-			int bx = listX + listW - X_W - 4;
-			int byy = ry + (ROW_H - X_W) / 2;
-			boolean xHov = hov && mouseX >= bx && mouseX < bx + X_W && mouseY >= byy && mouseY < byy + X_W;
-			graphics.fill(bx, byy, bx + X_W, byy + X_W, xHov ? 0xCCEF4444 : 0x66EF4444);
-			graphics.centeredText(this.font, "×", bx + X_W / 2, byy + 3, COL_TEXT);
+			g.text(font, font.plainSubstrByWidth(sub, textW), x + 5, y + 13, COL_MUTED);
 		}
-		graphics.disableScissor();
-	}
-
-	@Override
-	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
-			double mx = event.x();
-			double my = event.y();
-			if (mx >= listX && mx < listX + listW && my >= listY && my < listY + listH) {
-				int idx = (int) ((my - listY - 1 + listScroll) / ROW_H);
-				if (idx >= 0 && idx < entries.size()) {
-					int ry = listY + 1 + idx * ROW_H - (int) listScroll;
-					int bx = listX + listW - X_W - 4;
-					int byy = ry + (ROW_H - X_W) / 2;
-					if (mx >= bx && mx < bx + X_W && my >= byy && my < byy + X_W) {
-						entries.remove(idx);
-						if (selected >= entries.size() || selected > idx) selected--;
-						if (selected < 0 && !entries.isEmpty()) selected = 0;
-						idDraftFor = -2;
-					} else {
-						selected = idx;
-					}
-					this.init();
-					return true;
-				}
-			}
-		}
-		return super.mouseClicked(event, doubleClick);
-	}
-
-	@Override
-	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		if (mouseX >= listX && mouseX <= listX + listW && mouseY >= listY && mouseY <= listY + listH) {
-			int maxScroll = Math.max(0, entries.size() * ROW_H - (listH - 2));
-			listScroll = Math.max(0, Math.min(maxScroll, listScroll - scrollY * ROW_H));
-			return true;
-		}
-		if (rightPane != null && rightPane.contains(mouseX, mouseY) && rightPane.maxScroll() > 0) {
-			int next = rightPane.scrollBy(rightScroll, scrollY);
-			if (next != rightScroll) {
-				rightScroll = next;
-				this.init();
-			}
-			return true;
-		}
-		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
-	}
-
-	@Override
-	public void onClose() {
-		Minecraft.getInstance().gui.setScreen(parent);
-	}
-
-	private static void drawPanel(GuiGraphicsExtractor g, int x, int y, int w, int h, int bg) {
-		g.fill(x, y, x + w, y + h, bg);
-		g.outline(x, y, w, h, COL_BORDER);
 	}
 }

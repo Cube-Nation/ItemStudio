@@ -9,6 +9,8 @@ import net.minecraft.world.item.ItemStack;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * One item slot (a remainder, the item in a frame, a hover item, …) with the usual {@link SlotBoard} controls:
  * put an item from your inventory or the search into it, change its count, edit its components.

@@ -9,12 +9,13 @@ import net.minecraft.network.chat.Component;
 
 import java.util.function.Consumer;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Flat slider for an angle from -180° to 180°: click or drag to set, mouse wheel for 1° steps (with Shift 15°).
  * The value is reported while dragging, so a preview can follow.
  */
 public final class AngleSlider extends AbstractWidget {
-	private static final int COL_FRAME = 0xFF334155;
 	private static final int COL_BG = 0xFF0B1120;
 
 	private final String label;
@@ -72,7 +73,7 @@ public final class AngleSlider extends AbstractWidget {
 	protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
 		var font = Minecraft.getInstance().font;
 		int x = getX(), y = getY(), w = getWidth(), h = getHeight();
-		g.fill(x, y, x + w, y + h, isHovered() ? 0xFF475569 : COL_FRAME);
+		g.fill(x, y, x + w, y + h, isHovered() ? 0xFF475569 : COL_BORDER);
 		g.fill(x + 1, y + 1, x + w - 1, y + h - 1, COL_BG);
 		int mid = x + w / 2;
 		int pos = x + 3 + Math.round((value + 180f) / 360f * (w - 6));

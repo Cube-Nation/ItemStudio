@@ -16,16 +16,14 @@ import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Settings (opened from Mod Menu or a button's menu), split into tabs. Each setting is its name, one short dimmed
  * line and its control on the right (a switch, a value button or "Choose…"); details are in the row's tooltip.
  * Scrolls on small screens.
  */
 public class ModConfigScreen extends Screen {
-	private static final int COL_BG = 0xEE0F172A;
-	private static final int COL_BORDER = 0xFF334155;
-	private static final int COL_ACCENT = 0xFF38BDF8;
-	private static final int COL_NAME = 0xFFF1F5F9;
 	private static final int COL_DESC = 0xFF708199;
 	private static final int CONTROL_W = 84;
 
@@ -160,7 +158,7 @@ public class ModConfigScreen extends Screen {
 		/** Name and description beside a control of this width; returns the row's top. */
 		private int describe(String name, String desc, String details, int controlW) {
 			int startY = y[0];
-			texts.add(new Text(Component.literal(name).withStyle(s -> s.withBold(true)).getVisualOrderText(), left, y[0], COL_NAME));
+			texts.add(new Text(Component.literal(name).withStyle(s -> s.withBold(true)).getVisualOrderText(), left, y[0], COL_TEXT));
 			y[0] += 11;
 			for (FormattedCharSequence line : font.split(Component.literal(desc), right - controlW - 10 - left)) {
 				texts.add(new Text(line, left, y[0], COL_DESC));
@@ -196,9 +194,9 @@ public class ModConfigScreen extends Screen {
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
 		g.fill(0, 0, this.width, this.height, 0x88000000);
-		g.fill(panelX, panelY, panelX + panelW, panelY + panelH, COL_BG);
+		g.fill(panelX, panelY, panelX + panelW, panelY + panelH, COL_BG_OUTER);
 		g.outline(panelX, panelY, panelW, panelH, COL_BORDER);
-		g.text(this.font, "Settings", panelX + 10, panelY + 11, COL_NAME);
+		g.text(this.font, "Settings", panelX + 10, panelY + 11, COL_TEXT);
 		g.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
 		pane.enableScissor(g);
 		for (Text t : texts) g.text(this.font, t.line(), t.x(), t.y(), t.color(), false);

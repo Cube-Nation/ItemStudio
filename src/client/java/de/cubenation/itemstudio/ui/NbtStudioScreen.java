@@ -3,8 +3,8 @@ package de.cubenation.itemstudio.ui;
 import de.cubenation.itemstudio.editor.RegistrySearchList;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
@@ -37,6 +37,8 @@ import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * NBT tree studio for {@code custom_data}-like components.
  * <p>
@@ -45,7 +47,7 @@ import java.util.regex.Pattern;
  * live-validated value editing per type, "add child" with a type dropdown (compounds and lists), SNBT editing of any
  * node, copy and an explicit remove button.
  */
-public class NbtStudioScreen extends Screen {
+public class NbtStudioScreen extends StudioScreen {
 	private record TreeNode(String path, String parentPath, String key, Tag tag, Tag parentTag, int listIdx, int depth,
 							boolean expandable, boolean expanded) {
 	}
@@ -111,20 +113,9 @@ public class NbtStudioScreen extends Screen {
 		}
 	}
 
-	private static final int COL_BG_OUTER = 0xEE0F172A;
-	private static final int COL_BG_PANE = 0xDD111827;
-	private static final int COL_BORDER = 0xFF334155;
-	private static final int COL_TEXT_PRIMARY = 0xFFF1F5F9;
-	private static final int COL_TEXT_MUTED = 0xFF94A3B8;
-	private static final int COL_ACCENT_BLUE = 0xFF3B82F6;
-	private static final int COL_ACCENT_GREEN = 0xFF22C55E;
-	private static final int COL_ACCENT_RED = 0xFFEF4444;
-	private static final int COL_WARN = 0xFFFBBF24;
 	private static final int ROW_H = 16;
 	private static final Pattern SIMPLE_KEY = Pattern.compile("[A-Za-z0-9_\\-+]+");
 
-	private final Screen parent;
-	private final String titleText;
 	private final Consumer<CompoundTag> onSave;
 	private final CompoundTag rootTag;
 
@@ -147,15 +138,11 @@ public class NbtStudioScreen extends Screen {
 	private String statusMsg = null;
 	private long statusUntilMs = 0;
 
-	private int panelX, panelY, panelW, panelH;
-	private int leftX, leftY, leftW, leftH;
-	private int rightX, rightY, rightW, rightH;
 	private int treeY, treeH;
+	private final Column editor = new Column();
 
 	public NbtStudioScreen(Screen parent, String titleText, CompoundTag initial, Consumer<CompoundTag> onSave) {
-		super(Component.literal(titleText));
-		this.parent = parent;
-		this.titleText = titleText;
+		super(parent, Component.literal(titleText + "  ·  NBT Studio"));
 		this.onSave = onSave;
 		this.rootTag = initial != null ? initial.copy() : new CompoundTag();
 		this.expandedPaths.add("root");
@@ -240,30 +227,12 @@ public class NbtStudioScreen extends Screen {
 		this.clearWidgets();
 		rebuildTree();
 
-		int marginX = Math.max(8, Math.min(30, this.width / 16));
-		int marginY = Math.max(8, Math.min(20, this.height / 18));
-		panelX = marginX;
-		panelY = marginY;
-		panelW = this.width - marginX * 2;
-		panelH = this.height - marginY * 2;
-
-		int contentY = panelY + 34;
-		int contentH = panelH - 42;
-		leftW = Math.max(150, Math.min(280, (int) (panelW * 0.36)));
-		leftX = panelX + 8;
-		leftY = contentY;
-		leftH = contentH;
-		rightX = leftX + leftW + 8;
-		rightY = contentY;
-		rightW = panelX + panelW - rightX - 8;
-		rightH = contentH;
-
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose)
-			.withTooltipText("Discard all changes made in this studio"));
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70 - 98, panelY + 8, 92, 18, Component.literal("Save & Close"), () -> {
+		layoutPanel();
+		splitColumns(share(0.36, 150, 280));
+		addSaveAndCancel("Write the NBT back to the item", () -> {
 			if (onSave != null) onSave.accept(rootTag.copy());
 			this.onClose();
-		}, COL_ACCENT_GREEN).withTooltipText("Write the NBT back to the item"));
+		});
 
 		EditBox searchBox = new EditBox(this.font, leftX + 6, leftY + 6, leftW - 12, 17, Component.literal("Search"));
 		searchBox.setHint(Component.literal("Filter keys / values…"));
@@ -280,41 +249,26 @@ public class NbtStudioScreen extends Screen {
 		treeH = Math.max(40, leftH - 33);
 
 		TreeNode sel = findSelectedNode();
-		rightPane = null;
-		if (sel != null) {
-			String scrollKey = sel.path() + (snbtMode ? "#snbt" : "");
-			if (!scrollKey.equals(rightScrollFor)) {
-				rightScroll = 0;
-				rightScrollFor = scrollKey;
-			}
+		if (sel == null) {
+			editor.hide();
+		} else {
 			// the node editor keeps its bottom utility row fixed below the scrolling area
-			rightPane = new ScrollPane(rightX, rightY, rightW, snbtMode ? rightH : rightH - 28);
-			rightAdd = rightPane.adder(this::addRenderableWidget);
-			int bottom = snbtMode ? buildSnbtEditor(sel) : buildNodeEditor(sel);
-			int clamped = rightPane.finish(bottom, rightScroll, v -> { rightScroll = v; this.init(); });
-			if (clamped != rightScroll) {
-				rightScroll = clamped;
-				this.init();
-			}
+			editor.build(rightX, rightY, rightW, snbtMode ? rightH : rightH - 28, sel.path() + (snbtMode ? "#snbt" : ""),
+				(add, scroll) -> snbtMode ? buildSnbtEditor(sel, add, scroll) : buildNodeEditor(sel, add, scroll));
 		}
 	}
 
-	private int rightScroll = 0;
-	private String rightScrollFor = null;
-	private ScrollPane rightPane;
-	private java.util.function.Consumer<net.minecraft.client.gui.components.AbstractWidget> rightAdd = this::addRenderableWidget;
-
 	private void errorLine(FormBuilder form, Supplier<String> error) {
-		rightAdd.accept(new TextLabel(form.x(), form.y() - 3, form.width(), 10,
-			() -> error.get() == null ? null : Component.literal("✗ " + de.cubenation.itemstudio.ComponentCodecHelper.shortError(error.get())), FormBuilder.COL_ERROR));
+		form.adder().accept(new TextLabel(form.x(), form.y() - 3, form.width(), 10,
+			() -> error.get() == null ? null : Component.literal("✗ " + de.cubenation.itemstudio.ComponentCodecHelper.shortError(error.get())), COL_ERROR));
 		form.gap(9);
 	}
 
 	/** @return the y where the scrolling content ended */
-	private int buildNodeEditor(TreeNode sel) {
+	private int buildNodeEditor(TreeNode sel, Consumer<AbstractWidget> add, int scroll) {
 		int x = rightX + 6;
 		int w = rightW - 12;
-		FormBuilder form = new FormBuilder(this.font, rightAdd, x, rightY + 6 - rightScroll, w, Math.min(84, w * 2 / 5));
+		FormBuilder form = new FormBuilder(this.font, add, x, rightY + 6 - scroll, w, Math.min(84, w * 2 / 5));
 		Kind kind = Kind.of(sel.tag());
 		form.heading(sel.path());
 		form.note("Type: " + (kind == null ? sel.tag().getType().getPrettyName() : kind.label + " — " + kind.description));
@@ -342,8 +296,8 @@ public class NbtStudioScreen extends Screen {
 					showStatus("Renamed to " + nk);
 					this.init();
 				}
-			}, COL_ACCENT_BLUE).withTooltipText("Apply the new key name");
-			rightAdd.accept(rename);
+			}, COL_BLUE).withTooltipText("Apply the new key name");
+			add.accept(rename);
 			errorLine(form, () -> keyError);
 		} else if (sel.parentTag() instanceof ListTag) {
 			form.note("List element #" + sel.listIdx() + " (list elements have no key).");
@@ -382,7 +336,7 @@ public class NbtStudioScreen extends Screen {
 			select(sel.parentPath() == null ? "root" : sel.parentPath());
 			showStatus("Removed " + sel.key());
 			this.init();
-		}, COL_ACCENT_RED).withTooltipText(sel.parentTag() == null ? "The root compound cannot be removed"
+		}, COL_RED).withTooltipText(sel.parentTag() == null ? "The root compound cannot be removed"
 			: "Remove \"" + sel.key() + "\"" + (kind != null && kind.container() ? " and everything inside it" : ""));
 		remove.active = sel.parentTag() != null;
 		this.addRenderableWidget(remove);
@@ -408,7 +362,7 @@ public class NbtStudioScreen extends Screen {
 				rebuildTree();
 			} catch (IllegalArgumentException e) {
 				valueError = e.getMessage();
-				box.setTextColor(FormBuilder.COL_ERROR);
+				box.setTextColor(COL_ERROR);
 			}
 		});
 		errorLine(form, () -> valueError);
@@ -470,7 +424,7 @@ public class NbtStudioScreen extends Screen {
 			}
 		});
 		if (isList && listElem != null && draftNewKind != listElem) {
-			rightAdd.accept(new TextLabel(form.x(), form.y() - 3, form.width(), 10,
+			form.adder().accept(new TextLabel(form.x(), form.y() - 3, form.width(), 10,
 				Component.literal("⚠ Differs from the list's element type (" + listElem.label + ")"), COL_WARN));
 			form.gap(9);
 		}
@@ -486,20 +440,20 @@ public class NbtStudioScreen extends Screen {
 					val.setTextColor(0xFFE0E0E0);
 				} catch (IllegalArgumentException ex) {
 					addError = ex.getMessage();
-					val.setTextColor(FormBuilder.COL_ERROR);
+					val.setTextColor(COL_ERROR);
 				}
 			});
 		}
 		errorLine(form, () -> addError);
 		form.button(isList ? "+ Add element" : "+ Add child", isList ? "Append the new element to the end of this list" : "Add the new entry to this compound",
-			COL_ACCENT_GREEN, () -> addChildTo(sel));
+			COL_GREEN, () -> addChildTo(sel));
 	}
 
 	/** @return the y where the content ended */
-	private int buildSnbtEditor(TreeNode sel) {
+	private int buildSnbtEditor(TreeNode sel, Consumer<AbstractWidget> add, int scroll) {
 		int x = rightX + 6;
 		int w = rightW - 12;
-		FormBuilder form = new FormBuilder(this.font, rightAdd, x, rightY + 6 - rightScroll, w);
+		FormBuilder form = new FormBuilder(this.font, add, x, rightY + 6 - scroll, w);
 		form.heading("SNBT: " + sel.path());
 		form.note(sel.parentTag() == null
 			? "Edit the whole root as SNBT. It must be a compound { … }."
@@ -513,11 +467,11 @@ public class NbtStudioScreen extends Screen {
 			draftSnbt = t;
 			snbtError = null;
 		});
-		rightAdd.accept(box);
+		add.accept(box);
 		form.gap(24);
 		errorLine(form, () -> snbtError);
 		int bw = (w - 4) / 2;
-		rightAdd.accept(new StyledButton(x, form.y(), bw, 18, Component.literal("Apply SNBT"), () -> {
+		add.accept(new StyledButton(x, form.y(), bw, 18, Component.literal("Apply SNBT"), () -> {
 			Tag parsed;
 			try {
 				parsed = TagParser.create(NbtOps.INSTANCE).parseFully(draftSnbt);
@@ -540,8 +494,8 @@ public class NbtStudioScreen extends Screen {
 			snbtError = null;
 			showStatus("Applied SNBT");
 			this.init();
-		}, COL_ACCENT_GREEN).withTooltipText("Parse the text and replace the entry"));
-		rightAdd.accept(new StyledButton(x + bw + 4, form.y(), w - bw - 4, 18, Component.literal("Back"), () -> {
+		}, COL_GREEN).withTooltipText("Parse the text and replace the entry"));
+		add.accept(new StyledButton(x + bw + 4, form.y(), w - bw - 4, 18, Component.literal("Back"), () -> {
 			snbtMode = false;
 			draftSnbt = null;
 			snbtError = null;
@@ -726,25 +680,18 @@ public class NbtStudioScreen extends Screen {
 	// ---------------------------------------------------------------- rendering & input
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		graphics.fill(0, 0, this.width, this.height, 0x88000000);
-		drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER, COL_BORDER);
-		graphics.text(this.font, titleText + "  ·  NBT Studio", panelX + 10, panelY + 13, COL_TEXT_PRIMARY);
-		graphics.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
-		drawPanel(graphics, leftX, leftY, leftW, leftH, COL_BG_PANE, COL_BORDER);
-		drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANE, COL_BORDER);
+	protected void renderBehind(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		renderTree(graphics, mouseX, mouseY);
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-		if (rightPane != null) {
-			rightPane.renderScrollbar(graphics, rightScroll);
-		}
+	}
 
+	@Override
+	protected void renderAbove(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		if (statusMsg != null && System.currentTimeMillis() < statusUntilMs) {
 			int tw = Math.min(panelW - 40, this.font.width(statusMsg) + 18);
 			int tx = panelX + (panelW - tw) / 2;
 			int ty = panelY + 8;
-			drawPanel(graphics, tx, ty, tw, 18, 0xEE14532D, COL_ACCENT_GREEN);
-			graphics.centeredText(this.font, statusMsg, tx + tw / 2, ty + 5, COL_TEXT_PRIMARY);
+			drawPanel(graphics, tx, ty, tw, 18, 0xEE14532D, COL_GREEN);
+			graphics.centeredText(this.font, statusMsg, tx + tw / 2, ty + 5, COL_TEXT);
 		}
 	}
 
@@ -754,7 +701,7 @@ public class NbtStudioScreen extends Screen {
 		int maxScroll = Math.max(0, visibleNodes.size() * ROW_H - treeH);
 		treeScroll = Math.max(0, Math.min(treeScroll, maxScroll));
 		if (visibleNodes.size() <= 1 && !searchQuery.isBlank()) {
-			graphics.text(this.font, "No matches.", lx + 6, treeY + ROW_H + 4, COL_TEXT_MUTED);
+			graphics.text(this.font, "No matches.", lx + 6, treeY + ROW_H + 4, COL_MUTED);
 		}
 		graphics.enableScissor(lx, treeY, lx + lw, treeY + treeH);
 		for (int i = 0; i < visibleNodes.size(); i++) {
@@ -770,15 +717,15 @@ public class NbtStudioScreen extends Screen {
 			}
 			int indent = lx + 3 + n.depth() * 9;
 			if (n.expandable()) {
-				graphics.text(this.font, n.expanded() ? "▾" : "▸", indent, ry + 4, COL_TEXT_PRIMARY);
+				graphics.text(this.font, n.expanded() ? "▾" : "▸", indent, ry + 4, COL_TEXT);
 			}
 			Kind k = Kind.of(n.tag());
 			String badge = k == null ? "?" : k.badge;
 			int bx = indent + 9;
-			graphics.text(this.font, badge, bx, ry + 4, k == null ? COL_TEXT_MUTED : k.color);
+			graphics.text(this.font, badge, bx, ry + 4, k == null ? COL_MUTED : k.color);
 			int kx = bx + Math.max(this.font.width(badge), this.font.width("short")) + 4;
 			String label = n.key() + ": " + preview(n.tag());
-			graphics.text(this.font, this.font.plainSubstrByWidth(label, Math.max(20, (lx + lw - 4) - kx)), kx, ry + 4, COL_TEXT_PRIMARY);
+			graphics.text(this.font, this.font.plainSubstrByWidth(label, Math.max(20, (lx + lw - 4) - kx)), kx, ry + 4, COL_TEXT);
 		}
 		graphics.disableScissor();
 	}
@@ -816,27 +763,6 @@ public class NbtStudioScreen extends Screen {
 				return true;
 			}
 		}
-		if (rightPane != null && rightPane.contains(mouseX, mouseY) && rightPane.maxScroll() > 0) {
-			int next = rightPane.scrollBy(rightScroll, scrollY);
-			if (next != rightScroll) {
-				rightScroll = next;
-				this.init();
-			}
-			return true;
-		}
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
-	}
-
-	@Override
-	public void onClose() {
-		Minecraft.getInstance().gui.setScreen(parent);
-	}
-
-	private static void drawPanel(GuiGraphicsExtractor g, int x, int y, int w, int h, int bg, int border) {
-		g.fill(x, y, x + w, y + h, bg);
-		g.fill(x, y, x + w, y + 1, border);
-		g.fill(x, y + h - 1, x + w, y + h, border);
-		g.fill(x, y, x + 1, y + h, border);
-		g.fill(x + w - 1, y, x + w, y + h, border);
 	}
 }

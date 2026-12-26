@@ -2,8 +2,9 @@ package de.cubenation.itemstudio.ui;
 
 import de.cubenation.itemstudio.editor.RegistrySearchList;
 import com.mojang.blaze3d.platform.InputConstants;
-import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.Holder;
@@ -21,6 +22,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
+
+import static de.cubenation.itemstudio.ui.StudioColors.*;
 
 /**
  * Studio for the {@code blocks_attacks} component (shield behaviour).
@@ -28,18 +32,10 @@ import java.util.function.Consumer;
  * Left (tabs): blocking timing, sounds and shield durability / which damage bypasses blocking.
  * Right: the ordered list of damage reductions and an editor for the selected one.
  */
-public class BlocksAttacksStudioScreen extends Screen {
-	private static final int COL_BG_OUTER = 0xEE0F172A;
-	private static final int COL_BG_PANE = 0xDD111827;
-	private static final int COL_BORDER = 0xFF334155;
-	private static final int COL_TEXT = 0xFFF1F5F9;
-	private static final int COL_MUTED = 0xFF94A3B8;
-	private static final int COL_GREEN = 0xFF22C55E;
-	private static final int COL_RED = 0xFFEF4444;
+public class BlocksAttacksStudioScreen extends StudioScreen {
 	private static final int ROW_H = 20;
 	private static final String NONE = "<none>";
 
-	private final Screen parent;
 	private final HolderLookup.Provider registries;
 	private final Consumer<BlocksAttacks> onSave;
 
@@ -53,24 +49,16 @@ public class BlocksAttacksStudioScreen extends Screen {
 
 	private int tab = 0;
 	private int selected;
-	private double listScroll = 0;
 	private final HolderSetEditor<DamageType> bypassEditor = new HolderSetEditor<>(Registries.DAMAGE_TYPE, "damage type");
 	private final HolderSetEditor<DamageType> typeEditor = new HolderSetEditor<>(Registries.DAMAGE_TYPE, "damage type");
 
-	private int panelX, panelY, panelW, panelH;
-	private int leftX, leftY, leftW, leftH;
-	private int rightX, rightY, rightW, rightH;
-	private int listX, listY, listW, listH;
-	private int leftScroll = 0;
-	private int leftScrollFor = -1;
-	private ScrollPane leftPane;
-	private int rightScroll = 0;
-	private int rightScrollFor = -1;
-	private ScrollPane rightPane;
+	private final Column general = new Column();
+	private final Column reduction = new Column();
+	/** It is inside the scrolling right column, so this class draws, scrolls and clicks it itself. */
+	private final RowList list = new ReductionList();
 
 	public BlocksAttacksStudioScreen(Screen parent, HolderLookup.Provider registries, BlocksAttacks initial, Consumer<BlocksAttacks> onSave) {
-		super(Component.literal("Blocks Attacks Studio"));
-		this.parent = parent;
+		super(parent, Component.literal("Blocks Attacks Studio"));
 		this.registries = registries;
 		this.onSave = onSave;
 		BlocksAttacks b = initial != null ? initial : defaultValue();
@@ -95,33 +83,17 @@ public class BlocksAttacksStudioScreen extends Screen {
 	@Override
 	protected void init() {
 		this.clearWidgets();
-		int marginX = Math.max(8, Math.min(30, this.width / 16));
-		int marginY = Math.max(8, Math.min(20, this.height / 18));
-		panelX = marginX;
-		panelY = marginY;
-		panelW = this.width - marginX * 2;
-		panelH = this.height - marginY * 2;
-
-		int contentY = panelY + 34;
-		int contentH = panelH - 42;
-		leftW = Math.max(200, Math.min(320, (int) (panelW * 0.46)));
-		leftX = panelX + 8;
-		leftY = contentY;
-		leftH = contentH;
-		rightX = leftX + leftW + 8;
-		rightY = contentY;
-		rightW = panelX + panelW - rightX - 8;
-		rightH = contentH;
-
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose)
-			.withTooltipText("Discard all changes made in this studio"));
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70 - 98, panelY + 8, 92, 18, Component.literal("Save & Close"), () -> {
+		layoutPanel();
+		splitColumns(share(0.46, 200, 320));
+		addSaveAndCancel("Write the changes back to the item", () -> {
 			onSave.accept(build());
 			onClose();
-		}, COL_GREEN).withTooltipText("Write the changes back to the item"));
+		});
 
-		buildLeftPane();
-		buildRightPane();
+		addTabs();
+		// the tab buttons stay fixed; only the form below them scrolls
+		general.build(leftX, leftY + 28, leftW, leftH - 28, tab, this::buildGeneral);
+		reduction.build(rightX, rightY, rightW, rightH, selected, this::buildReduction);
 	}
 
 	private BlocksAttacks build() {
@@ -131,7 +103,7 @@ public class BlocksAttacksStudioScreen extends Screen {
 
 	// ---------------------------------------------------------------- left pane
 
-	private void buildLeftPane() {
+	private void addTabs() {
 		int x = leftX + 8;
 		int w = leftW - 16;
 		int half = (w - 4) / 2;
@@ -146,24 +118,13 @@ public class BlocksAttacksStudioScreen extends Screen {
 				this.init();
 			}, 0xFF38BDF8).setHighlighted(tab == i).withTooltipText(tips[i]));
 		}
-		if (leftScrollFor != tab) {
-			leftScroll = 0;
-			leftScrollFor = tab;
-		}
-		// the tab buttons stay fixed; only the form below them scrolls
-		leftPane = new ScrollPane(leftX, leftY + 28, leftW, leftH - 28);
-		java.util.function.Consumer<net.minecraft.client.gui.components.AbstractWidget> leftAdd = leftPane.adder(this::addRenderableWidget);
-		FormBuilder form = new FormBuilder(this.font, leftAdd, x, leftY + 32 - leftScroll, w, Math.min(120, w / 2));
-		int bottom = buildLeftForm(form, leftAdd, x, w);
-		int clamped = leftPane.finish(bottom, leftScroll, v -> { leftScroll = v; this.init(); });
-		if (clamped != leftScroll) {
-			leftScroll = clamped;
-			this.init();
-		}
 	}
 
 	/** @return the y where the content ended */
-	private int buildLeftForm(FormBuilder form, java.util.function.Consumer<net.minecraft.client.gui.components.AbstractWidget> leftAdd, int x, int w) {
+	private int buildGeneral(Consumer<AbstractWidget> add, int scroll) {
+		int x = leftX + 8;
+		int w = leftW - 16;
+		FormBuilder form = new FormBuilder(this.font, add, x, leftY + 32 - scroll, w, Math.min(120, w / 2));
 		if (tab == 0) {
 			form.heading("Blocking");
 			form.number("Block delay (s)", "How long the use button must be held before the item starts blocking. Shield: 0.25. "
@@ -206,8 +167,8 @@ public class BlocksAttacksStudioScreen extends Screen {
 			});
 			if (on) {
 				// page size follows the pane height (independent of the scroll), but always shows at least 3 rows
-				int maxY = Math.max(leftY + leftH - 8 - leftScroll, form.y() + 126);
-				return bypassEditor.build(this.font, leftAdd, registries, x, form.y(), w, maxY,
+				int maxY = Math.max(leftY + leftH - 8 - scroll, form.y() + 126);
+				return bypassEditor.build(this.font, add, registries, x, form.y(), w, maxY,
 					bypassedBy.get(), set -> bypassedBy = Optional.of(set), this::init);
 			}
 		}
@@ -231,36 +192,19 @@ public class BlocksAttacksStudioScreen extends Screen {
 
 	// ---------------------------------------------------------------- right pane
 
-	private void buildRightPane() {
-		if (rightScrollFor != selected) {
-			rightScroll = 0;
-			rightScrollFor = selected;
-		}
-		rightPane = new ScrollPane(rightX, rightY, rightW, rightH);
-		int bottom = buildRightPaneContent(rightPane.adder(this::addRenderableWidget));
-		int clamped = rightPane.finish(bottom, rightScroll, v -> { rightScroll = v; this.init(); });
-		if (clamped != rightScroll) {
-			rightScroll = clamped;
-			this.init();
-		}
-	}
-
 	/** @return the y where the content ended */
-	private int buildRightPaneContent(java.util.function.Consumer<net.minecraft.client.gui.components.AbstractWidget> rightAdd) {
+	private int buildReduction(Consumer<AbstractWidget> add, int scroll) {
 		int x = rightX + 8;
 		int w = rightW - 16;
-		FormBuilder head = new FormBuilder(this.font, rightAdd, x, rightY + 8 - rightScroll, w);
+		FormBuilder head = new FormBuilder(this.font, add, x, rightY + 8 - scroll, w);
 		head.heading("Damage reductions (" + reductions.size() + ")");
-		listX = x;
-		listY = head.y();
-		listW = w;
-		listH = ROW_H * 3 + 2;
+		list.place(x, head.y(), w, ROW_H * 3 + 2);
 
-		int by = listY + listH + 4;
+		int by = list.y() + list.height() + 4;
 		int n = 5;
 		int bw = (w - 4 * (n - 1)) / n;
 		boolean has = selected >= 0 && selected < reductions.size();
-		StyledButton add = new StyledButton(x, by, bw, 18, Component.literal("+ Add"), () -> {
+		StyledButton plus = new StyledButton(x, by, bw, 18, Component.literal("+ Add"), () -> {
 			reductions.add(new BlocksAttacks.DamageReduction(90f, Optional.empty(), 0f, 1f));
 			selected = reductions.size() - 1;
 			typeEditor.resetPage();
@@ -289,18 +233,18 @@ public class BlocksAttacksStudioScreen extends Screen {
 		up.active = has && selected > 0;
 		down.active = has && selected < reductions.size() - 1;
 		rm.active = has;
-		rightAdd.accept(add);
-		rightAdd.accept(dup);
-		rightAdd.accept(up);
-		rightAdd.accept(down);
-		rightAdd.accept(rm);
+		add.accept(plus);
+		add.accept(dup);
+		add.accept(up);
+		add.accept(down);
+		add.accept(rm);
 
 		if (!has) {
 			// room for the hint text drawn below the buttons when the list is empty
 			return reductions.isEmpty() ? by + 50 : by + 22;
 		}
 		BlocksAttacks.DamageReduction r = reductions.get(selected);
-		FormBuilder form = new FormBuilder(this.font, rightAdd, x, by + 24, w);
+		FormBuilder form = new FormBuilder(this.font, add, x, by + 24, w);
 		form.heading("Reduction #" + (selected + 1));
 		form.number("Angle (°)", "How far to the side an attack may come from and still be blocked, measured from the "
 				+ "direction you are looking. Shield: 90 (whole front half). 180 = from every direction.",
@@ -324,26 +268,22 @@ public class BlocksAttacksStudioScreen extends Screen {
 		});
 		if (!allTypes) {
 			// page size follows the pane height (independent of the scroll), but always shows at least 3 rows
-			int maxY = Math.max(rightY + rightH - 8 - rightScroll, form.y() + 126);
-			return typeEditor.build(this.font, rightAdd, registries, x, form.y(), w, maxY, r.type().get(),
+			int maxY = Math.max(rightY + rightH - 8 - scroll, form.y() + 126);
+			return typeEditor.build(this.font, add, registries, x, form.y(), w, maxY, r.type().get(),
 				set -> replace(cur -> new BlocksAttacks.DamageReduction(cur.horizontalBlockingAngle(), Optional.of(set), cur.base(), cur.factor())),
 				this::init);
 		}
 		return form.y();
 	}
 
-	private void replace(java.util.function.UnaryOperator<BlocksAttacks.DamageReduction> op) {
+	private void replace(UnaryOperator<BlocksAttacks.DamageReduction> op) {
 		if (selected >= 0 && selected < reductions.size()) {
 			reductions.set(selected, op.apply(reductions.get(selected)));
 		}
 	}
 
 	private void move(int delta) {
-		int target = selected + delta;
-		if (selected < 0 || target < 0 || target >= reductions.size()) return;
-		BlocksAttacks.DamageReduction r = reductions.remove(selected);
-		reductions.add(target, r);
-		selected = target;
+		selected = moveEntry(reductions, selected, delta);
 		this.init();
 	}
 
@@ -364,109 +304,68 @@ public class BlocksAttacksStudioScreen extends Screen {
 	// ---------------------------------------------------------------- rendering & input
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		graphics.fill(0, 0, this.width, this.height, 0x88000000);
-		drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER);
-		graphics.text(this.font, "Blocks Attacks Studio", panelX + 10, panelY + 13, COL_TEXT);
-		graphics.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
-		drawPanel(graphics, leftX, leftY, leftW, leftH, COL_BG_PANE);
-		drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANE);
-		if (rightPane != null) {
-			rightPane.enableScissor(graphics);
-		}
-		renderList(graphics, mouseX, mouseY);
+	protected void renderBehind(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		reduction.pane().enableScissor(graphics);
+		list.render(graphics, this.font, mouseX, mouseY);
 		if (reductions.isEmpty()) {
-			int ty = listY + listH + 30;
+			int ty = list.y() + list.height() + 30;
 			graphics.text(this.font, "Without reductions blocking stops no damage.", rightX + 10, ty, COL_MUTED);
 			graphics.text(this.font, "Use \"+ Add\" to block attacks from the front.", rightX + 10, ty + 12, COL_MUTED);
-		}
-		if (rightPane != null) {
-			graphics.disableScissor();
-		}
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-		if (leftPane != null) {
-			leftPane.renderScrollbar(graphics, leftScroll);
-		}
-		if (rightPane != null) {
-			rightPane.renderScrollbar(graphics, rightScroll);
-		}
-	}
-
-	private void renderList(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-		graphics.fill(listX, listY, listX + listW, listY + listH, 0x66000000);
-		graphics.outline(listX, listY, listW, listH, COL_BORDER);
-		if (reductions.isEmpty()) {
-			graphics.text(this.font, "No reductions.", listX + 6, listY + 6, COL_MUTED);
-			return;
-		}
-		int maxScroll = Math.max(0, reductions.size() * ROW_H - (listH - 2));
-		listScroll = Math.max(0, Math.min(listScroll, maxScroll));
-		graphics.enableScissor(listX + 1, listY + 1, listX + listW - 1, listY + listH - 1);
-		for (int i = 0; i < reductions.size(); i++) {
-			int ry = listY + 1 + i * ROW_H - (int) listScroll;
-			if (ry + ROW_H < listY || ry > listY + listH) continue;
-			boolean hov = mouseX >= listX && mouseX < listX + listW && mouseY >= ry && mouseY < ry + ROW_H && mouseY >= listY && mouseY < listY + listH;
-			int bg = i == selected ? 0x772563EB : hov ? 0x44334155 : 0;
-			if (bg != 0) graphics.fill(listX + 1, ry, listX + listW - 1, ry + ROW_H, bg);
-			String text = (i + 1) + ". " + summarize(reductions.get(i));
-			graphics.text(this.font, this.font.plainSubstrByWidth(text, listW - 12), listX + 6, ry + 6, COL_TEXT);
 		}
 		graphics.disableScissor();
 	}
 
+	/** The list is only hit where the scrolling column shows it. */
+	private boolean columnContains(double mouseX, double mouseY) {
+		return reduction.pane() != null && reduction.pane().contains(mouseX, mouseY);
+	}
+
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
-			double mx = event.x();
-			double my = event.y();
-			if ((rightPane == null || rightPane.contains(mx, my))
-				&& mx >= listX && mx < listX + listW && my >= listY && my < listY + listH) {
-				int idx = (int) ((my - listY - 1 + listScroll) / ROW_H);
-				if (idx >= 0 && idx < reductions.size()) {
-					if (idx != selected) typeEditor.resetPage();
-					selected = idx;
-					this.init();
-					return true;
-				}
-			}
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && columnContains(event.x(), event.y())
+			&& list.mouseClicked(event.x(), event.y())) {
+			this.init();
+			return true;
 		}
 		return super.mouseClicked(event, doubleClick);
 	}
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		if ((rightPane == null || rightPane.contains(mouseX, mouseY))
-			&& mouseX >= listX && mouseX <= listX + listW && mouseY >= listY && mouseY <= listY + listH) {
-			int maxScroll = Math.max(0, reductions.size() * ROW_H - (listH - 2));
-			listScroll = Math.max(0, Math.min(maxScroll, listScroll - scrollY * ROW_H));
-			return true;
-		}
-		if (leftPane != null && leftPane.contains(mouseX, mouseY) && leftPane.maxScroll() > 0) {
-			int next = leftPane.scrollBy(leftScroll, scrollY);
-			if (next != leftScroll) {
-				leftScroll = next;
-				this.init();
-			}
-			return true;
-		}
-		if (rightPane != null && rightPane.contains(mouseX, mouseY) && rightPane.maxScroll() > 0) {
-			int next = rightPane.scrollBy(rightScroll, scrollY);
-			if (next != rightScroll) {
-				rightScroll = next;
-				this.init();
-			}
-			return true;
-		}
+		if (columnContains(mouseX, mouseY) && list.mouseScrolled(mouseX, mouseY, scrollY)) return true;
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 	}
 
-	@Override
-	public void onClose() {
-		Minecraft.getInstance().gui.setScreen(parent);
-	}
+	private final class ReductionList extends RowList {
+		ReductionList() {
+			super(ROW_H);
+		}
 
-	private static void drawPanel(GuiGraphicsExtractor g, int x, int y, int w, int h, int bg) {
-		g.fill(x, y, x + w, y + h, bg);
-		g.outline(x, y, w, h, COL_BORDER);
+		@Override
+		protected int size() {
+			return reductions.size();
+		}
+
+		@Override
+		protected int selected() {
+			return selected;
+		}
+
+		@Override
+		protected void select(int index) {
+			if (index != selected) typeEditor.resetPage();
+			selected = index;
+		}
+
+		@Override
+		protected String emptyText() {
+			return "No reductions.";
+		}
+
+		@Override
+		protected void drawRow(GuiGraphicsExtractor g, Font font, int index, int x, int y, int w, boolean hovered) {
+			String text = (index + 1) + ". " + summarize(reductions.get(index));
+			g.text(font, font.plainSubstrByWidth(text, w - 12), x + 6, y + 6, COL_TEXT);
+		}
 	}
 }

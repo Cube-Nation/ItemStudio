@@ -1,10 +1,10 @@
 package de.cubenation.itemstudio.ui;
 
 import de.cubenation.itemstudio.editor.RegistrySearchList;
-import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
@@ -25,6 +25,8 @@ import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Studio for {@code potion_contents}: every field of {@link PotionContents} is editable.
  * <p>
@@ -32,14 +34,7 @@ import java.util.function.UnaryOperator;
  * effects. Buttons below the list add / reorder / duplicate / remove the selected effect.
  * Right: a labelled editor for whatever is selected (same effect editor as the Consumable Studio).
  */
-public class PotionStudioScreen extends Screen {
-	private static final int COL_BG_OUTER = 0xEE0F172A;
-	private static final int COL_BG_PANE = 0xDD111827;
-	private static final int COL_BORDER = 0xFF334155;
-	private static final int COL_TEXT = 0xFFF1F5F9;
-	private static final int COL_MUTED = 0xFF94A3B8;
-	private static final int COL_GREEN = 0xFF22C55E;
-	private static final int COL_RED = 0xFFEF4444;
+public class PotionStudioScreen extends StudioScreen {
 	private static final int ROW_H = 20;
 	private static final String NAME_PREFIX = "item.minecraft.potion.effect.";
 	private static final String NONE_ID = "none";
@@ -48,7 +43,6 @@ public class PotionStudioScreen extends Screen {
 	/** Row index of the "Potion settings" row; effect i is shown at row i + 1. */
 	private static final int SETTINGS_ROW = 0;
 
-	private final Screen parent;
 	private final Consumer<PotionContents> onSave;
 	private Optional<Holder<Potion>> basePotion;
 	private Optional<Integer> customColor;
@@ -57,17 +51,20 @@ public class PotionStudioScreen extends Screen {
 
 	/** Selected list row: 0 = potion settings, n = effect n-1. */
 	private int selectedRow = SETTINGS_ROW;
-	private double listScroll = 0;
 	private String colorError = null;
+	/** Effects-only mode (entity data): no base potion, color or name; row 0 is just a header. */
+	private final boolean effectsOnly;
 
-	private int panelX, panelY, panelW, panelH;
-	private int leftX, leftY, leftW, leftH;
-	private int rightX, rightY, rightW, rightH;
-	private int listX, listY, listW, listH;
+	private final RowList list = addList(new EffectList());
+	private final Column editor = new Column();
 
 	public PotionStudioScreen(Screen parent, PotionContents initial, Consumer<PotionContents> onSave) {
-		super(Component.literal("Potion Studio"));
-		this.parent = parent;
+		this(parent, "Potion Studio", false, initial, onSave);
+	}
+
+	private PotionStudioScreen(Screen parent, String title, boolean effectsOnly, PotionContents initial, Consumer<PotionContents> onSave) {
+		super(parent, Component.literal(title));
+		this.effectsOnly = effectsOnly;
 		this.onSave = onSave;
 		PotionContents pc = initial != null ? initial : PotionContents.EMPTY;
 		this.basePotion = pc.potion();
@@ -76,17 +73,10 @@ public class PotionStudioScreen extends Screen {
 		this.effects.addAll(pc.customEffects());
 	}
 
-	/** Effects-only mode (entity data): no base potion, color or name; row 0 is just a header. */
-	private boolean effectsOnly;
-	private String studioTitle = "Potion Studio";
-
 	/** Edits a plain effect list, e.g. the effects a mob spawns with. */
 	public static PotionStudioScreen forEffects(Screen parent, String title, List<MobEffectInstance> initial, Consumer<List<MobEffectInstance>> onSave) {
-		PotionStudioScreen s = new PotionStudioScreen(parent, new PotionContents(Optional.empty(), Optional.empty(), initial, Optional.empty()),
+		return new PotionStudioScreen(parent, title, true, new PotionContents(Optional.empty(), Optional.empty(), initial, Optional.empty()),
 			pc -> onSave.accept(pc.customEffects()));
-		s.effectsOnly = true;
-		s.studioTitle = title;
-		return s;
 	}
 
 	private PotionContents current() {
@@ -101,73 +91,34 @@ public class PotionStudioScreen extends Screen {
 	@Override
 	protected void init() {
 		this.clearWidgets();
-		int marginX = Math.max(8, Math.min(30, this.width / 16));
-		int marginY = Math.max(8, Math.min(20, this.height / 18));
-		panelX = marginX;
-		panelY = marginY;
-		panelW = this.width - marginX * 2;
-		panelH = this.height - marginY * 2;
-
-		int contentY = panelY + 34;
-		int contentH = panelH - 42;
-		leftW = Math.max(140, Math.min(220, (int) (panelW * 0.36)));
-		leftX = panelX + 8;
-		leftY = contentY;
-		leftH = contentH;
-		rightX = leftX + leftW + 8;
-		rightY = contentY;
-		rightW = panelX + panelW - rightX - 8;
-		rightH = contentH;
+		layoutPanel();
+		splitColumns(share(0.36, 140, 220));
 
 		if (selectedRow > effects.size()) {
 			selectedRow = effects.size();
 		}
 
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose)
-			.withTooltipText("Discard all changes made in this studio"));
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70 - 98, panelY + 8, 92, 18, Component.literal("Save & Close"), () -> {
+		addSaveAndCancel("Write the potion contents back to the item", () -> {
 			if (onSave != null) {
 				onSave.accept(current());
 			}
 			onClose();
-		}, COL_GREEN).withTooltipText("Write the potion contents back to the item"));
+		});
 
 		buildLeftPane();
-		if (rightScrollFor != selectedRow) {
-			rightScroll = 0;
-			rightScrollFor = selectedRow;
-		}
-		rightPane = new ScrollPane(rightX, rightY, rightW, rightH);
-		rightAdd = rightPane.adder(this::addRenderableWidget);
-		rightForm = null;
-		if (selectedRow == SETTINGS_ROW) {
-			buildSettingsEditor();
-		} else {
-			buildEffectEditor();
-		}
-		int clamped = rightPane.finish(rightForm == null ? rightY : rightForm.y(), rightScroll, v -> { rightScroll = v; this.init(); });
-		if (clamped != rightScroll) {
-			rightScroll = clamped;
-			this.init();
-		}
+		editor.build(rightX, rightY, rightW, rightH, selectedRow,
+			selectedRow == SETTINGS_ROW ? this::buildSettingsEditor : this::buildEffectEditor);
 	}
-
-	private int rightScroll = 0;
-	private int rightScrollFor = -1;
-	private ScrollPane rightPane;
-	private FormBuilder rightForm;
-	private java.util.function.Consumer<net.minecraft.client.gui.components.AbstractWidget> rightAdd = this::addRenderableWidget;
 
 	// ---------------------------------------------------------------- left pane
 
 	private void buildLeftPane() {
 		int x = leftX + 6;
 		int w = leftW - 12;
-		this.addRenderableWidget(new TextLabel(x, leftY + 6, w, 12, Component.literal(effectsOnly ? "Effects" : "Potion & custom effects"), FormBuilder.COL_HEADING));
-		listX = x;
-		listY = leftY + 20;
-		listW = w;
-		listH = Math.max(ROW_H * 2, leftY + leftH - listY - 50);
+		this.addRenderableWidget(new TextLabel(x, leftY + 6, w, 12, Component.literal(effectsOnly ? "Effects" : "Potion & custom effects"), COL_HEADING));
+		int listY = leftY + 20;
+		int listH = Math.max(ROW_H * 2, leftY + leftH - listY - 50);
+		list.place(x, listY, w, listH);
 
 		int by = listY + listH + 4;
 		this.addRenderableWidget(FormBuilder.actionDropdown(this.font, x, by, w, "status effect to add", Choices.mobEffects(), "+ Add custom effect", false, e -> {
@@ -175,7 +126,7 @@ public class PotionStudioScreen extends Screen {
 			if (h != null) {
 				effects.add(new MobEffectInstance(h, 3600, 0));
 				selectedRow = effects.size();
-				listScroll = Double.MAX_VALUE;
+				list.scrollToEnd();
 			}
 		}).withTooltipText("Add a custom effect. Custom effects are applied in addition to the base potion's effects."));
 
@@ -215,26 +166,23 @@ public class PotionStudioScreen extends Screen {
 
 	private void move(int delta) {
 		int i = selectedEffect();
-		int target = i + delta;
-		if (i < 0 || target < 0 || target >= effects.size()) return;
-		effects.add(target, effects.remove(i));
-		selectedRow = target + 1;
+		if (i < 0) return;
+		selectedRow = moveEntry(effects, i, delta) + 1;
 		this.init();
 	}
 
 	// ---------------------------------------------------------------- right pane: potion settings
 
-	private void buildSettingsEditor() {
+	private int buildSettingsEditor(Consumer<AbstractWidget> add, int scroll) {
 		if (effectsOnly) {
-			rightForm = new FormBuilder(this.font, rightAdd, rightX + 6, rightY + 6 - rightScroll, rightW - 12);
-			rightForm.heading("Effects");
-			rightForm.note("Add effects with \"+ Add custom effect\" and select one in the list to edit its level, duration and particles.");
-			return;
+			FormBuilder info = new FormBuilder(this.font, add, rightX + 6, rightY + 6 - scroll, rightW - 12);
+			info.heading("Effects");
+			info.note("Add effects with \"+ Add custom effect\" and select one in the list to edit its level, duration and particles.");
+			return info.y();
 		}
 		int x = rightX + 6;
 		int w = rightW - 12;
-		FormBuilder form = new FormBuilder(this.font, rightAdd, x, rightY + 6 - rightScroll, w, Math.min(96, w * 2 / 5));
-		rightForm = form;
+		FormBuilder form = new FormBuilder(this.font, add, x, rightY + 6 - scroll, w, Math.min(96, w * 2 / 5));
 		form.heading("Potion settings");
 
 		String baseId = basePotion.map(Choices::id).orElse(NONE_ID);
@@ -271,11 +219,11 @@ public class PotionStudioScreen extends Screen {
 		hex.setWidth(Math.min(70, hex.getWidth() - 22));
 		int swX = hex.getX() + hex.getWidth() + 4;
 		ColorSwatch swatch = new ColorSwatch(swX, boxY + 2, 14, 14);
-		rightAdd.accept(swatch);
+		add.accept(swatch);
 		int errX = swX + 18;
 		if (boxRight - errX > 20) {
-			rightAdd.accept(new TextLabel(errX, boxY, boxRight - errX, 18,
-				() -> colorError == null ? null : Component.literal("✗ " + colorError), FormBuilder.COL_ERROR));
+			add.accept(new TextLabel(errX, boxY, boxRight - errX, 18,
+				() -> colorError == null ? null : Component.literal("✗ " + colorError), COL_ERROR));
 		}
 		hex.setResponder(t -> {
 			if (t.isBlank()) {
@@ -287,7 +235,7 @@ public class PotionStudioScreen extends Screen {
 			Integer rgb = ColorListEditor.parseHex(t);
 			if (rgb == null) {
 				colorError = "use #RRGGBB";
-				hex.setTextColor(FormBuilder.COL_ERROR);
+				hex.setTextColor(COL_ERROR);
 			} else {
 				customColor = Optional.of(rgb);
 				colorError = null;
@@ -318,6 +266,7 @@ public class PotionStudioScreen extends Screen {
 			}
 			form.note(String.join(", ", names) + ". Custom effects are applied in addition.");
 		}
+		return form.y();
 	}
 
 	private Component namePreview() {
@@ -375,13 +324,12 @@ public class PotionStudioScreen extends Screen {
 
 	// ---------------------------------------------------------------- right pane: effect editor
 
-	private void buildEffectEditor() {
+	private int buildEffectEditor(Consumer<AbstractWidget> add, int scroll) {
 		int idx = selectedEffect();
-		if (idx < 0) return;
+		if (idx < 0) return rightY;
 		int x = rightX + 6;
 		int w = rightW - 12;
-		FormBuilder form = new FormBuilder(this.font, rightAdd, x, rightY + 6 - rightScroll, w, Math.min(96, w * 2 / 5));
-		rightForm = form;
+		FormBuilder form = new FormBuilder(this.font, add, x, rightY + 6 - scroll, w, Math.min(96, w * 2 / 5));
 		MobEffectInstance inst = effects.get(idx);
 		form.heading("Custom effect #" + (idx + 1) + ": " + inst.getEffect().value().getDisplayName().getString());
 		form.dropdown("Effect", "Which status effect is applied when the potion is drunk / splashes.", Choices.mobEffects(),
@@ -408,6 +356,7 @@ public class PotionStudioScreen extends Screen {
 			v -> updateEffect(i -> copy(i.getEffect(), i.getDuration(), i.getAmplifier(), v, i.isVisible(), i.showIcon())));
 		form.toggle("Show HUD icon", "Show the effect icon in the top-right corner of the screen.", inst.showIcon(),
 			v -> updateEffect(i -> copy(i.getEffect(), i.getDuration(), i.getAmplifier(), i.isAmbient(), i.isVisible(), v)));
+		return form.y();
 	}
 
 	private void updateEffect(UnaryOperator<MobEffectInstance> op) {
@@ -433,104 +382,53 @@ public class PotionStudioScreen extends Screen {
 		return rl == null ? null : BuiltInRegistries.POTION.get(rl).map(r -> (Holder<Potion>) r).orElse(null);
 	}
 
-	// ---------------------------------------------------------------- rendering & input
+	// ---------------------------------------------------------------- rendering
 
-	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		graphics.fill(0, 0, this.width, this.height, 0x88000000);
-		drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER);
-		graphics.text(this.font, studioTitle, panelX + 10, panelY + 13, COL_TEXT);
-		graphics.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
-		drawPanel(graphics, leftX, leftY, leftW, leftH, COL_BG_PANE);
-		drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANE);
-		renderList(graphics, mouseX, mouseY);
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-		if (rightPane != null) {
-			rightPane.renderScrollbar(graphics, rightScroll);
+	/** Row 0 is "Potion settings", then one row per custom effect. */
+	private final class EffectList extends RowList {
+		EffectList() {
+			super(ROW_H);
 		}
-	}
 
-	private void renderList(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-		graphics.fill(listX, listY, listX + listW, listY + listH, 0x66000000);
-		graphics.outline(listX, listY, listW, listH, COL_BORDER);
-		int rows = effects.size() + 1;
-		int maxScroll = Math.max(0, rows * ROW_H - (listH - 2));
-		listScroll = Math.max(0, Math.min(listScroll, maxScroll));
-		graphics.enableScissor(listX + 1, listY + 1, listX + listW - 1, listY + listH - 1);
-		for (int r = 0; r < rows; r++) {
-			int ry = listY + 1 + r * ROW_H - (int) listScroll;
-			if (ry + ROW_H < listY || ry > listY + listH) continue;
-			boolean hov = mouseX >= listX && mouseX < listX + listW && mouseY >= ry && mouseY < ry + ROW_H && mouseY >= listY && mouseY < listY + listH;
-			int bg = r == selectedRow ? 0x772563EB : hov ? 0x44334155 : 0;
-			if (bg != 0) graphics.fill(listX + 1, ry, listX + listW - 1, ry + ROW_H, bg);
-			if (r == SETTINGS_ROW) {
-				if (!effectsOnly) {
-					graphics.fill(listX + 5, ry + 6, listX + 11, ry + 12, 0xFF000000 | current().getColor());
-				}
-				String text = effectsOnly ? "✦ Effects" : "⚗ " + basePotion.map(h -> Choices.pretty(Choices.id(h))).orElse("No base potion") + " · settings";
-				graphics.text(this.font, this.font.plainSubstrByWidth(text, listW - 20), listX + 15, ry + 6, 0xFF93C5FD);
-				graphics.fill(listX + 3, ry + ROW_H - 1, listX + listW - 3, ry + ROW_H, COL_BORDER);
-			} else {
-				MobEffectInstance m = effects.get(r - 1);
-				graphics.fill(listX + 5, ry + 6, listX + 11, ry + 12, 0xFF000000 | m.getEffect().value().getColor());
-				String text = r + ". " + ConsumableStudioScreen.describe(m);
-				graphics.text(this.font, this.font.plainSubstrByWidth(text, listW - 20), listX + 15, ry + 6, COL_TEXT);
+		@Override
+		protected int size() {
+			return effects.size() + 1;
+		}
+
+		@Override
+		protected int selected() {
+			return selectedRow;
+		}
+
+		@Override
+		protected void select(int index) {
+			selectedRow = index;
+			colorError = null;
+		}
+
+		@Override
+		protected void drawRow(GuiGraphicsExtractor g, Font font, int index, int x, int y, int w, boolean hovered) {
+			if (index != SETTINGS_ROW) {
+				MobEffectInstance m = effects.get(index - 1);
+				g.fill(x + 5, y + 6, x + 11, y + 12, 0xFF000000 | m.getEffect().value().getColor());
+				String text = index + ". " + ConsumableStudioScreen.describe(m);
+				g.text(font, font.plainSubstrByWidth(text, w - 20), x + 15, y + 6, COL_TEXT);
+				return;
+			}
+			if (!effectsOnly) {
+				g.fill(x + 5, y + 6, x + 11, y + 12, 0xFF000000 | current().getColor());
+			}
+			String text = effectsOnly ? "✦ Effects" : "⚗ " + basePotion.map(h -> Choices.pretty(Choices.id(h))).orElse("No base potion") + " · settings";
+			g.text(font, font.plainSubstrByWidth(text, w - 20), x + 15, y + 6, 0xFF93C5FD);
+			g.fill(x + 3, y + ROW_H - 1, x + w - 3, y + ROW_H, COL_BORDER);
+			if (effects.isEmpty()) { // where the first effect would be
+				g.text(font, font.plainSubstrByWidth("No custom effects", w - 12), x + 6, y + ROW_H + 6, COL_MUTED);
 			}
 		}
-		if (effects.isEmpty()) {
-			graphics.text(this.font, this.font.plainSubstrByWidth("No custom effects", listW - 12), listX + 6, listY + 1 + ROW_H + 6 - (int) listScroll, COL_MUTED);
-		}
-		graphics.disableScissor();
-	}
-
-	@Override
-	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
-			double mx = event.x();
-			double my = event.y();
-			if (mx >= listX && mx < listX + listW && my >= listY && my < listY + listH) {
-				int r = (int) ((my - listY - 1 + listScroll) / ROW_H);
-				if (r >= 0 && r <= effects.size()) {
-					selectedRow = r;
-					colorError = null;
-					this.init();
-					return true;
-				}
-			}
-		}
-		return super.mouseClicked(event, doubleClick);
-	}
-
-	@Override
-	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		if (mouseX >= listX && mouseX <= listX + listW && mouseY >= listY && mouseY <= listY + listH) {
-			int maxScroll = Math.max(0, (effects.size() + 1) * ROW_H - (listH - 2));
-			listScroll = Math.max(0, Math.min(maxScroll, listScroll - scrollY * ROW_H));
-			return true;
-		}
-		if (rightPane != null && rightPane.contains(mouseX, mouseY) && rightPane.maxScroll() > 0) {
-			int next = rightPane.scrollBy(rightScroll, scrollY);
-			if (next != rightScroll) {
-				rightScroll = next;
-				this.init();
-			}
-			return true;
-		}
-		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
-	}
-
-	@Override
-	public void onClose() {
-		Minecraft.getInstance().gui.setScreen(parent);
-	}
-
-	private static void drawPanel(GuiGraphicsExtractor g, int x, int y, int w, int h, int bg) {
-		g.fill(x, y, x + w, y + h, bg);
-		g.outline(x, y, w, h, COL_BORDER);
 	}
 
 	/** Live swatch of the current potion colour (custom colour or the computed default). */
-	private final class ColorSwatch extends net.minecraft.client.gui.components.AbstractWidget {
+	private final class ColorSwatch extends AbstractWidget {
 		ColorSwatch(int x, int y, int w, int h) {
 			super(x, y, w, h, Component.empty());
 			this.active = false;

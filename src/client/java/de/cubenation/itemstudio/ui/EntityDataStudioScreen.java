@@ -28,18 +28,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Form editor for the entity data of an item (spawn egg, armor stand, item frame, …): one tab per section of
  * {@link EntityFields}, a live preview of the entity on the right, and the NBT Studio for everything else.
  */
-public class EntityDataStudioScreen extends Screen {
-	private static final int COL_BG_OUTER = 0xEE0F172A;
-	private static final int COL_BG_PANE = 0xDD111827;
-	private static final int COL_BORDER = 0xFF334155;
-	private static final int COL_TEXT = 0xFFF1F5F9;
-	private static final int COL_MUTED = 0xFF94A3B8;
-
-	private final Screen parent;
+public class EntityDataStudioScreen extends EntityPreviewStudio {
 	private final HolderLookup.Provider registries;
 	private EntityType<?> type;
 	private String typePath;
@@ -47,7 +42,6 @@ public class EntityDataStudioScreen extends Screen {
 	private final java.util.function.BiConsumer<EntityType<?>, CompoundTag> onSave;
 	/** Spawn eggs may spawn any entity; items that place their own entity keep their type. */
 	private final boolean typeChangeable;
-	private final EntityPreview view = new EntityPreview();
 	private CompoundTag data;
 	private EntityEdit edit;
 
@@ -57,14 +51,7 @@ public class EntityDataStudioScreen extends Screen {
 	private String note;
 	private List<String> sections;
 	private int section = 0;
-	private int scroll = 0;
-
-	private int panelX, panelY, panelW, panelH;
-	private int formX, formY, formW, formH;
-	private int previewX, previewW;
-	private ScrollPane pane;
-	private Entity preview;
-	private boolean previewDirty = true;
+	private final Column form = new Column();
 
 	/** Fixed type. */
 	public EntityDataStudioScreen(Screen parent, HolderLookup.Provider registries, EntityType<?> type, CompoundTag data, Consumer<CompoundTag> onSave) {
@@ -74,8 +61,7 @@ public class EntityDataStudioScreen extends Screen {
 	/** With {@code typeChangeable}, the General tab starts with a "Spawns" picker and Save reports the chosen type. */
 	public EntityDataStudioScreen(Screen parent, HolderLookup.Provider registries, EntityType<?> type, CompoundTag data, boolean typeChangeable,
 			java.util.function.BiConsumer<EntityType<?>, CompoundTag> onSave) {
-		super(Component.literal("Entity Studio"));
-		this.parent = parent;
+		super(parent, Component.literal("Entity Studio"));
 		this.registries = registries;
 		this.onSave = onSave;
 		this.typeChangeable = typeChangeable;
@@ -91,7 +77,6 @@ public class EntityDataStudioScreen extends Screen {
 		this.fields = EntityFields.applicable(probe).stream().filter(f -> onlyKeys == null || onlyKeys.contains(f.key())).toList();
 		this.sections = EntityFields.sections(fields);
 		this.section = 0;
-		this.scroll = 0;
 	}
 
 	/** Offers only the fields with these keys, with a note at the end of the first tab. */
@@ -126,22 +111,13 @@ public class EntityDataStudioScreen extends Screen {
 	protected void init() {
 		this.clearWidgets();
 		previewDirty = true;
-		int marginX = Math.max(8, Math.min(30, this.width / 16));
-		int marginY = Math.max(8, Math.min(20, this.height / 18));
-		panelX = marginX;
-		panelY = marginY;
-		panelW = this.width - marginX * 2;
-		panelH = this.height - marginY * 2;
-
-		int right = panelX + panelW - 8;
-		this.addRenderableWidget(new StyledButton(right - 62, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose)
-			.withTooltipText("Discard all changes made in this studio"));
-		this.addRenderableWidget(new StyledButton(right - 62 - 98, panelY + 8, 92, 18, Component.literal("Save & Close"), () -> {
+		layoutPanel();
+		addSaveAndCancel("Write the entity data back to the item", () -> {
 			onSave.accept(type, EntityFields.clean(typePath, data));
 			onClose();
-		}, 0xFF22C55E).withTooltipText("Write the entity data back to the item"));
+		});
 		int nbtW = 56;
-		int nbtX = right - 62 - 98 - nbtW - 4;
+		int nbtX = panelX + panelW - 70 - 98 - nbtW - 4;
 		if (nbtX > panelX + 10 + this.font.width("Entity Studio") + 8) {
 			this.addRenderableWidget(new StyledButton(nbtX, panelY + 8, nbtW, 18, Component.literal("NBT…"), () ->
 				Minecraft.getInstance().gui.setScreen(new NbtStudioScreen(this, "entity_data (" + typePath + ")", data.copy(), updated -> {
@@ -154,27 +130,24 @@ public class EntityDataStudioScreen extends Screen {
 		int bodyW = panelW - 16;
 		previewW = Math.max(90, Math.min(180, bodyW * 3 / 10));
 		if (bodyW - previewW - 8 < 230) previewW = 0;
-		formX = panelX + 8;
-		formW = bodyW - (previewW > 0 ? previewW + 8 : 0);
-		previewX = formX + formW + 8;
+		splitColumns(bodyW - (previewW > 0 ? previewW + 8 : 0));
+		previewX = rightX;
 
-		int tabY = panelY + 34;
 		if (sections.size() > 1) {
 			List<TabSwitch.Tab> tabs = new ArrayList<>();
 			for (String s : sections) tabs.add(new TabSwitch.Tab(s, shortLabel(s), 0xFF38BDF8, s));
-			this.addRenderableWidget(new TabSwitch(formX, tabY, formW, 20, tabs, section, i -> {
+			this.addRenderableWidget(new TabSwitch(leftX, contentY, leftW, 20, tabs, section, i -> {
 				section = i;
-				scroll = 0;
 				this.init();
 			}));
-			formY = tabY + 24;
-		} else {
-			formY = tabY;
+			leftY += 24;
+			leftH -= 24;
 		}
-		formH = panelY + panelH - 8 - formY;
+		form.build(leftX, leftY, leftW, leftH, typePath + "#" + section,
+			(add, scroll) -> buildForm(new FormBuilder(this.font, add, leftX + 8, leftY + 8 - scroll, leftW - 16)));
+	}
 
-		pane = new ScrollPane(formX, formY, formW, formH);
-		FormBuilder form = new FormBuilder(this.font, pane.adder(this::addRenderableWidget), formX + 8, formY + 8 - scroll, formW - 16);
+	private int buildForm(FormBuilder form) {
 		if (fields.isEmpty() || sections.isEmpty()) {
 			form.note("This entity has no fields in the studio. Use NBT… to edit its data.");
 		} else {
@@ -197,11 +170,7 @@ public class EntityDataStudioScreen extends Screen {
 				form.note(notes());
 			}
 		}
-		int clamped = pane.finish(form.y(), scroll, v -> { scroll = v; this.init(); });
-		if (clamped != scroll) {
-			scroll = clamped;
-			this.init();
-		}
+		return form.y();
 	}
 
 	private String notes() {
@@ -301,84 +270,39 @@ public class EntityDataStudioScreen extends Screen {
 		}
 	}
 
+	/** The form starts below the tabs, the preview goes up to the title bar. */
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		graphics.fill(0, 0, this.width, this.height, 0x88000000);
-		graphics.fill(panelX, panelY, panelX + panelW, panelY + panelH, COL_BG_OUTER);
-		graphics.outline(panelX, panelY, panelW, panelH, COL_BORDER);
+	protected void drawColumns(GuiGraphicsExtractor graphics) {
+		drawPanel(graphics, leftX, leftY, leftW, leftH, COL_BG_PANE);
+		if (previewW > 0) drawPanel(graphics, previewX, contentY, previewW, contentH, COL_BG_PANE);
+	}
+
+	@Override
+	protected void drawTitle(GuiGraphicsExtractor graphics) {
 		graphics.text(this.font, "Entity Studio", panelX + 10, panelY + 9, COL_TEXT);
 		graphics.text(this.font, FormBuilder.cut(this.font, type.getDescription().getString(), 120), panelX + 10, panelY + 19, COL_MUTED);
-		graphics.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
-		graphics.fill(formX, formY, formX + formW, formY + formH, COL_BG_PANE);
-		graphics.outline(formX, formY, formW, formH, COL_BORDER);
-		if (previewW > 0) {
-			int py = panelY + 34;
-			int ph = panelY + panelH - 8 - py;
-			graphics.fill(previewX, py, previewX + previewW, py + ph, COL_BG_PANE);
-			graphics.outline(previewX, py, previewW, ph, COL_BORDER);
-			renderPreview(graphics, previewX, py, previewW, ph, mouseX, mouseY);
-		}
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-		if (pane != null) {
-			pane.renderScrollbar(graphics, scroll);
-		}
-	}
-
-	private void renderPreview(GuiGraphicsExtractor graphics, int x, int y, int w, int h, int mouseX, int mouseY) {
-		if (previewDirty) {
-			preview = probe.preview(data);
-			previewDirty = false;
-		}
-		if (preview instanceof LivingEntity living) {
-			float size = Math.max(living.getBbHeight(), living.getBbWidth() * 1.2f);
-			int scale = (int) Math.max(4, Math.min(80, Math.min((h - 34) / Math.max(0.5f, size) * 0.75f, (w - 12) / Math.max(0.9f, living.getBbWidth() * 1.8f))));
-			try {
-				view.render(graphics, x + 4, y + 4, x + w - 4, y + h - 16, scale, living);
-			} catch (RuntimeException e) {
-				// a renderer that needs a real world must not take the game down: drop the preview instead
-				preview = null;
-				previewW = 0;
-			}
-			view.hint(graphics, this.font, mouseX, mouseY, x + w / 2, y + h - 12, w - 6);
-		} else {
-			String msg = preview == null ? "No preview" : "Preview only for mobs";
-			graphics.centeredText(this.font, FormBuilder.cut(this.font, msg, w - 6), x + w / 2, y + h / 2 - 4, COL_MUTED);
-		}
 	}
 
 	@Override
-	public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
-		if (previewW > 0 && view.mouseClicked(event, doubleClick)) return true;
-		return super.mouseClicked(event, doubleClick);
+	protected Entity createPreview() {
+		return probe.preview(data);
 	}
 
 	@Override
-	public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event, double dx, double dy) {
-		if (view.mouseDragged(dx, dy)) return true;
-		return super.mouseDragged(event, dx, dy);
+	protected int previewScale(LivingEntity living) {
+		float size = Math.max(living.getBbHeight(), living.getBbWidth() * 1.2f);
+		return (int) Math.max(4, Math.min(80, Math.min((contentH - 34) / Math.max(0.5f, size) * 0.75f,
+			(previewW - 12) / Math.max(0.9f, living.getBbWidth() * 1.8f))));
 	}
 
 	@Override
-	public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
-		if (view.mouseReleased()) return true;
-		return super.mouseReleased(event);
+	protected void drawNoPreview(GuiGraphicsExtractor graphics, Entity preview) {
+		String msg = preview == null ? "No preview" : "Preview only for mobs";
+		graphics.centeredText(this.font, FormBuilder.cut(this.font, msg, previewW - 6), previewX + previewW / 2, contentY + contentH / 2 - 4, COL_MUTED);
 	}
 
 	@Override
-	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		if (pane != null && pane.contains(mouseX, mouseY) && pane.maxScroll() > 0) {
-			int next = pane.scrollBy(scroll, scrollY);
-			if (next != scroll) {
-				scroll = next;
-				this.init();
-			}
-			return true;
-		}
-		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
-	}
-
-	@Override
-	public void onClose() {
-		Minecraft.getInstance().gui.setScreen(parent);
+	protected void previewFailed() {
+		previewW = 0;
 	}
 }

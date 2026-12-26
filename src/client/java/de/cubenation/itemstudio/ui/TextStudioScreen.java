@@ -23,6 +23,8 @@ import java.util.List;
 import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Ground-up Microsoft Word-style WYSIWYG Rich-Text Editor for Item Studio:
  * - Zero top tabs: everything lives in a clean, non-overlapping 2-row Toolbar with full tooltips.
@@ -37,13 +39,8 @@ public class TextStudioScreen extends Screen {
 	private static final int COL_BG_CANVAS = 0xF20B1120;
 	private static final int COL_BG_FOOTER = 0xEE111827;
 	private static final int COL_BG_POPOVER = 0xF70F172A;
-	private static final int COL_BORDER = 0xFF334155;
 	private static final int COL_DIVIDER = 0xFF475569;
 	private static final int COL_TEXT_PRIMARY = 0xFFF8FAFC;
-	private static final int COL_TEXT_MUTED = 0xFF94A3B8;
-	private static final int COL_ACCENT_BLUE = 0xFF38BDF8;
-	private static final int COL_ACCENT_GREEN = 0xFF4ADE80;
-	private static final int COL_ACCENT_RED = 0xFFF87171;
 	private static final int COL_HIGHLIGHT_HOVER = 0x2638BDF8;
 	private static final int COL_HIGHLIGHT_CLICK = 0x26FBBF24;
 	private static final int COL_LEGEND_HOVER = 0xFF38BDF8;
@@ -638,7 +635,7 @@ public class TextStudioScreen extends Screen {
 			});
 		fontBtn.setHeight(h);
 		if (!caps.supports(TextCapabilities.Feature.FONT)) {
-			fontBtn.withAccent(COL_WARN_AMBER);
+			fontBtn.withAccent(COL_WARN);
 		}
 		fontBtn.withTooltipText((caps.supports(TextCapabilities.Feature.FONT) ? "" : "\u26a0 " + caps.targetName() + ": "
 			+ caps.reason(TextCapabilities.Feature.FONT) + "\n\n")
@@ -686,7 +683,7 @@ public class TextStudioScreen extends Screen {
 		if (onApplyExport != null) {
 			this.addRenderableWidget(
 				new StyledButton(applyX, y, applyW, h, Component.literal(applyText), () -> onApplyExport.accept(computeCurrentExportString()),
-					COL_ACCENT_GREEN).withTooltipText("Insert into chat: put the " + formatName(exportFormatIdx) + " output into the chat input line"
+					COL_OK).withTooltipText("Insert into chat: put the " + formatName(exportFormatIdx) + " output into the chat input line"
 					+ "\n(choose the format in the footer; & codes need a chat-color plugin on the server)")
 			);
 		} else if (onApplyToItem != null) {
@@ -698,7 +695,7 @@ public class TextStudioScreen extends Screen {
 						onApplyToItem.accept(resultComponent());
 					}
 					this.onClose();
-				}, COL_ACCENT_GREEN).withTooltipText("Write this text back to: " + caps.targetName()
+				}, COL_OK).withTooltipText("Write this text back to: " + caps.targetName()
 					+ (caps.plainString() ? "\nSaved as plain text with section-sign formatting codes." : ""))
 			);
 		}
@@ -748,7 +745,7 @@ public class TextStudioScreen extends Screen {
 
 		Component spriteLbl = spriteLabel();
 		int spriteW = Math.max(50, this.font.width(spriteLbl) + 10);
-		if (cx + spriteW <= maxRight) cx = addToolBtn(TextCapabilities.Feature.SPRITE, cx, y, spriteW, h, spriteLbl, false, COL_ACCENT_BLUE,
+		if (cx + spriteW <= maxRight) cx = addToolBtn(TextCapabilities.Feature.SPRITE, cx, y, spriteW, h, spriteLbl, false, COL_ACCENT,
 			"Insert an inline Atlas Sprite at the cursor", () -> {
 				activePopover = PopoverKind.NONE;
 				this.minecraft.gui.setScreen(new SpritePickerScreen(this, tag -> {
@@ -967,7 +964,7 @@ public class TextStudioScreen extends Screen {
 					de.cubenation.itemstudio.ModConfig.get().textStudioExportFormat = idx;
 					de.cubenation.itemstudio.ModConfig.save();
 					this.init();
-				}, sel ? COL_ACCENT_BLUE : 0)
+				}, sel ? COL_ACCENT : 0)
 					.setHighlighted(sel)
 					.withRawLabel(labels[i])
 					.withTooltipText(formatName(i) + ": " + exportFormatHelp(i))
@@ -982,7 +979,7 @@ public class TextStudioScreen extends Screen {
 					this.minecraft.keyboardHandler.setClipboard(out);
 					showToast("Copied " + formatName(exportFormatIdx) + " (" + out.length() + " chars)!");
 				}
-			}, COL_ACCENT_GREEN).withTooltipText("Copy the " + formatName(exportFormatIdx) + " output to the clipboard")
+			}, COL_OK).withTooltipText("Copy the " + formatName(exportFormatIdx) + " output to the clipboard")
 		);
 	}
 
@@ -1174,7 +1171,7 @@ public class TextStudioScreen extends Screen {
 				mouseX, mouseY, false);
 			return;
 		}
-		drawPanel(graphics, sideX, sideY, sideColW, sideH, 0xFF090E1A, COL_BORDER);
+		StudioScreen.drawPanel(graphics, sideX, sideY, sideColW, sideH, 0xFF090E1A);
 		if (preview.frame() == TextPreview.Frame.SIGN) {
 			graphics.text(this.font, "Sign preview", sideX + 6, sideY + 5, 0xFFA855F7);
 			SignPreview.Look look = preview.sign();
@@ -1208,7 +1205,7 @@ public class TextStudioScreen extends Screen {
 		graphics.pose().popMatrix();
 		graphics.disableScissor();
 		if (maxScroll > 0) {
-			graphics.text(this.font, sideScroll < maxScroll ? "\u25bc scroll" : "\u25b2 scroll", sideX + sideColW - 50, sideY + 5, COL_TEXT_MUTED);
+			graphics.text(this.font, sideScroll < maxScroll ? "\u25bc scroll" : "\u25b2 scroll", sideX + sideColW - 50, sideY + 5, COL_MUTED);
 		}
 	}
 
@@ -1250,7 +1247,7 @@ public class TextStudioScreen extends Screen {
 				boolean forStop = pickerTargetStop >= 0;
 				this.addRenderableWidget(
 					new StyledButton(popX + popW - 70, popY + 112, 60, 16, Component.literal(forStop ? "Set stop" : "Apply"), this::applyPickedColor,
-						COL_ACCENT_GREEN).withTooltipText(forStop ? "Use this color for gradient stop " + (pickerTargetStop + 1)
+						COL_OK).withTooltipText(forStop ? "Use this color for gradient stop " + (pickerTargetStop + 1)
 						: "Apply this color to the selection or typing (Enter)")
 				);
 				addPopoverCloseBtn();
@@ -1325,7 +1322,7 @@ public class TextStudioScreen extends Screen {
 							showToast("Select text first to apply a gradient!");
 						}
 						closePopover();
-					}, COL_ACCENT_GREEN).withTooltipText("Interpolate the gradient across the selected characters")
+					}, COL_OK).withTooltipText("Interpolate the gradient across the selected characters")
 				);
 				addPopoverCloseBtn();
 			}
@@ -1415,7 +1412,7 @@ public class TextStudioScreen extends Screen {
 						}
 						applyTargetStyle(s -> s.withShadow(draftShadowMode, draftShadowHex));
 						closePopover();
-					}, COL_ACCENT_GREEN).withTooltipText("Apply shadow setting to selection or typing")
+					}, COL_OK).withTooltipText("Apply shadow setting to selection or typing")
 				);
 				addPopoverCloseBtn();
 			}
@@ -1442,7 +1439,7 @@ public class TextStudioScreen extends Screen {
 						doc.insertKeybind(draftKeybind);
 						showToast("Inserted <key:" + draftKeybind + ">");
 						closePopover();
-					}, COL_ACCENT_GREEN).withTooltipText("Insert keybind token at the cursor")
+					}, COL_OK).withTooltipText("Insert keybind token at the cursor")
 				);
 
 				int px = popX + 10;
@@ -1575,7 +1572,7 @@ public class TextStudioScreen extends Screen {
 						draftHoverText = "";
 						applyTargetStyle(st -> st.withHover("text", ""));
 						closePopover();
-					}, COL_ACCENT_RED).withTooltipText("Remove the hover event from the selection")
+					}, COL_ERROR).withTooltipText("Remove the hover event from the selection")
 				);
 				this.addRenderableWidget(
 					new StyledButton(popX + popW - 72, popY + 80, 62, 16, Component.literal("Apply"), () -> {
@@ -1663,7 +1660,7 @@ public class TextStudioScreen extends Screen {
 						draftInsertion = "";
 						applyTargetStyle(st -> st.withClick("none", "").withInsertion(""));
 						closePopover();
-					}, COL_ACCENT_RED).withTooltipText("Remove click event and insertion from the selection")
+					}, COL_ERROR).withTooltipText("Remove click event and insertion from the selection")
 				);
 				this.addRenderableWidget(
 					new StyledButton(popX + popW - 72, popY + 84, 62, 16, Component.literal("Apply"), () -> {
@@ -1705,7 +1702,7 @@ public class TextStudioScreen extends Screen {
 						doc.insertScore(draftScoreTarget, draftScoreObj);
 						showToast("Inserted score " + draftScoreTarget + ":" + draftScoreObj);
 						closePopover();
-					}, COL_ACCENT_GREEN).withTooltipText("Insert scoreboard token at cursor")
+					}, COL_OK).withTooltipText("Insert scoreboard token at cursor")
 				);
 				addPopoverCloseBtn();
 			}
@@ -1728,7 +1725,7 @@ public class TextStudioScreen extends Screen {
 						doc.insertSelector(draftSelector);
 						showToast("Inserted selector " + draftSelector);
 						closePopover();
-					}, COL_ACCENT_GREEN).withTooltipText("Insert entity selector token at cursor")
+					}, COL_OK).withTooltipText("Insert entity selector token at cursor")
 				);
 				addPopoverCloseBtn();
 			}
@@ -1774,7 +1771,7 @@ public class TextStudioScreen extends Screen {
 						}
 						showToast((update ? "Updated " : "Inserted ") + draftTransKey);
 						closePopover();
-					}, COL_ACCENT_GREEN).withTooltipText(update ? "Update the translation at this position" : "Insert the translation at the cursor")
+					}, COL_OK).withTooltipText(update ? "Update the translation at this position" : "Insert the translation at the cursor")
 				);
 				addPopoverCloseBtn();
 			}
@@ -1814,7 +1811,7 @@ public class TextStudioScreen extends Screen {
 						}
 						showToast((update ? "Updated head of " : "Inserted head of ") + draftHeadPlayer);
 						closePopover();
-					}, COL_ACCENT_GREEN).withTooltipText(update ? "Update this head" : "Insert the head at the cursor")
+					}, COL_OK).withTooltipText(update ? "Update this head" : "Insert the head at the cursor")
 				);
 				addPopoverCloseBtn();
 			}
@@ -1868,7 +1865,7 @@ public class TextStudioScreen extends Screen {
 							showToast("Deleted template " + removed);
 						}
 						this.init();
-					}, COL_ACCENT_RED).setHighlighted(confirm).withTooltipText(confirm ? "Click again to delete \"" + name + "\"" : "Delete this template"));
+					}, COL_ERROR).setHighlighted(confirm).withTooltipText(confirm ? "Click again to delete \"" + name + "\"" : "Delete this template"));
 				}
 
 				int by = popY + popH - 22;
@@ -2182,27 +2179,27 @@ public class TextStudioScreen extends Screen {
 					graphics.fill(fx + gx, ay + gy, fx + gx + 4, ay + gy + 4, 0xFF000000 | c);
 				}
 			}
-			drawBorder(graphics, fx - 1, ay - 1, 130, 62, COL_BORDER);
+			graphics.outline(fx - 1, ay - 1, 130, 62, COL_BORDER);
 			int mx = fx + Math.round(pickS * 127f);
 			int my = ay + Math.round((1f - pickV) * 59f);
-			drawBorder(graphics, mx - 2, my - 2, 5, 5, ColorMath.contrastText(pickRgb));
+			graphics.outline(mx - 2, my - 2, 5, 5, ColorMath.contrastText(pickRgb));
 			int hx = popX + 144;
 			for (int gy = 0; gy < 60; gy++) {
 				graphics.fill(hx, ay + gy, hx + 10, ay + gy + 1, 0xFF000000 | ColorMath.hsvToRgb(gy / 59f, 1f, 1f));
 			}
-			drawBorder(graphics, hx - 1, ay - 1, 12, 62, COL_BORDER);
+			graphics.outline(hx - 1, ay - 1, 12, 62, COL_BORDER);
 			int hy = ay + Math.round(pickH * 59f);
 			graphics.fill(hx - 2, hy, hx + 12, hy + 1, 0xFFFFFFFF);
 		} else {
 			String[] names = pickerMode() == 1 ? new String[]{"R", "G", "B"} : new String[]{"L", "C", "H"};
 			for (int ch = 0; ch < 3; ch++) {
 				int sy = ay + ch * 20 + 3;
-				graphics.text(this.font, names[ch], popX + 10, sy + 2, COL_TEXT_MUTED);
+				graphics.text(this.font, names[ch], popX + 10, sy + 2, COL_MUTED);
 				int sx = popX + 24;
 				for (int seg = 0; seg < 124; seg += 4) {
 					graphics.fill(sx + seg, sy, sx + seg + 4, sy + 12, 0xFF000000 | sliderColor(ch, seg / 123f));
 				}
-				drawBorder(graphics, sx - 1, sy - 1, 126, 14, COL_BORDER);
+				graphics.outline(sx - 1, sy - 1, 126, 14, COL_BORDER);
 				int kx = sx + Math.round(ColorMath.clamp01(sliderValue(ch)) * 123f);
 				graphics.fill(kx - 1, sy - 2, kx + 2, sy + 14, 0xFFFFFFFF);
 				graphics.fill(kx, sy - 1, kx + 1, sy + 13, 0xFF000000);
@@ -2221,7 +2218,7 @@ public class TextStudioScreen extends Screen {
 		}
 		graphics.fill(px, ay + 30, px + 64, ay + 46, 0xFF000000 | old);
 		graphics.text(this.font, "old", px + 3, ay + 34, ColorMath.contrastText(old));
-		drawBorder(graphics, px - 1, ay - 1, 66, 48, COL_BORDER);
+		graphics.outline(px - 1, ay - 1, 66, 48, COL_BORDER);
 		graphics.text(this.font, MiniMessageParser.parse("<#" + String.format("%06X", pickRgb) + ">Aa</#" + String.format("%06X", pickRgb) + ">"), px + 2, ay + 50, 0xFFFFFFFF);
 
 		// numeric values
@@ -2231,18 +2228,18 @@ public class TextStudioScreen extends Screen {
 			default -> String.format(java.util.Locale.ROOT, "L %.2f  C %.3f  H %d\u00b0", pickL, pickC, Math.round(pickHue))
 				+ (ColorMath.oklchInGamut(pickL, pickC, pickHue) ? "" : "  (clipped)");
 		};
-		graphics.text(this.font, values, popX + 10, popY + 102, COL_TEXT_MUTED);
+		graphics.text(this.font, values, popX + 10, popY + 102, COL_MUTED);
 
 		// recent colors
 		List<String> recent = de.cubenation.itemstudio.ModConfig.get().recentColors;
-		graphics.text(this.font, "Recent", popX + 10, popY + 136, COL_TEXT_MUTED);
+		graphics.text(this.font, "Recent", popX + 10, popY + 136, COL_MUTED);
 		if (recent != null) {
 			for (int i = 0; i < Math.min(12, recent.size()); i++) {
 				Integer c = RichTextDocument.parseHexRgb(recent.get(i));
 				if (c == null) continue;
 				int sx = popX + 48 + i * 15;
 				graphics.fill(sx, popY + 134, sx + 12, popY + 146, 0xFF000000 | c);
-				drawBorder(graphics, sx, popY + 134, 12, 12, c == pickRgb ? 0xFFFFFFFF : COL_BORDER);
+				graphics.outline(sx, popY + 134, 12, 12, c == pickRgb ? 0xFFFFFFFF : COL_BORDER);
 			}
 		}
 	}
@@ -2306,10 +2303,9 @@ public class TextStudioScreen extends Screen {
 			return addToolBtn(x, y, w, h, label, active, accent, tooltip, action);
 		}
 		String warn = "\u26a0 " + caps.targetName() + ": " + caps.reason(feature) + "\n(Still usable if you know it works.)\n\n" + tooltip;
-		return addToolBtn(x, y, w, h, label, active, COL_WARN_AMBER, warn, action);
+		return addToolBtn(x, y, w, h, label, active, COL_WARN, warn, action);
 	}
 
-	private static final int COL_WARN_AMBER = 0xFFFBBF24;
 
 	private int addToolBtn(int x, int y, int w, int h, Component label, boolean active, int accent, String tooltip, Runnable action) {
 		this.addRenderableWidget(
@@ -2488,7 +2484,7 @@ public class TextStudioScreen extends Screen {
 		List<ContextAction> actions = new ArrayList<>();
 
 		if (tok.kind == DocToken.Kind.SPRITE) {
-			actions.add(new ContextAction("Change Sprite…", COL_ACCENT_BLUE, () -> {
+			actions.add(new ContextAction("Change Sprite…", COL_ACCENT, () -> {
 				this.minecraft.gui.setScreen(new SpritePickerScreen(this, tag -> {
 					tok.spriteTag = tag;
 					showToast("Updated sprite to " + tag);
@@ -2496,13 +2492,13 @@ public class TextStudioScreen extends Screen {
 			}));
 			actions.add(new ContextAction("Edit Hover…", COL_LEGEND_HOVER, () -> togglePopover(PopoverKind.HOVER, tokenIdx)));
 			actions.add(new ContextAction("Edit Click…", COL_LEGEND_CLICK, () -> togglePopover(PopoverKind.CLICK, tokenIdx)));
-			actions.add(new ContextAction("Delete", COL_ACCENT_RED, () -> {
+			actions.add(new ContextAction("Delete", COL_ERROR, () -> {
 				doc.deleteTokenAt(tokenIdx);
 				this.init();
 			}));
 		} else if (tok.kind == DocToken.Kind.HEAD || tok.kind == DocToken.Kind.TRANSLATABLE) {
 			boolean head = tok.kind == DocToken.Kind.HEAD;
-			actions.add(new ContextAction(head ? "Edit Head\u2026" : "Edit Translation\u2026", COL_ACCENT_BLUE, () -> {
+			actions.add(new ContextAction(head ? "Edit Head\u2026" : "Edit Translation\u2026", COL_ACCENT, () -> {
 				if (head) {
 					openHeadPopover(tokenIdx);
 				} else {
@@ -2511,14 +2507,14 @@ public class TextStudioScreen extends Screen {
 			}));
 			actions.add(new ContextAction("Edit Hover\u2026", COL_LEGEND_HOVER, () -> togglePopover(PopoverKind.HOVER, tokenIdx)));
 			actions.add(new ContextAction("Edit Click\u2026", COL_LEGEND_CLICK, () -> togglePopover(PopoverKind.CLICK, tokenIdx)));
-			actions.add(new ContextAction("Delete", COL_ACCENT_RED, () -> {
+			actions.add(new ContextAction("Delete", COL_ERROR, () -> {
 				doc.deleteTokenAt(tokenIdx);
 				this.init();
 			}));
 		} else if (tok.kind == DocToken.Kind.KEYBIND) {
 			actions.add(new ContextAction("Edit Hover…", COL_LEGEND_HOVER, () -> togglePopover(PopoverKind.HOVER, tokenIdx)));
 			actions.add(new ContextAction("Edit Click…", COL_LEGEND_CLICK, () -> togglePopover(PopoverKind.CLICK, tokenIdx)));
-			actions.add(new ContextAction("Delete", COL_ACCENT_RED, () -> {
+			actions.add(new ContextAction("Delete", COL_ERROR, () -> {
 				doc.deleteTokenAt(tokenIdx);
 				this.init();
 			}));
@@ -2567,17 +2563,17 @@ public class TextStudioScreen extends Screen {
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		ensureInitialized();
 		graphics.fill(0, 0, this.width, this.height, 0x88000000);
-		drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER, COL_BORDER);
+		StudioScreen.drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER);
 
 		// --- 2-Row Toolbar background ---
-		drawPanel(graphics, panelX + 2, toolbarY, panelW - 4, toolbarH, COL_BG_TOOLBAR, COL_BORDER);
+		StudioScreen.drawPanel(graphics, panelX + 2, toolbarY, panelW - 4, toolbarH, COL_BG_TOOLBAR);
 		for (int dx : row1Dividers) {
 			graphics.fill(dx, toolbarY + 5, dx + 1, toolbarY + 20, COL_DIVIDER);
 		}
 
 		// Draw Row 4 ("Ins:") label only when Row 4 is separate
 		if (insertRowY >= 0) {
-			graphics.text(this.font, "Ins:", panelX + 10, insertRowY + 4, COL_TEXT_MUTED);
+			graphics.text(this.font, "Ins:", panelX + 10, insertRowY + 4, COL_MUTED);
 		}
 
 		// Draw Row 2 ("Text:") & Shadow ("Shdw:") 16 Vanilla Color Swatches
@@ -2585,7 +2581,7 @@ public class TextStudioScreen extends Screen {
 		hoveredShadowSwatchIdx = -1;
 		TokenStyle tbStyle = doc.getToolbarStyle();
 		if (swatchStartX >= 0) {
-			graphics.text(this.font, "Text:", swatchStartX - 36, swatchStartY + 2, COL_TEXT_MUTED);
+			graphics.text(this.font, "Text:", swatchStartX - 36, swatchStartY + 2, COL_MUTED);
 			for (int i = 0; i < RichTextDocument.VANILLA_COLORS.length; i++) {
 				int sx = swatchStartX + i * swatchStep;
 				int sy = swatchStartY;
@@ -2595,12 +2591,12 @@ public class TextStudioScreen extends Screen {
 				boolean hovered = activePopover == PopoverKind.NONE && !contextMenuOpen
 					&& mouseX >= sx && mouseX < sx + swatchSize && mouseY >= sy && mouseY < sy + swatchSize;
 				if (hovered) hoveredSwatchIdx = i;
-				int border = selected ? 0xFFFFFFFF : (hovered ? COL_ACCENT_BLUE : 0xFF334155);
-				drawBorder(graphics, sx, sy, swatchSize, swatchSize, border);
+				int border = selected ? 0xFFFFFFFF : (hovered ? COL_ACCENT : 0xFF334155);
+				graphics.outline(sx, sy, swatchSize, swatchSize, border);
 			}
 		}
 		if (shadowSwatchStartX >= 0) {
-			graphics.text(this.font, "Shdw:", shadowSwatchStartX - 36, shadowSwatchStartY + 2, COL_TEXT_MUTED);
+			graphics.text(this.font, "Shdw:", shadowSwatchStartX - 36, shadowSwatchStartY + 2, COL_MUTED);
 			for (int i = 0; i < RichTextDocument.VANILLA_COLORS.length; i++) {
 				int sx = shadowSwatchStartX + i * swatchStep;
 				int sy = shadowSwatchStartY;
@@ -2611,17 +2607,17 @@ public class TextStudioScreen extends Screen {
 				boolean hovered = activePopover == PopoverKind.NONE && !contextMenuOpen
 					&& mouseX >= sx && mouseX < sx + swatchSize && mouseY >= sy && mouseY < sy + swatchSize;
 				if (hovered) hoveredShadowSwatchIdx = i;
-				int border = selected ? 0xFFFFFFFF : (hovered ? COL_ACCENT_BLUE : 0xFF334155);
-				drawBorder(graphics, sx, sy, swatchSize, swatchSize, border);
+				int border = selected ? 0xFFFFFFFF : (hovered ? COL_ACCENT : 0xFF334155);
+				graphics.outline(sx, sy, swatchSize, swatchSize, border);
 			}
 		}
 
 		// --- WYSIWYG Document Canvas ---
-		drawPanel(graphics, canvasX, canvasY, canvasW, canvasH, COL_BG_CANVAS, COL_BORDER);
+		StudioScreen.drawPanel(graphics, canvasX, canvasY, canvasW, canvasH, COL_BG_CANVAS);
 		String docHeader = doc.hasSelection()
 			? "Document · " + doc.getSelectionLength() + " selected"
 			: "Document · Click & type directly";
-		graphics.text(this.font, docHeader, canvasX + 10, canvasY + 6, COL_ACCENT_BLUE);
+		graphics.text(this.font, docHeader, canvasX + 10, canvasY + 6, COL_ACCENT);
 
 		// Top-right Colorblind-Safe Legend: Top Blue Bar = Hover, Bottom Gold Bar = Click
 		int legY = canvasY + 6;
@@ -2632,11 +2628,11 @@ public class TextStudioScreen extends Screen {
 		if (hoverX > canvasX + 150) {
 			graphics.fill(hoverX - 11, legY, hoverX - 2, legY + 2, COL_LEGEND_HOVER);
 			graphics.fill(hoverX - 11, legY + 2, hoverX - 2, legY + 8, COL_HIGHLIGHT_HOVER);
-			graphics.text(this.font, "Hover", hoverX, legY, COL_TEXT_MUTED);
+			graphics.text(this.font, "Hover", hoverX, legY, COL_MUTED);
 
 			graphics.fill(clickX - 11, legY, clickX - 2, legY + 6, COL_HIGHLIGHT_CLICK);
 			graphics.fill(clickX - 11, legY + 6, clickX - 2, legY + 8, COL_LEGEND_CLICK);
-			graphics.text(this.font, "Click", clickX, legY, COL_TEXT_MUTED);
+			graphics.text(this.font, "Click", clickX, legY, COL_MUTED);
 		}
 		graphics.fill(canvasX + 1, canvasY + 18, canvasX + canvasW - 1, canvasY + 19, 0xFF1E293B);
 
@@ -2647,19 +2643,19 @@ public class TextStudioScreen extends Screen {
 		boolean splitterHover = mouseX >= panelX + 8 && mouseX <= lowerRight && mouseY >= footerY - 3 && mouseY <= footerY + 3;
 		int footerRight = sideColW > 0 ? lowerRight + 4 : panelX + panelW - 1;
 		graphics.fill(panelX + 1, footerY, footerRight, panelY + panelH - 1, COL_BG_FOOTER);
-		graphics.fill(panelX + 1, footerY, footerRight, footerY + 1, (draggingSplitter || splitterHover) ? COL_ACCENT_BLUE : COL_BORDER);
+		graphics.fill(panelX + 1, footerY, footerRight, footerY + 1, (draggingSplitter || splitterHover) ? COL_ACCENT : COL_BORDER);
 		if (sideColW > 0) {
 			renderSidePreview(graphics, mouseX, mouseY);
 		}
 		// Center grip pill on splitter
 		int gripX = panelX + 8 + lowerW() / 2 - 18;
-		graphics.fill(gripX, footerY - 1, gripX + 36, footerY + 2, (draggingSplitter || splitterHover) ? COL_ACCENT_BLUE : 0xFF475569);
+		graphics.fill(gripX, footerY - 1, gripX + 36, footerY + 2, (draggingSplitter || splitterHover) ? COL_ACCENT : 0xFF475569);
 
 		int outX = panelX + 8;
 		int outY = footerY + 24;
 		int outW = lowerW();
 		int outH = Math.max(20, effectiveExportH);
-		drawPanel(graphics, outX, outY, outW, outH, 0xFF090E1A, COL_BORDER);
+		StudioScreen.drawPanel(graphics, outX, outY, outW, outH, 0xFF090E1A);
 
 		if (previewTab) {
 			renderPreview(graphics, outX, outY, outW, outH, mouseX, mouseY);
@@ -2716,7 +2712,7 @@ public class TextStudioScreen extends Screen {
 		int bx = outX + outW - badgeW - 6;
 		int by = outY + outH - 13;
 		graphics.fill(bx - 2, by, bx + badgeW, by + 11, 0xDD090E1A);
-		graphics.text(this.font, lenBadge, bx + 2, by + 2, overChatLimit ? 0xFFFBBF24 : COL_TEXT_MUTED);
+		graphics.text(this.font, lenBadge, bx + 2, by + 2, overChatLimit ? 0xFFFBBF24 : COL_MUTED);
 		}
 
 		// Render Popover panel background BEFORE super.extractRenderState so popover widgets draw on top
@@ -2733,10 +2729,10 @@ public class TextStudioScreen extends Screen {
 			String shown = this.font.plainSubstrByWidth(warn, canvasW - 12);
 			int wy = canvasY + canvasH - 13;
 			graphics.fill(canvasX + 2, wy - 2, canvasX + 8 + this.font.width(shown), wy + 10, 0xEE1C1405);
-			graphics.text(this.font, shown, canvasX + 5, wy, COL_WARN_AMBER);
+			graphics.text(this.font, shown, canvasX + 5, wy, COL_WARN);
 			if (mouseX >= canvasX && mouseX < canvasX + canvasW && mouseY >= wy - 2 && mouseY < wy + 10) {
 				List<Component> lines = new ArrayList<>();
-				lines.add(Component.literal("Not supported by " + caps.targetName() + ":").withColor(COL_WARN_AMBER));
+				lines.add(Component.literal("Not supported by " + caps.targetName() + ":").withColor(COL_WARN));
 				for (TextCapabilities.Feature f : usedUnsupported) {
 					lines.add(Component.literal("\u2022 " + f.label + ": " + caps.reason(f)));
 				}
@@ -2767,7 +2763,7 @@ public class TextStudioScreen extends Screen {
 		// Floating Right-Click Context Menu
 		if (contextMenuOpen && !ctxMenuActions.isEmpty()) {
 			int menuH = ctxMenuActions.size() * 17 + 6;
-			drawPanel(graphics, ctxMenuX, ctxMenuY, ctxMenuW, menuH, 0xF50F172A, COL_ACCENT_BLUE);
+			StudioScreen.drawPanel(graphics, ctxMenuX, ctxMenuY, ctxMenuW, menuH, 0xF50F172A, COL_ACCENT);
 			for (int i = 0; i < ctxMenuActions.size(); i++) {
 				int ry = ctxMenuY + 3 + i * 17;
 				boolean rowHover = mouseX >= ctxMenuX + 2 && mouseX <= ctxMenuX + ctxMenuW - 2
@@ -2785,7 +2781,7 @@ public class TextStudioScreen extends Screen {
 			int tw = Math.min(panelW - 32, this.font.width(toastMessage) + 20);
 			int tx = panelX + (panelW - tw) / 2;
 			int ty = footerY - 24;
-			drawPanel(graphics, tx, ty, tw, 18, 0xEE14532D, COL_ACCENT_GREEN);
+			StudioScreen.drawPanel(graphics, tx, ty, tw, 18, 0xEE14532D, COL_OK);
 			graphics.centeredText(this.font, toastMessage, tx + tw / 2, ty + 5, COL_TEXT_PRIMARY);
 		}
 	}
@@ -2989,7 +2985,7 @@ public class TextStudioScreen extends Screen {
 	private void renderPopoverChrome(GuiGraphicsExtractor graphics) {
 		// Slight dimming over canvas so popover pops cleanly
 		graphics.fill(canvasX + 1, canvasY + 1, canvasX + canvasW - 1, canvasY + canvasH - 1, 0x55000000);
-		drawPanel(graphics, popX, popY, popW, popH, COL_BG_POPOVER, COL_ACCENT_BLUE);
+		StudioScreen.drawPanel(graphics, popX, popY, popW, popH, COL_BG_POPOVER, COL_ACCENT);
 
 		String title = switch (activePopover) {
 			case HEX -> pickerTargetStop >= 0 ? "Color for Gradient Stop " + (pickerTargetStop + 1) : "Color Picker";
@@ -3006,7 +3002,7 @@ public class TextStudioScreen extends Screen {
 			case CLICK -> "Click Event & Shift-Click Insertion";
 			default -> "";
 		};
-		graphics.text(this.font, title, popX + 10, popY + 6, COL_ACCENT_BLUE);
+		graphics.text(this.font, title, popX + 10, popY + 6, COL_ACCENT);
 
 		switch (activePopover) {
 			case HEX -> renderColorPicker(graphics);
@@ -3020,7 +3016,7 @@ public class TextStudioScreen extends Screen {
 					int bx = popX + 10 + (i % 4) * 68;
 					int by = popY + 22 + (i / 4) * 20;
 					graphics.fill(bx, by + 2, bx + 12, by + 14, 0xFF000000 | palette[i]);
-					drawBorder(graphics, bx, by + 2, 12, 12, c == null ? COL_ACCENT_RED : 0xFFFFFFFF);
+					graphics.outline(bx, by + 2, 12, 12, c == null ? COL_ERROR : 0xFFFFFFFF);
 				}
 				int barX = popX + 10;
 				int barY = popY + popH - 16;
@@ -3029,7 +3025,7 @@ public class TextStudioScreen extends Screen {
 					int c = ColorMath.sampleGradient(palette, x / (float) Math.max(1, barW - 1), oklab);
 					graphics.fill(barX + x, barY, barX + x + 2, barY + 10, 0xFF000000 | c);
 				}
-				drawBorder(graphics, barX, barY, barW, 10, COL_BORDER);
+				graphics.outline(barX, barY, barW, 10, COL_BORDER);
 			}
 			case HOVER -> {
 				switch (draftHoverMode) {
@@ -3042,13 +3038,13 @@ public class TextStudioScreen extends Screen {
 							graphics.itemDecorations(this.font, stack, x, popY + 59);
 							graphics.text(this.font, this.font.plainSubstrByWidth(stack.getHoverName().getString(), popW - 186), x + 20, popY + 63, COL_TEXT_PRIMARY);
 						} else if (!draftHoverItem.isBlank()) {
-							graphics.text(this.font, "\u26a0 Unknown item / invalid components", x, popY + 63, COL_ACCENT_RED);
+							graphics.text(this.font, "\u26a0 Unknown item / invalid components", x, popY + 63, COL_ERROR);
 						}
 					}
 					case "entity" -> {
 						boolean ok = RichTextDocument.buildHoverEvent("entity", draftHoverValue()) != null;
 						if (!ok && !draftEntType.isBlank()) {
-							graphics.text(this.font, "\u26a0 Unknown type / invalid UUID", popX + 172, popY + 63, COL_ACCENT_RED);
+							graphics.text(this.font, "\u26a0 Unknown type / invalid UUID", popX + 172, popY + 63, COL_ERROR);
 						}
 					}
 					default -> {
@@ -3059,11 +3055,11 @@ public class TextStudioScreen extends Screen {
 					}
 				}
 			}
-			case CLICK -> graphics.text(this.font, "Shift-click inserts:", popX + 10, popY + 64, COL_TEXT_MUTED);
+			case CLICK -> graphics.text(this.font, "Shift-click inserts:", popX + 10, popY + 64, COL_MUTED);
 			case TEMPLATES -> {
 				int total = userTemplates().size();
 				if (total == 0) {
-					graphics.text(this.font, "No templates yet \u2014 save text below.", popX + 12, popY + 26, COL_TEXT_MUTED);
+					graphics.text(this.font, "No templates yet \u2014 save text below.", popX + 12, popY + 26, COL_MUTED);
 				}
 				int[] bar = templateBar();
 				if (bar != null) {
@@ -3116,8 +3112,8 @@ public class TextStudioScreen extends Screen {
 		int tx = Math.max(6, Math.min(this.width - tw - 6, mouseX + 10));
 		int ty = Math.max(6, mouseY - th - 6);
 		int borderCol = hs.hasHover() && !hs.hasClick() ? COL_LEGEND_HOVER
-			: (!hs.hasHover() && hs.hasClick() ? COL_LEGEND_CLICK : COL_ACCENT_BLUE);
-		drawPanel(graphics, tx, ty, tw, th, 0xF5100818, borderCol);
+			: (!hs.hasHover() && hs.hasClick() ? COL_LEGEND_CLICK : COL_ACCENT);
+		StudioScreen.drawPanel(graphics, tx, ty, tw, th, 0xF5100818, borderCol);
 		for (int i = 0; i < lines.size(); i++) {
 			graphics.text(this.font, lines.get(i), tx + 7, ty + 5 + i * 12, COL_TEXT_PRIMARY);
 		}
@@ -3128,7 +3124,7 @@ public class TextStudioScreen extends Screen {
 		int th = 16;
 		int tx = Math.max(6, Math.min(this.width - tw - 6, mouseX + 8));
 		int ty = Math.max(6, mouseY + 14);
-		drawPanel(graphics, tx, ty, tw, th, 0xF50F172A, COL_BORDER);
+		StudioScreen.drawPanel(graphics, tx, ty, tw, th, 0xF50F172A);
 		graphics.text(this.font, tip, tx + 6, ty + 4, COL_TEXT_PRIMARY);
 	}
 
@@ -3573,11 +3569,7 @@ public class TextStudioScreen extends Screen {
 		return super.charTyped(event);
 	}
 
-	private static void drawPanel(GuiGraphicsExtractor graphics, int x, int y, int w, int h, int bgColor, int borderColor) {
-		graphics.fill(x, y, x + w, y + h, bgColor);
-		drawBorder(graphics, x, y, w, h, borderColor);
-	}
-
+	/** Like {@code outline}, but the sides overlap in the corners, which shows with a translucent color. */
 	private static void drawBorder(GuiGraphicsExtractor graphics, int x, int y, int w, int h, int borderColor) {
 		graphics.fill(x, y, x + w, y + 1, borderColor);
 		graphics.fill(x, y + h - 1, x + w, y + h, borderColor);

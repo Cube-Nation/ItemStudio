@@ -1,13 +1,12 @@
 package de.cubenation.itemstudio.ui;
 
 import de.cubenation.itemstudio.editor.RegistrySearchList;
-import com.mojang.blaze3d.platform.InputConstants;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
-import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.component.FireworkExplosion;
@@ -17,59 +16,47 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Studio for {@code fireworks} (rocket: flight duration + explosion list) and {@code firework_explosion}
  * (a single firework star). Rocket mode shows the explosion list on the left and the selected explosion on the right;
  * star mode shows just the explosion editor.
  */
-public class FireworksStudioScreen extends Screen {
-	private static final int COL_BG_OUTER = 0xEE0F172A;
-	private static final int COL_BG_PANE = 0xDD111827;
-	private static final int COL_BORDER = 0xFF334155;
-	private static final int COL_TEXT = 0xFFF1F5F9;
-	private static final int COL_MUTED = 0xFF94A3B8;
-	private static final int COL_GREEN = 0xFF22C55E;
-	private static final int COL_RED = 0xFFEF4444;
+public class FireworksStudioScreen extends StudioScreen {
 	private static final int ROW_H = 20;
 	private static final int MAX_FLIGHT = 127;
 
-	private final Screen parent;
 	private final boolean rocketMode;
 	private final Consumer<Fireworks> onSaveRocket;
 	private final Consumer<FireworkExplosion> onSaveStar;
-	private final String studioTitle;
 
 	private int flight;
 	private final List<FireworkExplosion> explosions;
 	private int selected;
-	private double listScroll = 0;
 
-	private int panelX, panelY, panelW, panelH;
-	private int leftX, leftY, leftW, leftH;
-	private int rightX, rightY, rightW, rightH;
-	private int listX, listY, listW, listH;
+	/** Rocket mode only. */
+	private final RowList list = new ExplosionList();
+	private final Column editor = new Column();
 
 	/** Rocket mode ({@code fireworks}). */
 	public FireworksStudioScreen(Screen parent, Fireworks initial, Consumer<Fireworks> onSave) {
-		super(Component.literal("Firework Rocket Studio"));
-		this.parent = parent;
+		super(parent, Component.literal("Firework Rocket Studio"));
 		this.rocketMode = true;
 		this.onSaveRocket = onSave;
 		this.onSaveStar = null;
-		this.studioTitle = "Firework Rocket Studio";
 		Fireworks f = initial != null ? initial : new Fireworks(1, List.of());
 		this.flight = f.flightDuration();
 		this.explosions = new ArrayList<>(f.explosions());
 		this.selected = explosions.isEmpty() ? -1 : 0;
+		addList(list);
 	}
 
 	private FireworksStudioScreen(Screen parent, FireworkExplosion initial, Consumer<FireworkExplosion> onSave) {
-		super(Component.literal("Firework Star Studio"));
-		this.parent = parent;
+		super(parent, Component.literal("Firework Star Studio"));
 		this.rocketMode = false;
 		this.onSaveRocket = null;
 		this.onSaveStar = onSave;
-		this.studioTitle = "Firework Star Studio";
 		this.flight = 0;
 		this.explosions = new ArrayList<>(List.of(initial != null ? initial : defaultExplosion()));
 		this.selected = 0;
@@ -87,39 +74,18 @@ public class FireworksStudioScreen extends Screen {
 	@Override
 	protected void init() {
 		this.clearWidgets();
-		int marginX = Math.max(8, Math.min(30, this.width / 16));
-		int marginY = Math.max(8, Math.min(20, this.height / 18));
-		panelX = marginX;
-		panelY = marginY;
-		panelW = this.width - marginX * 2;
-		panelH = this.height - marginY * 2;
-
-		int contentY = panelY + 34;
-		int contentH = panelH - 42;
-		if (rocketMode) {
-			leftW = Math.max(180, Math.min(280, (int) (panelW * 0.40)));
-			leftX = panelX + 8;
-			rightX = leftX + leftW + 8;
-		} else {
-			leftW = 0;
-			leftX = panelX + 8;
+		layoutPanel();
+		splitColumns(share(0.40, 180, 280));
+		if (!rocketMode) { // the explosion editor alone, over the whole width
 			rightX = panelX + 8;
+			rightW = panelW - 16;
 		}
-		leftY = contentY;
-		leftH = contentH;
-		rightY = contentY;
-		rightW = panelX + panelW - rightX - 8;
-		rightH = contentH;
-
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose)
-			.withTooltipText("Discard all changes made in this studio"));
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70 - 98, panelY + 8, 92, 18, Component.literal("Save & Close"), this::save, COL_GREEN)
-			.withTooltipText("Write the changes back to the item"));
+		addSaveAndCancel("Write the changes back to the item", this::save);
 
 		if (rocketMode) {
 			buildLeftPane();
 		}
-		buildExplosionEditor();
+		editor.build(rightX, rightY, rightW, rightH, selected, this::buildExplosionEditor);
 	}
 
 	private void save() {
@@ -145,10 +111,9 @@ public class FireworksStudioScreen extends Screen {
 			: "Vanilla: 1 – 3 (more = higher)."));
 		form.heading("Explosions (" + explosions.size() + ")");
 
-		listX = x;
-		listY = form.y();
-		listW = w;
-		listH = Math.max(ROW_H * 2, leftY + leftH - listY - 52);
+		int listY = form.y();
+		int listH = Math.max(ROW_H * 2, leftY + leftH - listY - 52);
+		list.place(x, listY, w, listH);
 
 		boolean has = selected >= 0 && selected < explosions.size();
 		boolean full = explosions.size() >= Fireworks.MAX_EXPLOSIONS;
@@ -197,44 +162,20 @@ public class FireworksStudioScreen extends Screen {
 	}
 
 	private void move(int delta) {
-		int target = selected + delta;
-		if (selected < 0 || target < 0 || target >= explosions.size()) return;
-		FireworkExplosion e = explosions.remove(selected);
-		explosions.add(target, e);
-		selected = target;
+		selected = moveEntry(explosions, selected, delta);
 		this.init();
 	}
 
 	// ---------------------------------------------------------------- explosion editor
 
-	private int rightScroll = 0;
-	private int rightScrollFor = -1;
-	private ScrollPane rightPane;
-	private Consumer<net.minecraft.client.gui.components.AbstractWidget> rightAdd = this::addRenderableWidget;
-
-	private void buildExplosionEditor() {
-		if (rightScrollFor != selected) {
-			rightScroll = 0;
-			rightScrollFor = selected;
-		}
-		rightPane = new ScrollPane(rightX, rightY, rightW, rightH);
-		rightAdd = rightPane.adder(this::addRenderableWidget);
-		FormBuilder form = buildExplosionEditorContent();
-		int clamped = rightPane.finish(form == null ? rightY : form.y(), rightScroll, v -> { rightScroll = v; this.init(); });
-		if (clamped != rightScroll) {
-			rightScroll = clamped;
-			this.init();
-		}
-	}
-
-	private FormBuilder buildExplosionEditorContent() {
+	private int buildExplosionEditor(Consumer<AbstractWidget> add, int scroll) {
 		if (selected < 0 || selected >= explosions.size()) {
-			return null;
+			return rightY;
 		}
 		FireworkExplosion exp = explosions.get(selected);
 		int x = rightX + 8;
 		int w = rightW - 16;
-		FormBuilder form = new FormBuilder(this.font, rightAdd, x, rightY + 8 - rightScroll, w);
+		FormBuilder form = new FormBuilder(this.font, add, x, rightY + 8 - scroll, w);
 		form.heading(rocketMode ? "Explosion #" + (selected + 1) : "Firework star explosion");
 		form.dropdown("Shape", "Burst shape. Crafting: small ball (none), large ball (fire charge), star (gold nugget), "
 				+ "creeper (head), burst (feather).", shapeOptions(), exp.shape().getSerializedName(),
@@ -252,7 +193,7 @@ public class FireworksStudioScreen extends Screen {
 			replace(new FireworkExplosion(c.shape(), c.colors(), c.fadeColors(), c.hasTrail(), v));
 		});
 		form.gap(2);
-		ColorListEditor.build(form, this.font, rightAdd, "Colours",
+		ColorListEditor.build(form, this.font, add, "Colours",
 			"Colours of the burst particles. One is picked at random per particle. At least one is needed for a visible burst.",
 			exp.colors(), list -> {
 				FireworkExplosion c = current();
@@ -262,13 +203,13 @@ public class FireworksStudioScreen extends Screen {
 			form.note("Without colours the burst is barely visible. Add at least one.");
 		}
 		form.gap(2);
-		ColorListEditor.build(form, this.font, rightAdd, "Fade colours",
+		ColorListEditor.build(form, this.font, add, "Fade colours",
 			"Colours the particles fade to before disappearing. Optional.",
 			exp.fadeColors(), list -> {
 				FireworkExplosion c = current();
 				replace(new FireworkExplosion(c.shape(), c.colors(), list, c.hasTrail(), c.hasTwinkle()));
 			}, this::init);
-		return form;
+		return form.y();
 	}
 
 	private FireworkExplosion current() {
@@ -299,99 +240,58 @@ public class FireworksStudioScreen extends Screen {
 		return sb.toString();
 	}
 
-	// ---------------------------------------------------------------- rendering & input
+	// ---------------------------------------------------------------- rendering
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		graphics.fill(0, 0, this.width, this.height, 0x88000000);
-		drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER);
-		graphics.text(this.font, studioTitle, panelX + 10, panelY + 13, COL_TEXT);
-		graphics.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
+	protected void drawColumns(GuiGraphicsExtractor g) {
 		if (rocketMode) {
-			drawPanel(graphics, leftX, leftY, leftW, leftH, COL_BG_PANE);
-		}
-		drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANE);
-		if (rocketMode) {
-			renderList(graphics, mouseX, mouseY);
-			if (selected < 0 || selected >= explosions.size()) {
-				graphics.text(this.font, explosions.isEmpty() ? "No explosions: the rocket just flies." : "Select an explosion on the left.",
-					rightX + 10, rightY + 10, COL_MUTED);
-				graphics.text(this.font, "Use \"+ Add\" to create one.", rightX + 10, rightY + 24, COL_MUTED);
-			}
-		}
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-		if (rightPane != null) {
-			rightPane.renderScrollbar(graphics, rightScroll);
+			super.drawColumns(g);
+		} else {
+			drawPanel(g, rightX, rightY, rightW, rightH, COL_BG_PANE);
 		}
 	}
 
-	private void renderList(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-		graphics.fill(listX, listY, listX + listW, listY + listH, 0x66000000);
-		graphics.outline(listX, listY, listW, listH, COL_BORDER);
-		if (explosions.isEmpty()) {
-			graphics.text(this.font, "No explosions yet.", listX + 6, listY + 6, COL_MUTED);
-			return;
+	@Override
+	protected void renderBehind(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+		if (rocketMode && (selected < 0 || selected >= explosions.size())) {
+			g.text(this.font, explosions.isEmpty() ? "No explosions: the rocket just flies." : "Select an explosion on the left.",
+				rightX + 10, rightY + 10, COL_MUTED);
+			g.text(this.font, "Use \"+ Add\" to create one.", rightX + 10, rightY + 24, COL_MUTED);
 		}
-		int maxScroll = Math.max(0, explosions.size() * ROW_H - (listH - 2));
-		listScroll = Math.max(0, Math.min(listScroll, maxScroll));
-		graphics.enableScissor(listX + 1, listY + 1, listX + listW - 1, listY + listH - 1);
-		for (int i = 0; i < explosions.size(); i++) {
-			int ry = listY + 1 + i * ROW_H - (int) listScroll;
-			if (ry + ROW_H < listY || ry > listY + listH) continue;
-			boolean hov = mouseX >= listX && mouseX < listX + listW && mouseY >= ry && mouseY < ry + ROW_H && mouseY >= listY && mouseY < listY + listH;
-			int bg = i == selected ? 0x772563EB : hov ? 0x44334155 : 0;
-			if (bg != 0) graphics.fill(listX + 1, ry, listX + listW - 1, ry + ROW_H, bg);
-			FireworkExplosion e = explosions.get(i);
+	}
+
+	private final class ExplosionList extends RowList {
+		ExplosionList() {
+			super(ROW_H);
+		}
+
+		@Override
+		protected int size() {
+			return explosions.size();
+		}
+
+		@Override
+		protected int selected() {
+			return selected;
+		}
+
+		@Override
+		protected void select(int index) {
+			selected = index;
+		}
+
+		@Override
+		protected String emptyText() {
+			return "No explosions yet.";
+		}
+
+		@Override
+		protected void drawRow(GuiGraphicsExtractor g, Font font, int index, int x, int y, int w, boolean hovered) {
+			FireworkExplosion e = explosions.get(index);
 			int dot = e.colors().isEmpty() ? 0xFF64748B : 0xFF000000 | (e.colors().getInt(0) & 0xFFFFFF);
-			graphics.fill(listX + 5, ry + 6, listX + 11, ry + 12, dot);
-			String text = (i + 1) + ". " + summary(e);
-			graphics.text(this.font, this.font.plainSubstrByWidth(text, listW - 20), listX + 15, ry + 6, COL_TEXT);
+			g.fill(x + 5, y + 6, x + 11, y + 12, dot);
+			String text = (index + 1) + ". " + summary(e);
+			g.text(font, font.plainSubstrByWidth(text, w - 20), x + 15, y + 6, COL_TEXT);
 		}
-		graphics.disableScissor();
-	}
-
-	@Override
-	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (rocketMode && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
-			double mx = event.x();
-			double my = event.y();
-			if (mx >= listX && mx < listX + listW && my >= listY && my < listY + listH) {
-				int idx = (int) ((my - listY - 1 + listScroll) / ROW_H);
-				if (idx >= 0 && idx < explosions.size()) {
-					selected = idx;
-					this.init();
-					return true;
-				}
-			}
-		}
-		return super.mouseClicked(event, doubleClick);
-	}
-
-	@Override
-	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		if (rocketMode && mouseX >= listX && mouseX <= listX + listW && mouseY >= listY && mouseY <= listY + listH) {
-			int maxScroll = Math.max(0, explosions.size() * ROW_H - (listH - 2));
-			listScroll = Math.max(0, Math.min(maxScroll, listScroll - scrollY * ROW_H));
-			return true;
-		}
-		if (rightPane != null && rightPane.contains(mouseX, mouseY) && rightPane.maxScroll() > 0) {
-			int next = rightPane.scrollBy(rightScroll, scrollY);
-			if (next != rightScroll) {
-				rightScroll = next;
-				this.init();
-			}
-			return true;
-		}
-		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
-	}
-
-	@Override
-	public void onClose() {
-		Minecraft.getInstance().gui.setScreen(parent);
-	}
-
-	private static void drawPanel(GuiGraphicsExtractor g, int x, int y, int w, int h, int bg) {
-		g.fill(x, y, x + w, y + h, bg);
-		g.outline(x, y, w, h, COL_BORDER);
 	}
 }

@@ -1,8 +1,7 @@
 package de.cubenation.itemstudio.ui;
 
 import de.cubenation.itemstudio.editor.RegistrySearchList;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
@@ -27,17 +26,14 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Studio covering all eleven fields of the {@code equippable} component.
  */
-public class EquippableStudioScreen extends Screen {
-	private static final int COL_BG_OUTER = 0xEE0F172A;
-	private static final int COL_BG_PANE = 0xDD111827;
-	private static final int COL_BORDER = 0xFF334155;
-	private static final int COL_TEXT = 0xFFF1F5F9;
+public class EquippableStudioScreen extends StudioScreen {
 	private static final String NONE = "<none>";
 
-	private final Screen parent;
 	private final HolderLookup.Provider registries;
 	private final Consumer<Equippable> onSave;
 
@@ -53,17 +49,11 @@ public class EquippableStudioScreen extends Screen {
 	private boolean canBeSheared;
 	private Holder<SoundEvent> shearingSound;
 
-	private int panelX, panelY, panelW, panelH;
-	private int leftX, rightX, colY, colW, colH;
-	private int leftScroll = 0;
-	private int rightScroll = 0;
-	private ScrollPane leftPane;
-	private ScrollPane rightPane;
-	private java.util.function.Consumer<net.minecraft.client.gui.components.AbstractWidget> leftAdd = this::addRenderableWidget;
+	private final Column looks = new Column();
+	private final Column behaviour = new Column();
 
 	public EquippableStudioScreen(Screen parent, HolderLookup.Provider registries, Equippable initial, Consumer<Equippable> onSave) {
-		super(Component.literal("Equippable Studio"));
-		this.parent = parent;
+		super(parent, Component.literal("Equippable Studio"));
 		this.registries = registries;
 		this.onSave = onSave;
 		this.slot = initial.slot();
@@ -82,29 +72,21 @@ public class EquippableStudioScreen extends Screen {
 	@Override
 	protected void init() {
 		this.clearWidgets();
-		int marginX = Math.max(8, Math.min(30, this.width / 16));
-		int marginY = Math.max(8, Math.min(20, this.height / 18));
-		panelX = marginX;
-		panelY = marginY;
-		panelW = this.width - marginX * 2;
-		panelH = this.height - marginY * 2;
-		colY = panelY + 34;
-		colH = panelH - 42;
-		colW = (panelW - 24) / 2;
-		leftX = panelX + 8;
-		rightX = leftX + colW + 8;
-
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose)
-			.withTooltipText("Discard all changes made in this studio"));
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70 - 98, panelY + 8, 92, 18, Component.literal("Save & Close"), () -> {
+		layoutPanel();
+		splitColumns((panelW - 24) / 2);
+		rightW = leftW;
+		addSaveAndCancel("Write the changes back to the item", () -> {
 			onSave.accept(new Equippable(slot, equipSound, assetId, cameraOverlay, allowedEntities, dispensable, swappable,
 				damageOnHurt, equipOnInteract, canBeSheared, shearingSound));
 			onClose();
-		}, 0xFF22C55E).withTooltipText("Write the changes back to the item"));
+		});
 
-		leftPane = new ScrollPane(leftX, colY, colW, colH);
-		leftAdd = leftPane.adder(this::addRenderableWidget);
-		FormBuilder left = new FormBuilder(this.font, leftAdd, leftX + 8, colY + 8 - leftScroll, colW - 16);
+		looks.build(leftX, leftY, leftW, leftH, null, this::buildLooks);
+		behaviour.build(rightX, rightY, rightW, rightH, null, this::buildBehaviour);
+	}
+
+	private int buildLooks(Consumer<AbstractWidget> add, int scroll) {
+		FormBuilder left = new FormBuilder(this.font, add, leftX + 8, leftY + 8 - scroll, leftW - 16);
 		left.heading("Where & how it looks");
 		left.slotPicker("Slot", "Equipment slot the item goes into.", java.util.Set.of(slot.getSerializedName()), false, null,
 			set -> slot = Choices.findEnum(EquipmentSlot.values(), set.iterator().next(), slot));
@@ -130,11 +112,12 @@ public class EquippableStudioScreen extends Screen {
 			});
 		left.gap(4);
 		left.heading("Who can wear it");
-		buildAllowedEntities(left);
-		int leftClamped = leftPane.finish(left.y(), leftScroll, v -> { leftScroll = v; this.init(); });
+		buildAllowedEntities(left, add);
+		return left.y();
+	}
 
-		rightPane = new ScrollPane(rightX, colY, colW, colH);
-		FormBuilder right = new FormBuilder(this.font, rightPane.adder(this::addRenderableWidget), rightX + 8, colY + 8 - rightScroll, colW - 16);
+	private int buildBehaviour(Consumer<AbstractWidget> add, int scroll) {
+		FormBuilder right = new FormBuilder(this.font, add, rightX + 8, rightY + 8 - scroll, rightW - 16);
 		right.heading("Behaviour");
 		right.toggle("Dispensable", "Dispensers can equip this item onto nearby entities.", dispensable, v -> dispensable = v);
 		right.toggle("Swappable", "Right-click with the item swaps it with the equipped one.", swappable, v -> swappable = v);
@@ -148,22 +131,17 @@ public class EquippableStudioScreen extends Screen {
 				Holder<SoundEvent> h = sound(e.id());
 				if (h != null) shearingSound = h;
 			});
-		int rightClamped = rightPane.finish(right.y(), rightScroll, v -> { rightScroll = v; this.init(); });
-		if (leftClamped != leftScroll || rightClamped != rightScroll) {
-			leftScroll = leftClamped;
-			rightScroll = rightClamped;
-			this.init();
-		}
+		return right.y();
 	}
 
-	private void buildAllowedEntities(FormBuilder form) {
+	private void buildAllowedEntities(FormBuilder form, Consumer<AbstractWidget> add) {
 		String current = allowedEntities.map(set -> set.unwrapKey().map(t -> "Tag #" + Choices.shortId(t.location().toString()))
 			.orElse(set.size() + " entity type(s)")).orElse("Any entity");
 		form.note("Currently: " + current);
 		int x = form.x();
 		int w = form.width();
 		int third = (w - 8) / 3;
-		leftAdd.accept(FormBuilder.actionDropdown(this.font, x, form.y(), third, "entity type", entityOptions(), "+ Entity", true, e -> {
+		add.accept(FormBuilder.actionDropdown(this.font, x, form.y(), third, "entity type", entityOptions(), "+ Entity", true, e -> {
 			Identifier id = Identifier.tryParse(e.id());
 			if (id == null) return;
 			Optional<Holder.Reference<EntityType<?>>> h = BuiltInRegistries.ENTITY_TYPE.get(id);
@@ -173,14 +151,14 @@ public class EquippableStudioScreen extends Screen {
 			if (!list.contains(h.get())) list.add(h.get());
 			allowedEntities = Optional.of(HolderSet.direct(list));
 		}).withTooltipText("Add one entity type that may wear the item"));
-		leftAdd.accept(FormBuilder.actionDropdown(this.font, x + third + 4, form.y(), third, "entity tag",
+		add.accept(FormBuilder.actionDropdown(this.font, x + third + 4, form.y(), third, "entity tag",
 			Choices.tags(registries, Registries.ENTITY_TYPE), "Use tag", true, e -> {
 				Identifier id = Identifier.tryParse(e.id().startsWith("#") ? e.id().substring(1) : e.id());
 				if (id == null) return;
 				TagKey<EntityType<?>> tag = TagKey.create(Registries.ENTITY_TYPE, id);
 				registries.lookup(Registries.ENTITY_TYPE).flatMap(l -> l.get(tag)).ifPresent(named -> allowedEntities = Optional.of(named));
 			}).withTooltipText("Allow a whole entity tag instead"));
-		leftAdd.accept(new StyledButton(x + (third + 4) * 2, form.y(), w - (third + 4) * 2, 18, Component.literal("Any"), () -> {
+		add.accept(new StyledButton(x + (third + 4) * 2, form.y(), w - (third + 4) * 2, 18, Component.literal("Any"), () -> {
 			allowedEntities = Optional.empty();
 			this.init();
 		}).withTooltipText("Remove the restriction"));
@@ -189,8 +167,8 @@ public class EquippableStudioScreen extends Screen {
 			List<Holder<EntityType<?>>> list = set.stream().toList();
 			for (int i = 0; i < list.size(); i++) {
 				int idx = i;
-				leftAdd.accept(new TextLabel(x + 4, form.y(), w - 30, 18, Component.literal("• " + list.get(i).value().getDescription().getString()), COL_TEXT));
-				leftAdd.accept(new StyledButton(x + w - 22, form.y(), 22, 18, Component.literal("×"), () -> {
+				add.accept(new TextLabel(x + 4, form.y(), w - 30, 18, Component.literal("• " + list.get(i).value().getDescription().getString()), COL_TEXT));
+				add.accept(new StyledButton(x + w - 22, form.y(), 22, 18, Component.literal("×"), () -> {
 					List<Holder<EntityType<?>>> next = new ArrayList<>(list);
 					next.remove(idx);
 					allowedEntities = next.isEmpty() ? Optional.empty() : Optional.of(HolderSet.direct(next));
@@ -242,51 +220,5 @@ public class EquippableStudioScreen extends Screen {
 		if (rl == null) return null;
 		return BuiltInRegistries.SOUND_EVENT.get(rl).map(r -> (Holder<SoundEvent>) r)
 			.orElseGet(() -> Holder.direct(SoundEvent.createVariableRangeEvent(rl)));
-	}
-
-	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		graphics.fill(0, 0, this.width, this.height, 0x88000000);
-		graphics.fill(panelX, panelY, panelX + panelW, panelY + panelH, COL_BG_OUTER);
-		graphics.outline(panelX, panelY, panelW, panelH, COL_BORDER);
-		graphics.text(this.font, "Equippable Studio", panelX + 10, panelY + 13, COL_TEXT);
-		graphics.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
-		for (int x : new int[]{leftX, rightX}) {
-			graphics.fill(x, colY, x + colW, colY + colH, COL_BG_PANE);
-			graphics.outline(x, colY, colW, colH, COL_BORDER);
-		}
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-		if (leftPane != null) {
-			leftPane.renderScrollbar(graphics, leftScroll);
-		}
-		if (rightPane != null) {
-			rightPane.renderScrollbar(graphics, rightScroll);
-		}
-	}
-
-	@Override
-	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		if (leftPane != null && leftPane.contains(mouseX, mouseY) && leftPane.maxScroll() > 0) {
-			int next = leftPane.scrollBy(leftScroll, scrollY);
-			if (next != leftScroll) {
-				leftScroll = next;
-				this.init();
-			}
-			return true;
-		}
-		if (rightPane != null && rightPane.contains(mouseX, mouseY) && rightPane.maxScroll() > 0) {
-			int next = rightPane.scrollBy(rightScroll, scrollY);
-			if (next != rightScroll) {
-				rightScroll = next;
-				this.init();
-			}
-			return true;
-		}
-		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
-	}
-
-	@Override
-	public void onClose() {
-		Minecraft.getInstance().gui.setScreen(parent);
 	}
 }

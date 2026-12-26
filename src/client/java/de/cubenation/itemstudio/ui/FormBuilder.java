@@ -14,6 +14,8 @@ import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
 import java.util.function.Supplier;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Lays out labelled form rows (label on the left, control on the right; stacked when narrow).
  * Every control gets a visible label and a tooltip, numbers are validated with an inline error.
@@ -22,11 +24,6 @@ public class FormBuilder {
 	public static final int ROW_H = 22;
 	/** Dropdowns with at most this many options can be changed with the mouse wheel. */
 	public static final int WHEEL_MAX_OPTIONS = 40;
-	public static final int COL_LABEL = 0xFFCBD5E1;
-	public static final int COL_MUTED = 0xFF94A3B8;
-	public static final int COL_HEADING = 0xFF60A5FA;
-	public static final int COL_ERROR = 0xFFF87171;
-	public static final int COL_OK = 0xFF4ADE80;
 
 	private final Font font;
 	private final Consumer<AbstractWidget> adder;

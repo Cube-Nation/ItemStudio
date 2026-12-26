@@ -31,6 +31,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Clean, modular 2-pane native Minecraft UI for inspecting and editing Item Data Components.
  */
@@ -40,14 +42,7 @@ public class ItemComponentInspectorScreen extends Screen {
 	private static final int COL_BG_ROW_HOVER = 0x66334155;
 	private static final int COL_BG_ROW_SELECTED = 0x883B82F6;
 	private static final int COL_BG_ROW_ACTIVE = 0x2222C55E;
-	private static final int COL_BORDER = 0xFF334155;
 	private static final int COL_TEXT_PRIMARY = 0xFFF8FAFC;
-	private static final int COL_TEXT_DIM = 0xFFCBD5E1;
-	private static final int COL_TEXT_MUTED = 0xFF94A3B8;
-	private static final int COL_ACCENT_BLUE = 0xFF38BDF8;
-	private static final int COL_ACCENT_GREEN = 0xFF4ADE80;
-	private static final int COL_ACCENT_AMBER = 0xFFFBBF24;
-	private static final int COL_ACCENT_RED = 0xFFF87171;
 
 	private static final int LIST_ROW_H = 28;
 	private static final int PICKER_ROW_H = 40;
@@ -253,10 +248,10 @@ public class ItemComponentInspectorScreen extends Screen {
 		int loreW = compact ? COMPACT_BTN_W : LORE_BTN_W;
 		int renameX = headerTextX() + headerTextWidth() + 8;
 		this.addRenderableWidget(new StyledButton(renameX, panelY + 13, renameW, 18,
-			Component.literal(compact ? "✎" : "✎ Rename"), this::openRename, COL_ACCENT_BLUE)
+			Component.literal(compact ? "✎" : "✎ Rename"), this::openRename, COL_ACCENT)
 			.withTooltipText("Rename the item (custom_name) in Text Studio — also: click the item name"));
 		this.addRenderableWidget(new StyledButton(renameX + renameW + 4, panelY + 13, loreW, 18,
-			Component.literal(compact ? "≡" : "✎ Lore"), this::openLore, COL_ACCENT_BLUE)
+			Component.literal(compact ? "≡" : "✎ Lore"), this::openLore, COL_ACCENT)
 			.withTooltipText("Edit lore: all lines in one Text Studio (Enter starts a new line) — also: right-click the item name"));
 		headerCountBox = countBox;
 
@@ -286,7 +281,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		this.addRenderableWidget(new TabSwitch(listX, contentY, listW, 20, List.of(
 			new TabSwitch.Tab("✦ Quick Setup", "✦ Setup", 0xFFA78BFA,
 				"Quick Setup: make it a weapon, armor, tool, food, drink, totem, … (sets every component the goal needs at once)"),
-			new TabSwitch.Tab("+ Add Component", "+ Add", COL_ACCENT_GREEN, "Browse and add single data components")),
+			new TabSwitch.Tab("+ Add Component", "+ Add", COL_OK, "Browse and add single data components")),
 			activeTab, i -> {
 				if (i == 0) {
 					showStartPage();
@@ -486,7 +481,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		graphics.fill(rightX + 1, rightY + 1, rightX + rightW - 1, rightY + 22, 0x880B1120);
 		graphics.text(this.font, title, rightX + 8, rightY + 8, COL_TEXT_PRIMARY);
 		int subX = rightX + 8 + this.font.width(title) + 8;
-		graphics.text(this.font, trimText(subtitle, rightX + rightW - 8 - subX), subX, rightY + 8, COL_TEXT_MUTED);
+		graphics.text(this.font, trimText(subtitle, rightX + rightW - 8 - subX), subX, rightY + 8, COL_MUTED);
 		graphics.fill(rightX + 1, rightY + 22, rightX + rightW - 1, rightY + 23, COL_BORDER);
 	}
 
@@ -495,7 +490,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		if (startPane == null) return;
 		graphics.enableScissor(rightX + 1, rightY + 30, rightX + rightW - 1, rightY + rightH - 1);
 		for (int i = 0; i < startHeadings.size(); i++) {
-			graphics.text(this.font, startHeadingNames.get(i), startHeadings.get(i)[0], startHeadings.get(i)[1] + 2, FormBuilder.COL_HEADING);
+			graphics.text(this.font, startHeadingNames.get(i), startHeadings.get(i)[0], startHeadings.get(i)[1] + 2, COL_HEADING);
 		}
 		graphics.disableScissor();
 	}
@@ -786,7 +781,7 @@ public class ItemComponentInspectorScreen extends Screen {
 					workingStack.remove(selectedType);
 					showToast(Component.translatable("ici.toast.removed", ComponentCodecHelper.getShortComponentId(selectedType)).getString(), false);
 					rebuild();
-				}, COL_ACCENT_RED).withTooltipComponent(Component.translatable("ici.button.remove.tooltip"))
+				}, COL_ERROR).withTooltipComponent(Component.translatable("ici.button.remove.tooltip"))
 			);
 			bx += w + 4;
 		}
@@ -798,7 +793,7 @@ public class ItemComponentInspectorScreen extends Screen {
 					resetComponentToDefault(selectedType);
 					showToast(Component.translatable("ici.toast.reset_default").getString(), false);
 					rebuild();
-				}, COL_ACCENT_AMBER).withTooltipComponent(Component.translatable("ici.button.reset_default.tooltip"))
+				}, COL_WARN).withTooltipComponent(Component.translatable("ici.button.reset_default.tooltip"))
 			);
 			bx += w + 4;
 		}
@@ -826,7 +821,7 @@ public class ItemComponentInspectorScreen extends Screen {
 						forceSnbtMode = !forceSnbtMode;
 						rebuild();
 					},
-					COL_ACCENT_BLUE
+					COL_ACCENT
 				).setHighlighted(forceSnbtMode)
 					.withTooltipComponent(Component.translatable("ici.button.snbt_toggle.tooltip"))
 			);
@@ -904,7 +899,7 @@ public class ItemComponentInspectorScreen extends Screen {
 				commitPendingCount();
 				nestedSave.accept(workingStack.copy());
 				this.minecraft.gui.setScreen(this.parent);
-			}, COL_ACCENT_GREEN).withTooltipText("Write this item back into " + nestedLabel + " (the outer item still has to be applied there)");
+			}, COL_OK).withTooltipText("Write this item back into " + nestedLabel + " (the outer item still has to be applied there)");
 			applyBtn.active = dirty;
 			this.addRenderableWidget(applyBtn);
 		} else {
@@ -942,7 +937,7 @@ public class ItemComponentInspectorScreen extends Screen {
 					}
 				}
 			},
-			status.canApply() ? COL_ACCENT_GREEN : 0
+			status.canApply() ? COL_OK : 0
 		).withTooltipText(status.applyButtonText() + "\n" + status.reasonTooltip());
 		applyBtn.active = canApplySync && dirty;
 		this.addRenderableWidget(applyBtn);
@@ -959,7 +954,7 @@ public class ItemComponentInspectorScreen extends Screen {
 			workingStack = originalStack.copy();
 			showToast(Component.translatable("ici.toast.reverted").getString(), false);
 			rebuild();
-		}, COL_ACCENT_AMBER).withTooltipComponent(Component.translatable("ici.button.reset_all.tooltip"));
+		}, COL_WARN).withTooltipComponent(Component.translatable("ici.button.reset_all.tooltip"));
 		resetBtn.active = dirty;
 		this.addRenderableWidget(resetBtn);
 		bx += resetW + 4;
@@ -981,14 +976,14 @@ public class ItemComponentInspectorScreen extends Screen {
 		int multiCount = multiSelectedTypes != null ? multiSelectedTypes.size() : 0;
 		if (multiCount > 1) {
 			Set<DataComponentType<?>> types = multiSelectedTypes;
-			bx += copyButton(bx, fy, 56, "Copy (" + multiCount + ")", COL_ACCENT_GREEN,
+			bx += copyButton(bx, fy, 56, "Copy (" + multiCount + ")", COL_OK,
 				"Copy the " + multiCount + " selected components, to paste them onto another item", () -> buildPatchForTypes(types)) + 4;
 		} else if (selectedType != null && !addPickerOpen) {
 			DataComponentType<?> type = selectedType;
 			String name = ComponentCodecHelper.getShortComponentId(type);
 			Component label = Component.literal("Copy " + name);
 			int room = libraryX - 4 - bx - 60 - pasteW;
-			bx += copyButton(bx, fy, Math.min(btnW(label), room), label.getString(), COL_ACCENT_GREEN,
+			bx += copyButton(bx, fy, Math.min(btnW(label), room), label.getString(), COL_OK,
 				"Copy only " + name + ", to paste it onto another item (Ctrl+Click or Shift+Click in the list picks several)",
 				() -> buildPatchForTypes(Set.of(type))) + 4;
 		}
@@ -1008,7 +1003,7 @@ public class ItemComponentInspectorScreen extends Screen {
 						showToast("Skipped " + failed.size() + ": " + failed.getFirst(), true);
 					}
 					rebuild();
-				}, COL_ACCENT_BLUE).withTooltipText("Merge the " + n + " copied component(s) onto this item")
+				}, COL_ACCENT).withTooltipText("Merge the " + n + " copied component(s) onto this item")
 			);
 		}
 
@@ -1192,15 +1187,15 @@ public class ItemComponentInspectorScreen extends Screen {
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		ensureInitialized();
 		graphics.fill(0, 0, this.width, this.height, 0x88000000);
-		drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER, COL_BORDER);
+		StudioScreen.drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER);
 
 		graphics.fill(panelX + 1, panelY + headerH, panelX + panelW - 1, panelY + headerH + 1, COL_BORDER);
 		renderHeader(graphics, mouseX, mouseY);
 
-		drawPanel(graphics, listX - 2, listY - 2, listW + 4, listH + 4, COL_BG_PANEL, COL_BORDER);
+		StudioScreen.drawPanel(graphics, listX - 2, listY - 2, listW + 4, listH + 4, COL_BG_PANEL);
 		renderComponentList(graphics, mouseX, mouseY);
 
-		drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANEL, COL_BORDER);
+		StudioScreen.drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANEL);
 		if (addPickerOpen) {
 			renderAddPicker(graphics, mouseX, mouseY);
 		} else {
@@ -1221,8 +1216,8 @@ public class ItemComponentInspectorScreen extends Screen {
 			int tx = panelX + (panelW - tw) / 2;
 			int ty = panelY + panelH - footerH - 24;
 			int bg = toastIsError ? 0xEE7F1D1D : 0xEE14532D;
-			int border = toastIsError ? COL_ACCENT_RED : COL_ACCENT_GREEN;
-			drawPanel(graphics, tx, ty, tw, 18, bg, border);
+			int border = toastIsError ? COL_ERROR : COL_OK;
+			StudioScreen.drawPanel(graphics, tx, ty, tw, 18, bg, border);
 			graphics.centeredText(this.font, toastMessage, tx + tw / 2, ty + 5, COL_TEXT_PRIMARY);
 		}
 	}
@@ -1239,14 +1234,14 @@ public class ItemComponentInspectorScreen extends Screen {
 		int ix = panelX + 12;
 		int iy = panelY + 12;
 		boolean iconHovered = mouseX >= ix - 2 && mouseX <= ix + 18 && mouseY >= iy - 2 && mouseY <= iy + 18;
-		drawPanel(graphics, ix - 2, iy - 2, 20, 20, 0xFF0B1120, iconHovered ? COL_ACCENT_BLUE : COL_BORDER);
+		StudioScreen.drawPanel(graphics, ix - 2, iy - 2, 20, 20, 0xFF0B1120, iconHovered ? COL_ACCENT : COL_BORDER);
 		graphics.item(workingStack, ix, iy);
 		// the pencil is always visible: the icon is clickable (change the item model)
 		// and moves to the top corner when the durability bar needs the bottom
 		int penY = workingStack.isBarVisible() ? iy - 2 : iy + 9;
 		graphics.itemDecorations(this.font, workingStack, ix, iy, "");
 		graphics.fill(ix + 10, penY, ix + 18, penY + 9, 0xCC0B1120);
-		graphics.text(this.font, "\u270e", ix + 11, penY + 1, iconHovered ? COL_ACCENT_BLUE : COL_TEXT_MUTED);
+		graphics.text(this.font, "\u270e", ix + 11, penY + 1, iconHovered ? COL_ACCENT : COL_MUTED);
 		if (iconHovered) {
 			List<Component> tip = new ArrayList<>(TextPreview.tooltip(workingStack));
 			tip.add(Component.empty());
@@ -1282,7 +1277,7 @@ public class ItemComponentInspectorScreen extends Screen {
 			HelpText.show(graphics, this.font, cut ? List.of(workingStack.getHoverName()) : List.of(), "Click: Rename it\nRight-click: Change the lore", mouseX, mouseY);
 		}
 		String idStr = itemId.toString();
-		graphics.text(this.font, trimText(idStr, maxTextW), ix + 26, panelY + 24, COL_TEXT_MUTED);
+		graphics.text(this.font, trimText(idStr, maxTextW), ix + 26, panelY + 24, COL_MUTED);
 		if (this.font.width(idStr) > maxTextW && isOverItemId(mouseX, mouseY, idStr)) {
 			graphics.setTooltipForNextFrame(this.font, Component.literal(idStr), mouseX, mouseY);
 		}
@@ -1294,7 +1289,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		listScroll = Math.max(0, Math.min(listScroll, maxScroll));
 
 		if (visibleRows.isEmpty()) {
-			graphics.centeredText(this.font, Component.translatable("ici.list.empty"), listX + listW / 2, listY + 18, COL_TEXT_MUTED);
+			graphics.centeredText(this.font, Component.translatable("ici.list.empty"), listX + listW / 2, listY + 18, COL_MUTED);
 		} else {
 			int y = listY - (int) listScroll;
 			for (ComponentRow row : visibleRows) {
@@ -1311,18 +1306,18 @@ public class ItemComponentInspectorScreen extends Screen {
 						graphics.fill(listX, y, listX + listW, y + LIST_ROW_H - 1, COL_BG_ROW_HOVER);
 					}
 					if (multiSel) {
-						graphics.text(this.font, "✓", listX + listW - 14, y + 9, COL_ACCENT_BLUE);
+						graphics.text(this.font, "✓", listX + listW - 14, y + 9, COL_ACCENT);
 					}
 
 					int dotColor = switch (row.kind()) {
-						case MODIFIED -> COL_ACCENT_GREEN;
-						case REMOVED -> COL_ACCENT_RED;
-						case DEFAULT -> COL_TEXT_MUTED;
+						case MODIFIED -> COL_OK;
+						case REMOVED -> COL_ERROR;
+						case DEFAULT -> COL_MUTED;
 					};
 					String prefix = row.kind() == RowKind.REMOVED ? "!" : "";
 					graphics.fill(listX + 4, y + 6, listX + 7, y + 14, dotColor);
 					graphics.text(this.font, trimText(prefix + row.shortId(), listW - 16), listX + 11, y + 4, COL_TEXT_PRIMARY);
-					graphics.text(this.font, trimText(row.preview(), listW - 16), listX + 11, y + 15, COL_TEXT_MUTED);
+					graphics.text(this.font, trimText(row.preview(), listW - 16), listX + 11, y + 15, COL_MUTED);
 				}
 				y += LIST_ROW_H;
 			}
@@ -1342,11 +1337,11 @@ public class ItemComponentInspectorScreen extends Screen {
 		graphics.fill(rightX + 1, rightY + 54, rightX + rightW - 1, rightY + 55, COL_BORDER);
 
 		graphics.text(this.font, info.id(), rightX + 8, rightY + 6, COL_TEXT_PRIMARY);
-		graphics.text(this.font, trimText(info.description(), rightW - 16), rightX + 8, rightY + 18, COL_TEXT_MUTED);
+		graphics.text(this.font, trimText(info.description(), rightW - 16), rightX + 8, rightY + 18, COL_MUTED);
 
 		if (workingStack.getComponentsPatch().split().removed().contains(selectedType)) {
-			graphics.text(this.font, Component.translatable("ici.editor.removed_title"), rightX + 8, rightY + 66, COL_ACCENT_RED);
-			graphics.text(this.font, Component.translatable("ici.editor.removed_hint"), rightX + 8, rightY + 80, COL_TEXT_MUTED);
+			graphics.text(this.font, Component.translatable("ici.editor.removed_title"), rightX + 8, rightY + 66, COL_ERROR);
+			graphics.text(this.font, Component.translatable("ici.editor.removed_hint"), rightX + 8, rightY + 80, COL_MUTED);
 		}
 	}
 
@@ -1376,28 +1371,28 @@ public class ItemComponentInspectorScreen extends Screen {
 				int rightReserve;
 				if (present) {
 					int bxBadge = pickerListX + pickerListW - activeBadgeW - 6;
-					drawPanel(graphics, bxBadge, y + 11, activeBadgeW, 16, 0x3322C55E, COL_ACCENT_GREEN);
-					graphics.text(this.font, activeBadgeText, bxBadge + 5, y + 15, COL_ACCENT_GREEN);
+					StudioScreen.drawPanel(graphics, bxBadge, y + 11, activeBadgeW, 16, 0x3322C55E, COL_OK);
+					graphics.text(this.font, activeBadgeText, bxBadge + 5, y + 15, COL_OK);
 					rightReserve = activeBadgeW + 12;
 				} else {
 					if (hovered) {
-						drawPanel(graphics, pickerListX + pickerListW - 24, y + 10, 18, 18, 0x4422C55E, COL_ACCENT_GREEN);
-						graphics.centeredText(this.font, "+", pickerListX + pickerListW - 15, y + 15, COL_ACCENT_GREEN);
+						StudioScreen.drawPanel(graphics, pickerListX + pickerListW - 24, y + 10, 18, 18, 0x4422C55E, COL_OK);
+						graphics.centeredText(this.font, "+", pickerListX + pickerListW - 15, y + 15, COL_OK);
 					}
 					rightReserve = 28;
 				}
 
 				String badge = "[" + entry.category() + "] ";
-				int badgeColor = entry.featured() ? COL_ACCENT_GREEN : COL_TEXT_MUTED;
+				int badgeColor = entry.featured() ? COL_OK : COL_MUTED;
 				graphics.text(this.font, badge, pickerListX + 4, y + 4, badgeColor);
 				int bx = pickerListX + 4 + this.font.width(badge);
-				int titleColor = present ? COL_TEXT_DIM : COL_TEXT_PRIMARY;
+				int titleColor = present ? COL_LABEL : COL_TEXT_PRIMARY;
 				graphics.text(this.font, trimText(entry.shortId(), pickerListW - (bx - pickerListX) - rightReserve), bx, y + 4, titleColor);
 
 				// Clean 2-line wrapped description (no ugly cut-off!)
 				List<FormattedCharSequence> lines = this.font.split(Component.literal(entry.description()), Math.max(40, pickerListW - rightReserve - 6));
 				for (int i = 0; i < Math.min(2, lines.size()); i++) {
-					graphics.text(this.font, lines.get(i), pickerListX + 4, y + 16 + i * 10, COL_TEXT_MUTED);
+					graphics.text(this.font, lines.get(i), pickerListX + 4, y + 16 + i * 10, COL_MUTED);
 				}
 			}
 			y += PICKER_ROW_H;
@@ -1558,13 +1553,6 @@ public class ItemComponentInspectorScreen extends Screen {
 		return this.font.plainSubstrByWidth(text, Math.max(0, maxWidth - this.font.width("..."))) + "...";
 	}
 
-	private static void drawPanel(GuiGraphicsExtractor graphics, int x, int y, int w, int h, int bgColor, int borderColor) {
-		graphics.fill(x, y, x + w, y + h, bgColor);
-		graphics.fill(x, y, x + w, y + 1, borderColor);
-		graphics.fill(x, y + h - 1, x + w, y + h, borderColor);
-		graphics.fill(x, y, x + 1, y + h, borderColor);
-		graphics.fill(x + w - 1, y, x + w, y + h, borderColor);
-	}
 
 	private static void drawScrollbar(GuiGraphicsExtractor graphics, int x, int y, int h, double scroll, int maxScroll) {
 		ScrollPane.drawBar(graphics, x, y, y + h, scroll, maxScroll);

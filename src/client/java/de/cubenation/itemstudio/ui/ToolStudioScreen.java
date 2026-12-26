@@ -1,11 +1,10 @@
 package de.cubenation.itemstudio.ui;
 
 import de.cubenation.itemstudio.editor.RegistrySearchList;
-import com.mojang.blaze3d.platform.InputConstants;
-import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.registries.Registries;
@@ -18,23 +17,17 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Studio for the {@code tool} component.
  * <p>
  * Left: general values and the ordered rule list (select, add, duplicate, reorder, remove).
  * Right: the selected rule: mining speed override, "correct tool for drops" override and the blocks it applies to.
  */
-public class ToolStudioScreen extends Screen {
-	private static final int COL_BG_OUTER = 0xEE0F172A;
-	private static final int COL_BG_PANE = 0xDD111827;
-	private static final int COL_BORDER = 0xFF334155;
-	private static final int COL_TEXT = 0xFFF1F5F9;
-	private static final int COL_MUTED = 0xFF94A3B8;
-	private static final int COL_GREEN = 0xFF22C55E;
-	private static final int COL_RED = 0xFFEF4444;
+public class ToolStudioScreen extends StudioScreen {
 	private static final int ROW_H = 20;
 
-	private final Screen parent;
 	private final HolderLookup.Provider registries;
 	private final Consumer<Tool> onSave;
 
@@ -43,17 +36,13 @@ public class ToolStudioScreen extends Screen {
 	private boolean canDestroyInCreative;
 	private final List<Tool.Rule> rules;
 	private int selected;
-	private double listScroll = 0;
 	private final HolderSetEditor<Block> blocksEditor = new HolderSetEditor<>(Registries.BLOCK, "block");
 
-	private int panelX, panelY, panelW, panelH;
-	private int leftX, leftY, leftW, leftH;
-	private int rightX, rightY, rightW, rightH;
-	private int listX, listY, listW, listH;
+	private final Column details = new Column();
+	private final RowList list = addList(new RuleList());
 
 	public ToolStudioScreen(Screen parent, HolderLookup.Provider registries, Tool initial, Consumer<Tool> onSave) {
-		super(Component.literal("Tool Studio"));
-		this.parent = parent;
+		super(parent, Component.literal("Tool Studio"));
 		this.registries = registries;
 		this.onSave = onSave;
 		Tool t = initial != null ? initial : new Tool(List.of(), 1.0f, 1, true);
@@ -67,33 +56,15 @@ public class ToolStudioScreen extends Screen {
 	@Override
 	protected void init() {
 		this.clearWidgets();
-		int marginX = Math.max(8, Math.min(30, this.width / 16));
-		int marginY = Math.max(8, Math.min(20, this.height / 18));
-		panelX = marginX;
-		panelY = marginY;
-		panelW = this.width - marginX * 2;
-		panelH = this.height - marginY * 2;
-
-		int contentY = panelY + 34;
-		int contentH = panelH - 42;
-		leftW = Math.max(190, Math.min(300, (int) (panelW * 0.44)));
-		leftX = panelX + 8;
-		leftY = contentY;
-		leftH = contentH;
-		rightX = leftX + leftW + 8;
-		rightY = contentY;
-		rightW = panelX + panelW - rightX - 8;
-		rightH = contentH;
-
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose)
-			.withTooltipText("Discard all changes made in this studio"));
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70 - 98, panelY + 8, 92, 18, Component.literal("Save & Close"), () -> {
+		layoutPanel();
+		splitColumns(share(0.44, 190, 300));
+		addSaveAndCancel("Write the changes back to the item", () -> {
 			onSave.accept(new Tool(List.copyOf(rules), defaultMiningSpeed, damagePerBlock, canDestroyInCreative));
 			onClose();
-		}, COL_GREEN).withTooltipText("Write the changes back to the item"));
+		});
 
 		buildLeftPane();
-		buildRightPane();
+		details.build(rightX, rightY, rightW, rightH, selected, this::buildDetails);
 	}
 
 	// ---------------------------------------------------------------- left pane
@@ -114,10 +85,9 @@ public class ToolStudioScreen extends Screen {
 		form.gap(2);
 		form.heading("Rules (first matching rule wins)");
 
-		listX = x;
-		listY = form.y();
-		listW = w;
-		listH = Math.max(ROW_H * 2, leftY + leftH - listY - 52);
+		int listY = form.y();
+		int listH = Math.max(ROW_H * 2, leftY + leftH - listY - 52);
+		list.place(x, listY, w, listH);
 
 		int by = listY + listH + 6;
 		int half = (w - 4) / 2;
@@ -127,7 +97,6 @@ public class ToolStudioScreen extends Screen {
 			blocksEditor.resetPage();
 		}).withTooltipText("Add a new rule from a preset; set its blocks on the right"));
 
-		boolean has = selected >= 0 && selected < rules.size();
 		StyledButton remove = new StyledButton(x + half + 4, by, w - half - 4, 18, Component.literal("Remove"), () -> {
 			if (selected >= 0 && selected < rules.size()) {
 				rules.remove(selected);
@@ -136,36 +105,21 @@ public class ToolStudioScreen extends Screen {
 				this.init();
 			}
 		}, COL_RED).withTooltipText("Remove the selected rule");
-		remove.active = has;
+		remove.active = selected >= 0 && selected < rules.size();
 		this.addRenderableWidget(remove);
 
-		int by2 = by + 22;
-		int third = (w - 8) / 3;
-		StyledButton up = new StyledButton(x, by2, third, 18, Component.literal("▲ Up"), () -> move(-1))
-			.withTooltipText("Move the selected rule up. Rules are checked top to bottom; the first one whose blocks match is used.");
-		StyledButton down = new StyledButton(x + third + 4, by2, third, 18, Component.literal("▼ Down"), () -> move(1))
-			.withTooltipText("Move the selected rule down");
-		StyledButton dup = new StyledButton(x + (third + 4) * 2, by2, w - (third + 4) * 2, 18, Component.literal("Duplicate"), () -> {
+		addMoveButtons(x, by + 22, w, selected, rules.size(), this::move, () -> {
 			if (selected >= 0 && selected < rules.size()) {
 				rules.add(selected + 1, rules.get(selected));
 				selected++;
 				this.init();
 			}
-		}).withTooltipText("Copy the selected rule");
-		up.active = has && selected > 0;
-		down.active = has && selected < rules.size() - 1;
-		dup.active = has;
-		this.addRenderableWidget(up);
-		this.addRenderableWidget(down);
-		this.addRenderableWidget(dup);
+		}, "Move the selected rule up. Rules are checked top to bottom; the first one whose blocks match is used.",
+			"Move the selected rule down", "Copy the selected rule");
 	}
 
 	private void move(int delta) {
-		int target = selected + delta;
-		if (selected < 0 || target < 0 || target >= rules.size()) return;
-		Tool.Rule r = rules.remove(selected);
-		rules.add(target, r);
-		selected = target;
+		selected = moveEntry(rules, selected, delta);
 		this.init();
 	}
 
@@ -190,35 +144,15 @@ public class ToolStudioScreen extends Screen {
 
 	// ---------------------------------------------------------------- right pane
 
-	private int rightScroll = 0;
-	private int rightScrollFor = -1;
-	private ScrollPane rightPane;
-	private java.util.function.Consumer<net.minecraft.client.gui.components.AbstractWidget> rightAdd = this::addRenderableWidget;
-
-	private void buildRightPane() {
-		if (rightScrollFor != selected) {
-			rightScroll = 0;
-			rightScrollFor = selected;
-		}
-		rightPane = new ScrollPane(rightX, rightY, rightW, rightH);
-		rightAdd = rightPane.adder(this::addRenderableWidget);
-		int bottom = buildRightPaneContent();
-		int clamped = rightPane.finish(bottom, rightScroll, v -> { rightScroll = v; this.init(); });
-		if (clamped != rightScroll) {
-			rightScroll = clamped;
-			this.init();
-		}
-	}
-
 	/** @return the y where the content ended */
-	private int buildRightPaneContent() {
+	private int buildDetails(Consumer<AbstractWidget> add, int scroll) {
 		if (selected < 0 || selected >= rules.size()) {
 			return rightY;
 		}
 		int x = rightX + 8;
 		int w = rightW - 16;
 		Tool.Rule rule = rules.get(selected);
-		FormBuilder form = new FormBuilder(this.font, rightAdd, x, rightY + 8 - rightScroll, w);
+		FormBuilder form = new FormBuilder(this.font, add, x, rightY + 8 - scroll, w);
 		form.heading("Rule #" + (selected + 1));
 
 		boolean customSpeed = rule.speed().isPresent();
@@ -252,8 +186,8 @@ public class ToolStudioScreen extends Screen {
 		form.gap(2);
 		form.heading("Blocks this rule applies to");
 		// page size follows the pane height (independent of the scroll), but always shows at least 3 rows
-		int maxY = Math.max(rightY + rightH - 8 - rightScroll, form.y() + 126);
-		return blocksEditor.build(this.font, rightAdd, registries, x, form.y(), w, maxY, rule.blocks(), set -> {
+		int maxY = Math.max(rightY + rightH - 8 - scroll, form.y() + 126);
+		return blocksEditor.build(this.font, add, registries, x, form.y(), w, maxY, rule.blocks(), set -> {
 			Tool.Rule r = current();
 			replace(new Tool.Rule(set, r.speed(), r.correctForDrops()));
 		}, this::init);
@@ -291,93 +225,47 @@ public class ToolStudioScreen extends Screen {
 	// ---------------------------------------------------------------- rendering & input
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		graphics.fill(0, 0, this.width, this.height, 0x88000000);
-		drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER);
-		graphics.text(this.font, "Tool Studio", panelX + 10, panelY + 13, COL_TEXT);
-		graphics.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
-		drawPanel(graphics, leftX, leftY, leftW, leftH, COL_BG_PANE);
-		drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANE);
-		renderRuleList(graphics, mouseX, mouseY);
+	protected void renderBehind(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		if (selected < 0 || selected >= rules.size()) {
 			graphics.text(this.font, rules.isEmpty() ? "No rules yet." : "Select a rule on the left.", rightX + 10, rightY + 10, COL_MUTED);
 			graphics.text(this.font, "Without rules every block uses the default speed", rightX + 10, rightY + 24, COL_MUTED);
 			graphics.text(this.font, "and no tool-requiring block drops anything.", rightX + 10, rightY + 36, COL_MUTED);
 		}
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-		if (rightPane != null) {
-			rightPane.renderScrollbar(graphics, rightScroll);
-		}
 	}
 
-	private void renderRuleList(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-		graphics.fill(listX, listY, listX + listW, listY + listH, 0x66000000);
-		graphics.outline(listX, listY, listW, listH, COL_BORDER);
-		if (rules.isEmpty()) {
-			graphics.text(this.font, "No rules — use \"+ Add rule\".", listX + 6, listY + 6, COL_MUTED);
-			return;
+	private final class RuleList extends RowList {
+		RuleList() {
+			super(ROW_H);
 		}
-		int maxScroll = Math.max(0, rules.size() * ROW_H - (listH - 2));
-		listScroll = Math.max(0, Math.min(listScroll, maxScroll));
-		graphics.enableScissor(listX + 1, listY + 1, listX + listW - 1, listY + listH - 1);
-		for (int i = 0; i < rules.size(); i++) {
-			int ry = listY + 1 + i * ROW_H - (int) listScroll;
-			if (ry + ROW_H < listY || ry > listY + listH) continue;
-			boolean hov = mouseX >= listX && mouseX < listX + listW && mouseY >= ry && mouseY < ry + ROW_H && mouseY >= listY && mouseY < listY + listH;
-			int bg = i == selected ? 0x772563EB : hov ? 0x44334155 : 0;
-			if (bg != 0) graphics.fill(listX + 1, ry, listX + listW - 1, ry + ROW_H, bg);
-			Tool.Rule r = rules.get(i);
+
+		@Override
+		protected int size() {
+			return rules.size();
+		}
+
+		@Override
+		protected int selected() {
+			return selected;
+		}
+
+		@Override
+		protected void select(int index) {
+			if (index != selected) blocksEditor.resetPage();
+			selected = index;
+		}
+
+		@Override
+		protected String emptyText() {
+			return "No rules — use \"+ Add rule\".";
+		}
+
+		@Override
+		protected void drawRow(GuiGraphicsExtractor g, Font font, int index, int x, int y, int w, boolean hovered) {
+			Tool.Rule r = rules.get(index);
 			int dot = r.correctForDrops().map(b -> b ? 0xFF4ADE80 : 0xFFF87171).orElse(0xFF64748B);
-			graphics.fill(listX + 5, ry + 6, listX + 11, ry + 12, dot);
-			String text = (i + 1) + ". " + summarize(r);
-			graphics.text(this.font, this.font.plainSubstrByWidth(text, listW - 20), listX + 15, ry + 6, COL_TEXT);
+			g.fill(x + 5, y + 6, x + 11, y + 12, dot);
+			String text = (index + 1) + ". " + summarize(r);
+			g.text(font, font.plainSubstrByWidth(text, w - 20), x + 15, y + 6, COL_TEXT);
 		}
-		graphics.disableScissor();
-	}
-
-	@Override
-	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
-			double mx = event.x();
-			double my = event.y();
-			if (mx >= listX && mx < listX + listW && my >= listY && my < listY + listH) {
-				int idx = (int) ((my - listY - 1 + listScroll) / ROW_H);
-				if (idx >= 0 && idx < rules.size()) {
-					if (idx != selected) blocksEditor.resetPage();
-					selected = idx;
-					this.init();
-					return true;
-				}
-			}
-		}
-		return super.mouseClicked(event, doubleClick);
-	}
-
-	@Override
-	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		if (mouseX >= listX && mouseX <= listX + listW && mouseY >= listY && mouseY <= listY + listH) {
-			int maxScroll = Math.max(0, rules.size() * ROW_H - (listH - 2));
-			listScroll = Math.max(0, Math.min(maxScroll, listScroll - scrollY * ROW_H));
-			return true;
-		}
-		if (rightPane != null && rightPane.contains(mouseX, mouseY) && rightPane.maxScroll() > 0) {
-			int next = rightPane.scrollBy(rightScroll, scrollY);
-			if (next != rightScroll) {
-				rightScroll = next;
-				this.init();
-			}
-			return true;
-		}
-		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
-	}
-
-	@Override
-	public void onClose() {
-		Minecraft.getInstance().gui.setScreen(parent);
-	}
-
-	private static void drawPanel(GuiGraphicsExtractor g, int x, int y, int w, int h, int bg) {
-		g.fill(x, y, x + w, y + h, bg);
-		g.outline(x, y, w, h, COL_BORDER);
 	}
 }

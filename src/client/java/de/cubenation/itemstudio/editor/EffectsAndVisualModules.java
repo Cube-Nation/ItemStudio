@@ -5,6 +5,7 @@ import de.cubenation.itemstudio.ui.Choices;
 import de.cubenation.itemstudio.ui.ColorListEditor;
 import de.cubenation.itemstudio.ui.FireworksStudioScreen;
 import de.cubenation.itemstudio.ui.FormBuilder;
+import de.cubenation.itemstudio.ui.StudioColors;
 import de.cubenation.itemstudio.ui.StyledButton;
 import de.cubenation.itemstudio.ui.TextLabel;
 import net.minecraft.ChatFormatting;
@@ -251,7 +252,7 @@ public final class EffectsAndVisualModules {
 				String name = entry.effect().value().getDisplayName().getString();
 				int rowY = form.y();
 				ctx.addWidget().accept(new TextLabel(x, rowY, width - 30, 18,
-					Component.literal("Effect " + (i + 1) + ": " + name), FormBuilder.COL_HEADING));
+					Component.literal("Effect " + (i + 1) + ": " + name), StudioColors.COL_HEADING));
 				ctx.addWidget().accept(new StyledButton(x + width - 22, rowY, 22, 18, Component.literal("×"), () -> {
 					if (idx < entries.size()) {
 						entries.remove(idx);
@@ -309,7 +310,7 @@ public final class EffectsAndVisualModules {
 			int gap = 4;
 			int bw = Math.max(24, (width - gap * (levels - 1)) / levels);
 			int by = form.y();
-			ctx.addWidget().accept(new TextLabel(x, by, width, 10, Component.literal("Bad Omen level (click to choose):"), FormBuilder.COL_LABEL));
+			ctx.addWidget().accept(new TextLabel(x, by, width, 10, Component.literal("Bad Omen level (click to choose):"), StudioColors.COL_LABEL));
 			by += 12;
 			for (int i = 0; i < levels; i++) {
 				int value = OminousBottleAmplifier.MIN_AMPLIFIER + i;

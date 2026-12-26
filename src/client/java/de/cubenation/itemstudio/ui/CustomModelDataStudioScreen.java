@@ -1,7 +1,6 @@
 package de.cubenation.itemstudio.ui;
 
 import de.cubenation.itemstudio.editor.RegistrySearchList;
-import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
@@ -15,18 +14,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Studio for {@code custom_model_data}: four independent lists (floats, flags, strings, colours), one tab each.
  * Item model definitions read entries by their index, so every row shows its index and can be reordered.
  */
-public class CustomModelDataStudioScreen extends Screen {
-	private static final int COL_BG_OUTER = 0xEE0F172A;
-	private static final int COL_BG_PANE = 0xDD111827;
-	private static final int COL_BORDER = 0xFF334155;
-	private static final int COL_TEXT = 0xFFF1F5F9;
-	private static final int COL_MUTED = 0xFF94A3B8;
-	private static final int COL_GREEN = 0xFF22C55E;
-	private static final int COL_RED = 0xFFEF4444;
+public class CustomModelDataStudioScreen extends StudioScreen {
 	private static final int ROW_H = 22;
 
 	private enum Tab {
@@ -44,7 +38,6 @@ public class CustomModelDataStudioScreen extends Screen {
 		}
 	}
 
-	private final Screen parent;
 	private final Consumer<CustomModelData> onSave;
 	private final List<Float> floats;
 	private final List<Boolean> flags;
@@ -54,14 +47,13 @@ public class CustomModelDataStudioScreen extends Screen {
 	private Tab tab = Tab.FLOATS;
 	private int firstRow = 0;
 
-	private int panelX, panelY, panelW, panelH;
-	private int paneX, paneY, paneW, paneH;
+	/** One pane instead of two columns. */
+	private int paneX, paneW;
 	private int rowsX, rowsY, rowsW, rowsH, visibleRows;
 	private final List<int[]> swatches = new ArrayList<>();
 
 	public CustomModelDataStudioScreen(Screen parent, CustomModelData initial, Consumer<CustomModelData> onSave) {
-		super(Component.literal("Custom Model Data Studio"));
-		this.parent = parent;
+		super(parent, Component.literal("Custom Model Data Studio"));
 		this.onSave = onSave;
 		CustomModelData c = initial == null ? CustomModelData.EMPTY : initial;
 		this.floats = new ArrayList<>(c.floats());
@@ -92,23 +84,13 @@ public class CustomModelDataStudioScreen extends Screen {
 	protected void init() {
 		this.clearWidgets();
 		swatches.clear();
-		int marginX = Math.max(8, Math.min(30, this.width / 16));
-		int marginY = Math.max(8, Math.min(20, this.height / 18));
-		panelX = marginX;
-		panelY = marginY;
-		panelW = this.width - marginX * 2;
-		panelH = this.height - marginY * 2;
+		layoutPanel();
 		paneX = panelX + 8;
-		paneY = panelY + 34;
 		paneW = panelW - 16;
-		paneH = panelH - 42;
-
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose)
-			.withTooltipText("Discard all changes made in this studio"));
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70 - 98, panelY + 8, 92, 18, Component.literal("Save & Close"), () -> {
+		addSaveAndCancel("Write the changes back to the item", () -> {
 			onSave.accept(new CustomModelData(List.copyOf(floats), List.copyOf(flags), List.copyOf(strings), List.copyOf(colors)));
 			onClose();
-		}, COL_GREEN).withTooltipText("Write the changes back to the item"));
+		});
 
 		// tab bar
 		int x = paneX + 8;
@@ -118,7 +100,7 @@ public class CustomModelDataStudioScreen extends Screen {
 		for (int i = 0; i < tabs.length; i++) {
 			Tab t = tabs[i];
 			int tw = i == tabs.length - 1 ? w - (tabW + 4) * 3 : tabW;
-			StyledButton b = new StyledButton(x + (tabW + 4) * i, paneY + 8, tw, 18, Component.literal(t.label + " (" + size(t) + ")"), () -> {
+			StyledButton b = new StyledButton(x + (tabW + 4) * i, contentY + 8, tw, 18, Component.literal(t.label + " (" + size(t) + ")"), () -> {
 				tab = t;
 				firstRow = 0;
 				this.init();
@@ -127,13 +109,13 @@ public class CustomModelDataStudioScreen extends Screen {
 			this.addRenderableWidget(b);
 		}
 
-		FormBuilder form = new FormBuilder(this.font, this::addRenderableWidget, x, paneY + 32, w);
+		FormBuilder form = new FormBuilder(this.font, this::addRenderableWidget, x, contentY + 32, w);
 		form.note(tab.help);
 
 		rowsX = x;
 		rowsY = form.y();
 		rowsW = w;
-		rowsH = Math.max(ROW_H, paneY + paneH - rowsY - 30);
+		rowsH = Math.max(ROW_H, contentY + contentH - rowsY - 30);
 		visibleRows = Math.max(1, rowsH / ROW_H);
 		int n = list().size();
 		firstRow = Math.max(0, Math.min(firstRow, Math.max(0, n - visibleRows)));
@@ -141,7 +123,7 @@ public class CustomModelDataStudioScreen extends Screen {
 			buildRow(firstRow + r, rowsY + r * ROW_H);
 		}
 
-		int by = paneY + paneH - 26;
+		int by = contentY + contentH - 26;
 		if (n > visibleRows) {
 			String range = "Entries " + firstRow + "–" + Math.min(n - 1, firstRow + visibleRows - 1) + " of " + n + " · scroll to see more";
 			this.addRenderableWidget(new TextLabel(x, by - 12, w, 10, Component.literal(range), COL_MUTED));
@@ -189,7 +171,7 @@ public class CustomModelDataStudioScreen extends Screen {
 		int btnsW = btnW * 3 + 4;
 		int cx = x + idxW;
 		int cw = w - idxW - btnsW - 6;
-		TextLabel idx = new TextLabel(x, y, idxW - 4, 18, Component.literal("#" + i), FormBuilder.COL_HEADING);
+		TextLabel idx = new TextLabel(x, y, idxW - 4, 18, Component.literal("#" + i), COL_HEADING);
 		idx.setTooltip(Tooltip.create(Component.literal("Index " + i + " — use \"index\": " + i + " in the item model definition")));
 		this.addRenderableWidget(idx);
 
@@ -206,7 +188,7 @@ public class CustomModelDataStudioScreen extends Screen {
 						floats.set(i, f);
 						box.setTextColor(0xFFE0E0E0);
 					} catch (NumberFormatException e) {
-						box.setTextColor(FormBuilder.COL_ERROR);
+						box.setTextColor(COL_ERROR);
 					}
 				});
 				this.addRenderableWidget(box);
@@ -245,7 +227,7 @@ public class CustomModelDataStudioScreen extends Screen {
 						colors.set(i, c);
 						box.setTextColor(0xFFE0E0E0);
 					} else {
-						box.setTextColor(FormBuilder.COL_ERROR);
+						box.setTextColor(COL_ERROR);
 					}
 				});
 				this.addRenderableWidget(box);
@@ -321,14 +303,12 @@ public class CustomModelDataStudioScreen extends Screen {
 	// ---------------------------------------------------------------- rendering & input
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		graphics.fill(0, 0, this.width, this.height, 0x88000000);
-		graphics.fill(panelX, panelY, panelX + panelW, panelY + panelH, COL_BG_OUTER);
-		graphics.outline(panelX, panelY, panelW, panelH, COL_BORDER);
-		graphics.text(this.font, "Custom Model Data Studio", panelX + 10, panelY + 13, COL_TEXT);
-		graphics.fill(panelX + 1, panelY + 29, panelX + panelW - 1, panelY + 30, COL_BORDER);
-		graphics.fill(paneX, paneY, paneX + paneW, paneY + paneH, COL_BG_PANE);
-		graphics.outline(paneX, paneY, paneW, paneH, COL_BORDER);
+	protected void drawColumns(GuiGraphicsExtractor g) {
+		drawPanel(g, paneX, contentY, paneW, contentH, COL_BG_PANE);
+	}
+
+	@Override
+	protected void renderBehind(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		if (list().isEmpty()) {
 			graphics.text(this.font, "No " + tab.label.toLowerCase(Locale.ROOT) + " yet — add one below.", rowsX + 4, rowsY + 6, COL_MUTED);
 		}
@@ -337,7 +317,6 @@ public class CustomModelDataStudioScreen extends Screen {
 			graphics.fill(s[0], s[1], s[0] + 18, s[1] + 18, 0xFF000000 | colors.get(s[2]));
 			graphics.outline(s[0], s[1], 18, 18, 0xFF94A3B8);
 		}
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
 	}
 
 	@Override
@@ -352,10 +331,5 @@ public class CustomModelDataStudioScreen extends Screen {
 			return true;
 		}
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
-	}
-
-	@Override
-	public void onClose() {
-		Minecraft.getInstance().gui.setScreen(parent);
 	}
 }

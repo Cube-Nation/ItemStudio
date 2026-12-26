@@ -11,23 +11,18 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 
+import static de.cubenation.itemstudio.ui.StudioColors.*;
+
 /**
  * Popup for choosing equipment slots, laid out like a body: head on top, main hand | chest | off hand, then
  * body | legs | saddle, feet at the bottom. Slot ids are the serialized names of {@code EquipmentSlot}, so the same
  * popup serves every slot field. Multi mode toggles slots and offers quick picks (either hand, any armor, any slot);
  * single mode applies the clicked slot at once.
  */
-public class SlotPickerScreen extends Screen {
+public class SlotPickerScreen extends PopupScreen {
 	public static final List<String> ALL = List.of("mainhand", "offhand", "head", "chest", "legs", "feet", "body", "saddle");
 	private static final List<String> HANDS = List.of("mainhand", "offhand");
 	private static final List<String> ARMOR = List.of("head", "chest", "legs", "feet");
-
-	private static final int COL_DIM = 0x99000000;
-	private static final int COL_PANEL = 0xF00F172A;
-	private static final int COL_BORDER = 0xFF3B82F6;
-	private static final int COL_TEXT = 0xFFF1F5F9;
-	private static final int COL_MUTED = 0xFF94A3B8;
-	private static final int COL_GREEN = 0xFF22C55E;
 
 	/** Grid cell (row, column) of each slot. */
 	private static final String[][] GRID = {
@@ -37,18 +32,16 @@ public class SlotPickerScreen extends Screen {
 		{null, "feet", null},
 	};
 
-	private final Screen parent;
 	private final boolean multi;
 	private final Set<String> allowed;
 	private final Set<String> selected;
 	private final Consumer<Set<String>> onApply;
 
-	private int px, py, pw, ph, resultY;
+	private int resultY;
 
 	public SlotPickerScreen(Screen parent, String title, Set<String> initial, boolean multi, Set<String> allowed,
 							Consumer<Set<String>> onApply) {
-		super(Component.literal(title));
-		this.parent = parent;
+		super(parent, Component.literal(title));
 		this.multi = multi;
 		this.allowed = allowed == null ? new LinkedHashSet<>(ALL) : allowed;
 		this.selected = new LinkedHashSet<>(initial);
@@ -130,10 +123,7 @@ public class SlotPickerScreen extends Screen {
 		int tileW = Math.max(64, Math.min(96, (this.width - 60) / 3));
 		int fixed = 18 + (multi ? 24 : 0) + (multi ? 22 : 8) + 26 + 12;
 		int tileH = Math.max(16, Math.min(24, (this.height - 24 - fixed - (rows - 1) * gap) / rows));
-		pw = tileW * 3 + gap * 2 + 24;
-		ph = fixed + rows * tileH + (rows - 1) * gap;
-		px = (this.width - pw) / 2;
-		py = (this.height - ph) / 2;
+		layoutPanel(tileW * 3 + gap * 2 + 24, fixed + rows * tileH + (rows - 1) * gap);
 
 		int cy = py + 22;
 		if (multi) {
@@ -193,28 +183,11 @@ public class SlotPickerScreen extends Screen {
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-		if (parent != null) {
-			try {
-				parent.extractRenderState(graphics, -1, -1, partialTick);
-			} catch (RuntimeException ignored) {
-				// Parent rendering is purely cosmetic here.
-			}
-		}
-		graphics.fill(0, 0, this.width, this.height, COL_DIM);
-		graphics.fill(px, py, px + pw, py + ph, COL_PANEL);
-		graphics.outline(px, py, pw, ph, COL_BORDER);
-		graphics.text(this.font, this.title, px + 8, py + 8, COL_TEXT);
+	protected void renderPanel(GuiGraphicsExtractor graphics) {
 		if (multi) {
 			List<String> g = groups(selected);
 			String text = g.isEmpty() ? "Nothing selected" : "Saved as: " + String.join(" · ", g);
 			graphics.text(this.font, FormBuilder.cut(this.font, text, pw - 16), px + 8, resultY, g.isEmpty() ? 0xFFF87171 : COL_MUTED);
 		}
-		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
-	}
-
-	@Override
-	public void onClose() {
-		Minecraft.getInstance().gui.setScreen(parent);
 	}
 }
