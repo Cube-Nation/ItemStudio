@@ -749,6 +749,57 @@ final class LibraryTest {
 			w -> w instanceof net.minecraft.client.gui.components.EditBox box && box.getValue().equals("3"));
 		hoverShot("chat_tooltip", () -> new net.minecraft.client.gui.screens.ChatScreen("", false),
 			w -> w.getClass().getSimpleName().equals("ChatStudioButton"));
+		// a button of another mod in the same corner (like No Chat Reports): ours moves beside it
+		context.runOnClient(mc -> net.fabricmc.fabric.api.client.screen.v1.Screens.getWidgets(mc.gui.screen()).add(
+			net.minecraft.client.gui.components.Button.builder(net.minecraft.network.chat.Component.literal("N"), b -> { })
+				.bounds(mc.gui.screen().width - 23, mc.gui.screen().height - 37, 20, 20).build()));
+		context.waitTicks(3);
+		context.takeScreenshot("chat_other_button");
+		int gap = context.computeOnClient(mc -> {
+			for (var w : net.fabricmc.fabric.api.client.screen.v1.Screens.getWidgets(mc.gui.screen())) {
+				if (w.getClass().getSimpleName().equals("ChatStudioButton")) return mc.gui.screen().width - 23 - w.getX() - w.getWidth();
+			}
+			return -1;
+		});
+		if (gap != 2) throw new AssertionError("Chat button next to another mod's button: gap " + gap);
+		// SNBT errors: words, place, mark in the text and the pop-out
+		String problems = context.computeOnClient(mc -> {
+			StringBuilder out = new StringBuilder();
+			for (String t : new String[]{"{k}", "{a:1,\n b:}", "{a:1", "", "{a:1}"})
+				out.append(de.cubenation.itemstudio.editor.SnbtProblem.of(t, "Does not fit").summary()).append(" | ");
+			return out.toString();
+		});
+		System.out.println("SNBT problems: " + problems);
+		if (!problems.startsWith("Expected ':' (column 3) | ") || !problems.contains("(line 2, column 4) | Closing bracket missing (column 5) | Nothing entered | Does not fit"))
+			throw new AssertionError("SNBT problems: " + problems);
+		context.runOnClient(mc -> {
+			var screen = new de.cubenation.itemstudio.ui.ItemComponentInspectorScreen(null, new ItemStack(Items.TORCH, 3),
+				de.cubenation.itemstudio.SyncHandler.SlotTarget.forMainhand(mc.player));
+			try {
+				for (Object[] set : new Object[][]{{"selectedType", net.minecraft.core.component.DataComponents.LORE}, {"forceSnbtMode", true}}) {
+					var field = screen.getClass().getDeclaredField((String) set[0]);
+					field.setAccessible(true);
+					field.set(screen, set[1]);
+				}
+			} catch (ReflectiveOperationException e) {
+				throw new RuntimeException(e);
+			}
+			mc.gui.setScreen(screen);
+		});
+		context.waitTicks(3);
+		for (String text : new String[]{"[\n  {text: \"Hello\"},\n  {k}\n]", "{lines: 5, some_very_long_key_name: \"value\"}"}) {
+			moveTo(context.computeOnClient(mc -> {
+				for (var child : mc.gui.screen().children()) {
+					if (child instanceof de.cubenation.itemstudio.editor.FastMultiLineEditBox box) {
+						box.setValue(text);
+						return PreviewInteractionTest.gui(mc, box.getX() + 80, box.getY() + box.getHeight() + 9);
+					}
+				}
+				throw new IllegalStateException("no SNBT box");
+			}));
+			context.waitTicks(3);
+			context.takeScreenshot(text.startsWith("[") ? "snbt_syntax" : "snbt_codec");
+		}
 		context.runOnClient(mc -> mc.gui.setScreen(new de.cubenation.itemstudio.ui.MapMarkerStudioScreen(null, mc.level.registryAccess(),
 			new ItemStack(Items.FILLED_MAP), ScreenshotTest.sampleMarkers(), d -> { })));
 		context.waitTicks(3);

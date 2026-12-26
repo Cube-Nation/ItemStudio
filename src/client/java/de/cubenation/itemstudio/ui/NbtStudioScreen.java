@@ -306,7 +306,7 @@ public class NbtStudioScreen extends Screen {
 
 	private void errorLine(FormBuilder form, Supplier<String> error) {
 		rightAdd.accept(new TextLabel(form.x(), form.y() - 3, form.width(), 10,
-			() -> error.get() == null ? null : Component.literal(FormBuilder.cut(this.font, "✗ " + de.cubenation.itemstudio.ComponentCodecHelper.shortError(error.get()), form.width())), FormBuilder.COL_ERROR));
+			() -> error.get() == null ? null : Component.literal("✗ " + de.cubenation.itemstudio.ComponentCodecHelper.shortError(error.get())), FormBuilder.COL_ERROR));
 		form.gap(9);
 	}
 
@@ -522,7 +522,7 @@ public class NbtStudioScreen extends Screen {
 			try {
 				parsed = TagParser.create(NbtOps.INSTANCE).parseFully(draftSnbt);
 			} catch (CommandSyntaxException e) {
-				snbtError = e.getMessage();
+				snbtError = de.cubenation.itemstudio.editor.SnbtProblem.of(draftSnbt, e.getMessage()).summary();
 				return;
 			}
 			if (sel.parentTag() == null) {

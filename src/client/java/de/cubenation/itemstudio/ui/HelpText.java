@@ -76,6 +76,24 @@ public final class HelpText {
 		var key = net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.getBoundKeyOf(mapping);
 		String shown = key.getDisplayName().getString();
 		if (shown.length() == 1) return shown;
+		return english().getOrDefault(key.getName(), shown);
+	}
+
+	/** A message of the game in English, whatever language the game is set to. */
+	public static String english(com.mojang.brigadier.Message message) {
+		if (message instanceof Component c && c.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t) {
+			String format = english().get(t.getKey());
+			Object[] args = java.util.Arrays.stream(t.getArgs()).map(a -> a instanceof Component part ? english(part) : a).toArray();
+			try {
+				if (format != null) return String.format(java.util.Locale.ROOT, format, args);
+			} catch (java.util.IllegalFormatException e) {
+				// as shown by the game then
+			}
+		}
+		return message.getString();
+	}
+
+	private static java.util.Map<String, String> english() {
 		if (english == null) {
 			java.util.Map<String, String> all = new java.util.HashMap<>();
 			try (var in = net.minecraft.locale.Language.class.getResourceAsStream("/assets/minecraft/lang/en_us.json")) {
@@ -85,7 +103,7 @@ public final class HelpText {
 			}
 			english = all;
 		}
-		return english.getOrDefault(key.getName(), shown);
+		return english;
 	}
 
 	/** End of the keys of a line, or -1. */

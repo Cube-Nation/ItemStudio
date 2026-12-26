@@ -42,6 +42,7 @@ public class TextLabel extends AbstractWidget {
 			graphics.text(font, t, this.getX(), y, color);
 		} else {
 			graphics.text(font, font.plainSubstrByWidth(s, Math.max(8, this.getWidth() - font.width("…"))) + "…", this.getX(), y, color);
+			if (this.isHovered()) graphics.setTooltipForNextFrame(font, font.split(t, 240), mouseX, mouseY);
 		}
 	}
 

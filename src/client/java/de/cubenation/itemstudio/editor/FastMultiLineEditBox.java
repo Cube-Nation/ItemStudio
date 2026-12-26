@@ -49,6 +49,13 @@ public class FastMultiLineEditBox extends AbstractWidget {
 		return new FastMultiLineEditBox(box);
 	}
 
+	private SnbtProblem problem;
+
+	/** Marks the place of a syntax error in the text; null: nothing. */
+	public void setProblem(SnbtProblem problem) {
+		this.problem = problem;
+	}
+
 	public double scrollRate() {
 		return SCROLL_RATE;
 	}
@@ -116,7 +123,43 @@ public class FastMultiLineEditBox extends AbstractWidget {
 			graphics.fill(left + 1, top + 1, right - 1, bottom - 1, 0xFF0B1220);
 		}
 		this.delegate.extractRenderState(graphics, mouseX, mouseY, partialTick);
+		if (this.visible && problem != null && problem.pos() >= 0) markProblem(graphics);
 	}
+
+	/** Red mark at the error; at the end of the text it is a small block behind it. */
+	private void markProblem(GuiGraphicsExtractor graphics) {
+		Font font = net.minecraft.client.Minecraft.getInstance().font;
+		String value = getValue();
+		int pos = Math.min(problem.pos(), value.length());
+		var field = ((de.cubenation.itemstudio.mixin.MultiLineEditBoxAccessor) this.delegate).itemstudio$getTextField();
+		int[] line = Lines.at(field, pos);
+		if (line == null) return;
+		int x = getX() + 4 + font.width(value.substring(line[1], pos));
+		int y = getY() + 4 + line[0] * 9 - (int) this.delegate.scrollAmount();
+		int w = pos < line[2] ? Math.max(3, font.width(value.substring(pos, pos + 1))) : 5;
+		graphics.enableScissor(getX() + 1, getY() + 1, getX() + getWidth() - 1, getY() + getHeight() - 1);
+		graphics.fill(x - 1, y - 1, x + w, y + 9, 0x66EF4444);
+		graphics.fill(x - 1, y + 8, x + w, y + 9, 0xFFF87171);
+		graphics.disableScissor();
+	}
+
+	/** Only a subclass may use the lines of the game's text field. */
+	private static final class Lines extends net.minecraft.client.gui.components.MultilineTextField {
+		private Lines(Font font) {
+			super(font, 0);
+		}
+
+		/** {row, first index, last index} of the displayed line with this index, or null. */
+		static int[] at(net.minecraft.client.gui.components.MultilineTextField field, int pos) {
+			int row = 0;
+			for (StringView line : field.iterateLines()) {
+				if (pos >= line.beginIndex() && pos <= line.endIndex()) return new int[]{row, line.beginIndex(), line.endIndex()};
+				row++;
+			}
+			return null;
+		}
+	}
+
 
 	@Override
 	public boolean mouseClicked(MouseButtonEvent event, boolean isDoubleClick) {

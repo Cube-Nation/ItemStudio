@@ -34,7 +34,7 @@ import java.util.List;
 final class TypedEntityDataModule implements ComponentEditorModule {
 	private String typeId;
 	private CompoundTag data = new CompoundTag();
-	private String snbtError;
+	private SnbtProblem problem;
 
 	@Override
 	public boolean supports(DataComponentType<?> type, Object currentValue) {
@@ -51,7 +51,7 @@ final class TypedEntityDataModule implements ComponentEditorModule {
 
 	@Override
 	public void build(EditorContext ctx, int x, int y, int width, int height) {
-		snbtError = null;
+		problem = null;
 		if (ctx.currentValue() instanceof TypedEntityData<?> current) {
 			typeId = typeLocked(ctx) ? defaultTypeId(ctx) : idOf(registry(ctx), current.type());
 			data = current.copyTagWithoutId();
@@ -111,11 +111,12 @@ final class TypedEntityDataModule implements ComponentEditorModule {
 			if (parsed.result().isPresent() && parsed.result().get() instanceof TypedEntityData<?> typed) {
 				typeId = idOf(registry(ctx), typed.type());
 				data = typed.copyTagWithoutId();
-				snbtError = null;
+				problem = null;
 				ctx.onValueChanged().accept(typed);
 			} else {
-				snbtError = parsed.error().map(e -> e.message()).orElse("Invalid SNBT");
+				problem = SnbtProblem.of(text, parsed.error().map(e -> e.message()).orElse("Invalid SNBT"));
 			}
+			snbtBox.setProblem(problem);
 		});
 		ctx.addWidget().accept(snbtBox);
 	}
@@ -142,10 +143,10 @@ final class TypedEntityDataModule implements ComponentEditorModule {
 		if (warning != null) {
 			graphics.text(ctx.font(), FormBuilder.cut(ctx.font(), warning, width), x, y + 34 + extra, 0xFFFBBF24);
 		}
-		if (snbtError == null) {
+		if (problem == null) {
 			graphics.text(ctx.font(), "SNBT with \"id\" (applied while you type):  ✓", x, y + 46 + extra, 0xFF4ADE80);
 		} else {
-			graphics.text(ctx.font(), FormBuilder.cut(ctx.font(), "✗ " + ComponentCodecHelper.shortError(snbtError), width), x, y + 46 + extra, 0xFFF87171);
+			problem.draw(graphics, ctx.font(), x, y + 46 + extra, width, 1, mouseX, mouseY);
 		}
 	}
 

@@ -56,7 +56,7 @@ public final class ExtraEditorModules {
 	private static final class CustomDataModule implements ComponentEditorModule {
 		/** Latest valid value (updated by the SNBT box and the studio), so the studio never opens stale data. */
 		private net.minecraft.nbt.CompoundTag latest = new net.minecraft.nbt.CompoundTag();
-		private String snbtError = null;
+		private SnbtProblem problem;
 
 		@Override
 		public boolean supports(DataComponentType<?> type, Object currentValue) {
@@ -70,7 +70,7 @@ public final class ExtraEditorModules {
 			net.minecraft.world.item.component.CustomData cd = ctx.currentValue() instanceof net.minecraft.world.item.component.CustomData c
 				? c : net.minecraft.world.item.component.CustomData.EMPTY;
 			latest = cd.copyTag();
-			snbtError = null;
+			problem = null;
 
 			int boxH = Math.max(50, height - 58);
 			FastMultiLineEditBox snbtBox = FastMultiLineEditBox.create(
@@ -87,8 +87,9 @@ public final class ExtraEditorModules {
 						latest.copy(),
 						updated -> {
 							latest = updated.copy();
-							snbtError = null;
+							problem = null;
 							snbtBox.setValue(updated.toString());
+							snbtBox.setProblem(null);
 							ctx.onValueChanged().accept(net.minecraft.world.item.component.CustomData.of(updated));
 						}
 					));
@@ -104,11 +105,12 @@ public final class ExtraEditorModules {
 					if (v instanceof net.minecraft.world.item.component.CustomData data) {
 						latest = data.copyTag();
 					}
-					snbtError = null;
+					problem = null;
 					ctx.onValueChanged().accept(v);
 				} else {
-					snbtError = parsed.error().map(e -> e.message()).orElse("Invalid SNBT");
+					problem = SnbtProblem.of(text, parsed.error().map(e -> e.message()).orElse("Invalid SNBT"));
 				}
+				snbtBox.setProblem(problem);
 			});
 			ctx.addWidget().accept(snbtBox);
 		}
@@ -116,10 +118,10 @@ public final class ExtraEditorModules {
 		@Override
 		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
 			graphics.text(ctx.font(), "NBT / Custom Data:", x, y, 0xFF94A3B8);
-			if (snbtError == null) {
+			if (problem == null) {
 				graphics.text(ctx.font(), "SNBT (applied while you type):  ✓ valid", x, y + 42, 0xFF4ADE80);
 			} else {
-				graphics.text(ctx.font(), de.cubenation.itemstudio.ui.FormBuilder.cut(ctx.font(), "✗ " + snbtError, width), x, y + 42, 0xFFF87171);
+				problem.draw(graphics, ctx.font(), x, y + 42, width, 1, mouseX, mouseY);
 			}
 		}
 	}
