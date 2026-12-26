@@ -42,7 +42,7 @@ public final class ItemStackModules {
 				"The item left in the slot after this item is used up (e.g. a bowl after soup, a bucket after milk).",
 				v -> ((UseRemainder) v).convertInto().create(), t -> new UseRemainder(t), new ItemStack(Items.BOWL)),
 			new SingleStackModule(DataComponents.SULFUR_CUBE_CONTENT, "Absorbed block",
-				"The block item a sulfur cube has absorbed; it is released again when the cube is placed or broken.",
+				"The block a sulfur cube has absorbed. A cube placed from the bucket has it inside.",
 				v -> ((SulfurCubeContent) v).absorbedBlockItemStack().create(), t -> new SulfurCubeContent(t), new ItemStack(Items.STONE)),
 			new MultiStackModule(DataComponents.CONTAINER, ItemListStudioScreen.Mode.CONTAINER),
 			new MultiStackModule(DataComponents.BUNDLE_CONTENTS, ItemListStudioScreen.Mode.BUNDLE),

@@ -91,6 +91,11 @@ final class FoodSetups {
 		}
 
 		@Override
+		public boolean isKindOf(ItemStack s) {
+			return isPresent(s);
+		}
+
+		@Override
 		public boolean isPresent(ItemStack s) {
 			return s.has(DataComponents.FOOD);
 		}
@@ -211,6 +216,11 @@ final class FoodSetups {
 			consume.sound = "minecraft:entity.generic.drink";
 			consume.soundRaw = null;
 			consume.particles = false;
+		}
+
+		@Override
+		public boolean isKindOf(ItemStack s) {
+			return isPresent(s);
 		}
 
 		@Override

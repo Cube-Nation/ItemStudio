@@ -254,10 +254,10 @@ public class ItemComponentInspectorScreen extends Screen {
 		int renameX = headerTextX() + headerTextWidth() + 8;
 		this.addRenderableWidget(new StyledButton(renameX, panelY + 13, renameW, 18,
 			Component.literal(compact ? "✎" : "✎ Rename"), this::openRename, COL_ACCENT_BLUE)
-			.withTooltipText("Rename the item (custom_name) in Text Studio — also: right-click the item name"));
+			.withTooltipText("Rename the item (custom_name) in Text Studio — also: click the item name"));
 		this.addRenderableWidget(new StyledButton(renameX + renameW + 4, panelY + 13, loreW, 18,
 			Component.literal(compact ? "≡" : "✎ Lore"), this::openLore, COL_ACCENT_BLUE)
-			.withTooltipText("Edit lore: all lines in one Text Studio (Enter starts a new line)"));
+			.withTooltipText("Edit lore: all lines in one Text Studio (Enter starts a new line) — also: right-click the item name"));
 		headerCountBox = countBox;
 
 		headerMinusBtn = new StyledButton(countMinusX, panelY + 13, stepBtnW, 18, Component.literal("-"), () -> {
@@ -377,8 +377,15 @@ public class ItemComponentInspectorScreen extends Screen {
 		int tileW = (innerW - (cols - 1) * 6) / cols;
 		int y = top + 4 - startScroll;
 		java.util.Map<String, List<ItemSetup>> groups = new java.util.LinkedHashMap<>();
-		for (ItemSetup st : ItemShortcuts.forItem(workingStack)) groups.computeIfAbsent(st.group, k -> new ArrayList<>()).add(st);
-		for (ItemSetup st : ItemSetups.all()) groups.computeIfAbsent(st.group, k -> new ArrayList<>()).add(st);
+		// what the item is about comes first, as a component of its own or as a whole setup (food: "Edible")
+		List<ItemSetup> own = new ArrayList<>();
+		for (ItemSetup st : ItemShortcuts.forItem(workingStack)) if (st.group.equals(ItemShortcuts.OWN_GROUP)) own.add(st);
+		for (ItemSetup st : ItemSetups.all()) if (st.isKindOf(workingStack)) own.add(st);
+		if (!own.isEmpty()) groups.put(ItemShortcuts.OWN_GROUP, own);
+		for (ItemSetup st : ItemShortcuts.forItem(workingStack)) if (!st.group.equals(ItemShortcuts.OWN_GROUP)) groups.computeIfAbsent(st.group, k -> new ArrayList<>()).add(st);
+		for (ItemSetup st : ItemSetups.all()) {
+			if (!st.isKindOf(workingStack)) groups.computeIfAbsent(st.group, k -> new ArrayList<>()).add(st);
+		}
 		for (var g : groups.entrySet()) {
 			startHeadings.add(new int[]{innerX, y});
 			startHeadingNames.add(g.getKey());
@@ -515,6 +522,15 @@ public class ItemComponentInspectorScreen extends Screen {
 			refreshComponentRows();
 			updateDirtyButtons();
 		});
+	}
+
+	/** Header icon right-click: damage, max damage and unbreakable in one popup. */
+	private void openDurability() {
+		this.minecraft.gui.setScreen(new DurabilityScreen(this, workingStack, changed -> {
+			workingStack = changed;
+			refreshComponentRows();
+			updateDirtyButtons();
+		}));
 	}
 
 	private boolean isOverIcon(double mouseX, double mouseY) {
@@ -675,7 +691,7 @@ public class ItemComponentInspectorScreen extends Screen {
 	private boolean isOverTitle(double mx, double my) {
 		int tx = panelX + 12 + 26;
 		int titleW = Math.min(this.font.width(workingStack.getHoverName().getString()), titleMaxWidth());
-		return mx >= panelX + 10 && mx <= tx + titleW + 2 && my >= panelY + 8 && my <= panelY + 20;
+		return mx >= tx - 2 && mx <= tx + titleW + 2 && my >= panelY + 8 && my <= panelY + 20;
 	}
 
 	/** Over the item id, the line below the title. */
@@ -743,23 +759,21 @@ public class ItemComponentInspectorScreen extends Screen {
 		int snbtW = 50;
 		int rowRight = hasSpecialized ? rightX + rightW - snbtW - 8 - 4 : rightX + rightW - 8;
 		boolean canRemove = !isRemoved;
-		boolean canCopy = !isRemoved && currentVal != null && registries != null;
+		// the text is only of interest while it is shown; the footer copies the component itself
+		boolean canCopy = !isRemoved && currentVal != null && registries != null && (forceSnbtMode || !hasSpecialized);
 		Component removeLbl = Component.translatable("ici.button.remove");
 		Component copySnbtLbl = Component.translatable("ici.button.copy_snbt");
-		Component copyLbl = Component.literal("Copy");
 		Component resetLbl = Component.translatable("ici.button.reset_default");
-		// Narrow panel, step by step until the row fits: "Reset Default" -> "Reset", drop the internal "Copy",
+		// Narrow panel, step by step until the row fits: "Reset Default" -> "Reset",
 		// "Copy SNBT" -> "Copy" (the tooltip still says SNBT), "Remove" -> "✕"
-		boolean showCopy = canCopy;
-		for (int step = 0; step <= 4; step++) {
+		for (int step = 0; step <= 3; step++) {
 			int need = (canRemove ? btnW(removeLbl) + 4 : 0) + (isPatched ? btnW(resetLbl) + 4 : 0)
-				+ (canCopy ? btnW(copySnbtLbl) + 4 : 0) + (showCopy ? btnW(copyLbl) + 4 : 0);
+				+ (canCopy ? btnW(copySnbtLbl) + 4 : 0);
 			if (rightX + 8 + need - 4 <= rowRight) break;
 			switch (step) {
 				case 0 -> resetLbl = Component.literal("Reset");
-				case 1 -> showCopy = false;
-				case 2 -> copySnbtLbl = Component.literal("Copy");
-				case 3 -> removeLbl = Component.literal("✕");
+				case 1 -> copySnbtLbl = Component.literal("Copy");
+				case 2 -> removeLbl = Component.literal("✕");
 				default -> { }
 			}
 		}
@@ -798,20 +812,6 @@ public class ItemComponentInspectorScreen extends Screen {
 					showToast(Component.translatable("ici.toast.copied_snbt").getString(), false);
 				}).withTooltipComponent(Component.translatable("ici.button.copy_snbt.tooltip"))
 			);
-			bx += w + 4;
-
-			// Modular single-component copy to internal clipboard
-			DataComponentType<?> typeToCopy = selectedType;
-			Object valToCopy = currentVal;
-			if (showCopy) {
-				this.addRenderableWidget(
-					new StyledButton(bx, btnY, btnW(copyLbl), 17, copyLbl, () -> {
-						ComponentClipboard.copy(buildSingleComponentPatch(typeToCopy, valToCopy), getRegistries());
-						showToast("Copied component: " + ComponentCodecHelper.getShortComponentId(typeToCopy), false);
-						rebuild();
-					}, COL_ACCENT_GREEN).withTooltipText("Copy ONLY this component to paste onto another item")
-				);
-			}
 		}
 
 		if (hasSpecialized) {
@@ -951,17 +951,21 @@ public class ItemComponentInspectorScreen extends Screen {
 
 	private void buildFooterRest(int fy, boolean dirty, int applyW) {
 		int bx = panelX + 8;
-		resetBtn = new StyledButton(bx, fy, 80, 20, Component.translatable("ici.button.reset_all"), () -> {
+		// the library sits at the right end, the copy buttons share the room up to it
+		int libraryX = panelX + panelW - 8 - 22;
+		boolean tight = panelW < 480;
+		int resetW = tight ? 50 : 80, giveW = tight ? 66 : 80;
+		resetBtn = new StyledButton(bx, fy, resetW, 20, Component.translatable("ici.button.reset_all"), () -> {
 			workingStack = originalStack.copy();
 			showToast(Component.translatable("ici.toast.reverted").getString(), false);
 			rebuild();
 		}, COL_ACCENT_AMBER).withTooltipComponent(Component.translatable("ici.button.reset_all.tooltip"));
 		resetBtn.active = dirty;
 		this.addRenderableWidget(resetBtn);
-		bx += 86;
+		bx += resetW + 4;
 
 		this.addRenderableWidget(
-			new StyledButton(bx, fy, 80, 20, Component.translatable("ici.button.copy_give"), () -> {
+			new StyledButton(bx, fy, giveW, 20, Component.translatable("ici.button.copy_give"), () -> {
 				HolderLookup.Provider registries = getRegistries();
 				if (registries != null) {
 					String cmd = ComponentCodecHelper.buildGiveCommand(workingStack, registries);
@@ -970,33 +974,28 @@ public class ItemComponentInspectorScreen extends Screen {
 				}
 			}).withTooltipComponent(Component.translatable("ici.button.copy_give.tooltip"))
 		);
-		bx += 84;
+		bx += giveW + 4;
 
-		// Modular Component Clipboard: Copy (N selected) or Copy All + Paste (M)
+		// Component clipboard: Copy <selected component> or Copy (N selected), Copy All, Paste (M)
+		int pasteW = ComponentClipboard.isEmpty() ? 0 : 66;
 		int multiCount = multiSelectedTypes != null ? multiSelectedTypes.size() : 0;
-		String copyBtnLabel = multiCount > 1 ? "Copy (" + multiCount + ")" : "Copy All";
-		String copyBtnTip = multiCount > 1
-			? "Copy the " + multiCount + " selected components (Ctrl+Click / Shift+Click in left list)"
-			: "Copy all custom components (tip: use Ctrl+Click or Shift+Click in left list to pick specific ones)";
-		if (bx + 58 <= panelX + panelW - 8) {
-			this.addRenderableWidget(
-				new StyledButton(bx, fy, 56, 20, Component.literal(copyBtnLabel), () -> {
-					DataComponentPatch patch = multiCount > 1
-						? buildPatchForTypes(multiSelectedTypes)
-						: workingStack.getComponentsPatch();
-					if (patch.isEmpty()) {
-						showToast("No components to copy.", true);
-					} else {
-						ComponentClipboard.copy(patch, getRegistries());
-						showToast("Copied " + patch.size() + " component(s)!", false);
-						rebuild();
-					}
-				}, multiCount > 1 ? COL_ACCENT_GREEN : 0).withTooltipText(copyBtnTip)
-			);
-			bx += 60;
+		if (multiCount > 1) {
+			Set<DataComponentType<?>> types = multiSelectedTypes;
+			bx += copyButton(bx, fy, 56, "Copy (" + multiCount + ")", COL_ACCENT_GREEN,
+				"Copy the " + multiCount + " selected components, to paste them onto another item", () -> buildPatchForTypes(types)) + 4;
+		} else if (selectedType != null && !addPickerOpen) {
+			DataComponentType<?> type = selectedType;
+			String name = ComponentCodecHelper.getShortComponentId(type);
+			Component label = Component.literal("Copy " + name);
+			int room = libraryX - 4 - bx - 60 - pasteW;
+			bx += copyButton(bx, fy, Math.min(btnW(label), room), label.getString(), COL_ACCENT_GREEN,
+				"Copy only " + name + ", to paste it onto another item (Ctrl+Click or Shift+Click in the list picks several)",
+				() -> buildPatchForTypes(Set.of(type))) + 4;
 		}
+		bx += copyButton(bx, fy, 56, "Copy All", 0, "Copy all custom components, to paste them onto another item "
+			+ "(Ctrl+Click or Shift+Click in the list picks some)", () -> workingStack.getComponentsPatch()) + 4;
 
-		if (!ComponentClipboard.isEmpty() && bx + 62 <= panelX + panelW - 8) {
+		if (pasteW > 0) {
 			int n = ComponentClipboard.size();
 			this.addRenderableWidget(
 				new StyledButton(bx, fy, 62, 20, Component.literal("Paste (" + n + ")"), () -> {
@@ -1011,15 +1010,12 @@ public class ItemComponentInspectorScreen extends Screen {
 					rebuild();
 				}, COL_ACCENT_BLUE).withTooltipText("Merge the " + n + " copied component(s) onto this item")
 			);
-			bx += 66;
 		}
 
-		if (bx + 22 <= panelX + panelW - 8) {
-			this.addRenderableWidget(new StyledButton(bx, fy, 22, 20, Component.empty(), () -> {
-				var saved = de.cubenation.itemstudio.library.Library.add(de.cubenation.itemstudio.library.Library.unsorted(), workingStack);
-				showToast(saved.message(), saved.error());
-			}).withItemIcon(new ItemStack(net.minecraft.world.item.Items.BOOKSHELF)).withTooltipText("Save this item in the library (Unsorted)"));
-		}
+		this.addRenderableWidget(new StyledButton(libraryX, fy, 22, 20, Component.empty(), () -> {
+			var saved = de.cubenation.itemstudio.library.Library.add(de.cubenation.itemstudio.library.Library.unsorted(), workingStack);
+			showToast(saved.message(), saved.error());
+		}).withItemIcon(new ItemStack(net.minecraft.world.item.Items.BOOKSHELF)).withTooltipText("Save this item in the library (Unsorted)"));
 
 		this.addRenderableWidget(
 			new StyledButton(panelX + panelW - 8 - CLOSE_W, panelY + 13, CLOSE_W, 18, Component.translatable("ici.button.close"), this::onClose)
@@ -1027,9 +1023,21 @@ public class ItemComponentInspectorScreen extends Screen {
 		);
 	}
 
-	@SuppressWarnings("unchecked")
-	private static <T> DataComponentPatch buildSingleComponentPatch(DataComponentType<T> type, Object value) {
-		return DataComponentPatch.builder().set(type, (T) value).build();
+	/** A footer button that puts components on the component clipboard; returns its width. */
+	private int copyButton(int x, int y, int w, String label, int accent, String tooltip, java.util.function.Supplier<DataComponentPatch> components) {
+		this.addRenderableWidget(new StyledButton(x, y, w, 20, Component.literal(label), () -> {
+			DataComponentPatch patch = components.get();
+			if (patch.isEmpty()) {
+				showToast("No components to copy.", true);
+				return;
+			}
+			ComponentClipboard.copy(patch, getRegistries());
+			showToast(patch.size() == 1 && !label.equals("Copy All")
+				? "Copied component: " + label.substring(5)
+				: "Copied " + patch.size() + " components!", false);
+			rebuild();
+		}, accent).withTooltipText(tooltip));
+		return w;
 	}
 
 	@SuppressWarnings("unchecked")
@@ -1154,6 +1162,12 @@ public class ItemComponentInspectorScreen extends Screen {
 		var parsed = ComponentCodecHelper.decodeFromSnbt(entry.type(), entry.defaultSnbt(), registries);
 		if (parsed.result().isPresent()) {
 			setTypedComponent(workingStack, entry.type(), parsed.result().get());
+			if (entry.type() == DataComponents.MAX_DAMAGE) {
+				// the game refuses items that wear out and stack
+				DurabilityForm durability = new DurabilityForm();
+				durability.load(workingStack, 1);
+				durability.apply(workingStack);
+			}
 			selectedType = entry.type();
 			addPickerOpen = false;
 			forceSnbtMode = false;
@@ -1228,12 +1242,16 @@ public class ItemComponentInspectorScreen extends Screen {
 		drawPanel(graphics, ix - 2, iy - 2, 20, 20, 0xFF0B1120, iconHovered ? COL_ACCENT_BLUE : COL_BORDER);
 		graphics.item(workingStack, ix, iy);
 		// the pencil is always visible: the icon is clickable (change the item model)
-		graphics.fill(ix + 10, iy + 9, ix + 18, iy + 18, 0xCC0B1120);
-		graphics.text(this.font, "\u270e", ix + 11, iy + 10, iconHovered ? COL_ACCENT_BLUE : COL_TEXT_MUTED);
+		// and moves to the top corner when the durability bar needs the bottom
+		int penY = workingStack.isBarVisible() ? iy - 2 : iy + 9;
+		graphics.itemDecorations(this.font, workingStack, ix, iy, "");
+		graphics.fill(ix + 10, penY, ix + 18, penY + 9, 0xCC0B1120);
+		graphics.text(this.font, "\u270e", ix + 11, penY + 1, iconHovered ? COL_ACCENT_BLUE : COL_TEXT_MUTED);
 		if (iconHovered) {
 			List<Component> tip = new ArrayList<>(TextPreview.tooltip(workingStack));
 			tip.add(Component.empty());
-			HelpText.show(graphics, this.font, tip, "Click: Change how the item looks (item_model)", mouseX, mouseY);
+			HelpText.show(graphics, this.font, tip, "Click: Change how the item looks (item_model)\nRight-click: Durability"
+				+ (workingStack.has(DataComponents.MAX_DAMAGE) ? " (" + DurabilityForm.left(workingStack) + ")" : ""), mouseX, mouseY);
 		}
 
 		if (headerCountBox != null && headerCountBox.isHovered() && !countLocked()) {
@@ -1261,7 +1279,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		if (isOverTitle(mouseX, mouseY)) {
 			// the full name when the header cuts it
 			boolean cut = this.font.width(workingStack.getHoverName().getString()) > maxTextW;
-			HelpText.show(graphics, this.font, cut ? List.of(workingStack.getHoverName()) : List.of(), "Right-click: Rename it", mouseX, mouseY);
+			HelpText.show(graphics, this.font, cut ? List.of(workingStack.getHoverName()) : List.of(), "Click: Rename it\nRight-click: Change the lore", mouseX, mouseY);
 		}
 		String idStr = itemId.toString();
 		graphics.text(this.font, trimText(idStr, maxTextW), ix + 26, panelY + 24, COL_TEXT_MUTED);
@@ -1401,9 +1419,19 @@ public class ItemComponentInspectorScreen extends Screen {
 			openModelPicker();
 			return true;
 		}
-		if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && isOverTitle(mouseX, mouseY)) {
-			openRename();
+		if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && isOverIcon(mouseX, mouseY)) {
+			openDurability();
 			return true;
+		}
+		if (isOverTitle(mouseX, mouseY)) {
+			if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+				openRename();
+				return true;
+			}
+			if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
+				openLore();
+				return true;
+			}
 		}
 
 		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {

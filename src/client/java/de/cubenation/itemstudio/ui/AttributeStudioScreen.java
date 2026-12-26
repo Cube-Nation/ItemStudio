@@ -529,6 +529,7 @@ public class AttributeStudioScreen extends Screen {
 		net.minecraft.world.item.ItemStack stack = previewBase.copy();
 		stack.set(net.minecraft.core.component.DataComponents.ATTRIBUTE_MODIFIERS, new ItemAttributeModifiers(List.copyOf(entries)));
 		graphics.item(stack, ix, iy);
+		graphics.itemDecorations(this.font, stack, ix, iy);
 		if (mouseX >= ix && mouseX < ix + 16 && mouseY >= iy && mouseY < iy + 16) {
 			List<Component> tip = new ArrayList<>(TextPreview.tooltip(stack));
 			tip.add(Component.empty());

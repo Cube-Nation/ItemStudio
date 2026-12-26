@@ -36,6 +36,11 @@ final class SpecialSetups {
 		}
 
 		@Override
+		public boolean isKindOf(ItemStack s) {
+			return isPresent(s);
+		}
+
+		@Override
 		public boolean isPresent(ItemStack s) {
 			return s.has(DataComponents.DEATH_PROTECTION);
 		}
@@ -90,6 +95,7 @@ final class SpecialSetups {
 		private String tooltipStyle = SetupKit.NONE;
 		private boolean hideTooltip, hideAttributes, hideEnchantments, hideUnbreakable;
 		private final Set<String> hiddenOther = new LinkedHashSet<>();
+		private final DurabilityForm durability = new DurabilityForm();
 
 		CustomLook() {
 			super("Custom Look", GROUP, "Name, lore, model", "minecraft:name_tag");
@@ -105,6 +111,7 @@ final class SpecialSetups {
 		@Override
 		public void load(ItemStack s, HolderLookup.Provider r) {
 			base = s.copy();
+			durability.load(s, 250);
 			name = SetupKit.changed(s, DataComponents.ITEM_NAME) ? s.get(DataComponents.ITEM_NAME) : null;
 			ItemLore l = s.get(DataComponents.LORE);
 			lore = l == null ? ItemLore.EMPTY : l;
@@ -159,6 +166,10 @@ final class SpecialSetups {
 			form.dropdown("Glint", "Enchantment shimmer.", GLINT, glint, SetupKit.label(GLINT, glint), false, e -> glint = e.id());
 			form.dropdown("Tooltip style", "Custom tooltip background/frame from a resource pack (type namespace:name).", TOOLTIP_STYLES,
 				tooltipStyle, SetupKit.NONE.equals(tooltipStyle) ? "Default" : tooltipStyle, true, e -> tooltipStyle = e.id());
+			if (base.has(DataComponents.MAX_DAMAGE)) {
+				form.heading("Durability bar");
+				durability.build(form, () -> { });
+			}
 			form.heading("Tooltip");
 			form.toggle("Hide whole tooltip", "No tooltip at all when hovering.", hideTooltip, v -> {
 				hideTooltip = v;
@@ -179,6 +190,7 @@ final class SpecialSetups {
 			else s.set(DataComponents.LORE, lore);
 			if ("keep".equals(rarity)) SetupKit.resetToDefault(s, DataComponents.RARITY);
 			else SetupKit.putString(s, DataComponents.RARITY, rarity, r);
+			if (s.has(DataComponents.MAX_DAMAGE)) durability.apply(s);
 			switch (glint) {
 				case "on" -> s.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
 				case "off" -> s.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, false);
@@ -206,7 +218,7 @@ final class SpecialSetups {
 
 		@Override
 		public List<String> writes() {
-			return List.of("item_name", "lore", "rarity", "enchantment_glint_override", "item_model", "tooltip_style", "tooltip_display");
+			return List.of("item_name", "lore", "rarity", "enchantment_glint_override", "item_model", "tooltip_style", "tooltip_display", "damage", "max_damage");
 		}
 	}
 
@@ -215,8 +227,7 @@ final class SpecialSetups {
 	static final class DurabilityStacking extends ItemSetup {
 		private boolean durabilityMode;
 		private int stackSize = 64;
-		private int maxDamage = 250;
-		private boolean unbreakable;
+		private final DurabilityForm durability = new DurabilityForm();
 		private String resistant = SetupKit.NONE;
 		private String repair = SetupKit.NONE;
 
@@ -234,9 +245,7 @@ final class SpecialSetups {
 		public void load(ItemStack s, HolderLookup.Provider r) {
 			durabilityMode = s.has(DataComponents.MAX_DAMAGE);
 			stackSize = s.getMaxStackSize();
-			Integer md = s.get(DataComponents.MAX_DAMAGE);
-			maxDamage = md == null ? 250 : md;
-			unbreakable = s.has(DataComponents.UNBREAKABLE);
+			durability.load(s, 250);
 			Tag types = SetupKit.compound(s, DataComponents.DAMAGE_RESISTANT, r).get("types");
 			resistant = types instanceof StringTag st ? st.value() : SetupKit.NONE;
 			repair = SetupKit.repairOf(s, r);
@@ -252,13 +261,8 @@ final class SpecialSetups {
 					ctx.rebuild().run();
 				});
 			if (durabilityMode) {
-				form.toggle("Unbreakable", "Never loses durability.", unbreakable, v -> {
-					unbreakable = v;
-					ctx.rebuild().run();
-				});
-				if (!unbreakable) {
-					form.number("Durability", "Uses until it breaks.", maxDamage, 1, 100_000, 10, true, v -> maxDamage = (int) v);
-				}
+				form.toggle("Unbreakable", "Never loses durability and shows no bar.", durability.unbreakable(), durability::setUnbreakable);
+				durability.build(form, () -> { });
 				List<RegistrySearchList.Entry> opts = SetupKit.repairOptions(ctx.registries());
 				form.dropdown("Repair with", "Material that repairs it in an anvil.", opts, repair, SetupKit.label(opts, repair), true,
 					e -> repair = e.id());
@@ -278,8 +282,8 @@ final class SpecialSetups {
 		@Override
 		public void apply(ItemStack s, HolderLookup.Provider r) {
 			if (durabilityMode) {
-				SetupKit.setDurability(s, maxDamage, r);
-				if (unbreakable) s.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
+				durability.apply(s);
+				if (durability.unbreakable()) s.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
 				else s.remove(DataComponents.UNBREAKABLE);
 				SetupKit.setRepair(s, repair, r);
 			} else {
@@ -312,6 +316,11 @@ final class SpecialSetups {
 
 		Glider() {
 			super("Glider", GROUP, "Fly like an elytra", "minecraft:elytra");
+		}
+
+		@Override
+		public boolean isKindOf(ItemStack s) {
+			return isPresent(s);
 		}
 
 		@Override

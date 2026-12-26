@@ -106,6 +106,12 @@ final class GearSetups {
 		}
 
 		@Override
+		public boolean isKindOf(ItemStack s) {
+			return s.is(net.minecraft.tags.ItemTags.SWORDS) || s.is(net.minecraft.tags.ItemTags.AXES)
+				|| s.is(net.minecraft.world.item.Items.MACE) || s.is(net.minecraft.world.item.Items.TRIDENT);
+		}
+
+		@Override
 		public boolean isPresent(ItemStack s) {
 			return SetupKit.changed(s, DataComponents.WEAPON) || (SetupKit.changed(s, DataComponents.ATTRIBUTE_MODIFIERS)
 				&& s.has(DataComponents.ATTRIBUTE_MODIFIERS) && s.get(DataComponents.ATTRIBUTE_MODIFIERS).toString().contains("attack_damage"));
@@ -216,6 +222,11 @@ final class GearSetups {
 		private static String protoId(String material, String slot) {
 			if ("turtle".equals(material)) return "minecraft:turtle_helmet";
 			return "minecraft:" + material + "_" + piece(slot);
+		}
+
+		@Override
+		public boolean isKindOf(ItemStack s) {
+			return isPresent(s);
 		}
 
 		@Override
@@ -343,6 +354,11 @@ final class GearSetups {
 
 		private String protoId() {
 			return "minecraft:" + tier + "_" + type;
+		}
+
+		@Override
+		public boolean isKindOf(ItemStack s) {
+			return s.is(net.minecraft.tags.ItemTags.PICKAXES) || s.is(net.minecraft.tags.ItemTags.AXES) || s.is(net.minecraft.tags.ItemTags.SHOVELS) || s.is(net.minecraft.tags.ItemTags.HOES);
 		}
 
 		@Override
@@ -475,6 +491,11 @@ final class GearSetups {
 		}
 
 		@Override
+		public boolean isKindOf(ItemStack s) {
+			return s.has(DataComponents.BLOCKS_ATTACKS);
+		}
+
+		@Override
 		public boolean isPresent(ItemStack s) {
 			return SetupKit.changed(s, DataComponents.BLOCKS_ATTACKS);
 		}
@@ -544,6 +565,11 @@ final class GearSetups {
 
 		private String protoId() {
 			return "minecraft:" + tier + "_spear";
+		}
+
+		@Override
+		public boolean isKindOf(ItemStack s) {
+			return s.has(DataComponents.KINETIC_WEAPON);
 		}
 
 		@Override

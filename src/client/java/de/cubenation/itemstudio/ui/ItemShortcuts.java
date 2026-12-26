@@ -28,6 +28,9 @@ import java.util.function.Predicate;
  * A tile shows when the item is of the matching kind, or when the item already carries the component.
  */
 public final class ItemShortcuts {
+	/** The first group of the start page. */
+	public static final String OWN_GROUP = "For this item";
+
 	private ItemShortcuts() {
 	}
 
@@ -38,7 +41,7 @@ public final class ItemShortcuts {
 		private boolean kindOnly;
 
 		Shortcut(String name, String description, String iconItem, DataComponentType<?> type, Predicate<ItemStack> kind) {
-			this(name, "For this item", description, iconItem, type, kind);
+			this(name, OWN_GROUP, description, iconItem, type, kind);
 		}
 
 		Shortcut(String name, String group, String description, String iconItem, DataComponentType<?> type, Predicate<ItemStack> kind) {
@@ -228,6 +231,8 @@ public final class ItemShortcuts {
 			items(Items.TROPICAL_FISH_BUCKET)),
 		new Shortcut("Salmon Size", "Small, medium, large", "minecraft:salmon_bucket", DataComponents.SALMON_SIZE,
 			items(Items.SALMON_BUCKET)),
+		new Shortcut("Sulfur Cube Content", "Block the cube has absorbed", "minecraft:sulfur_cube_bucket", DataComponents.SULFUR_CUBE_CONTENT,
+			items(Items.SULFUR_CUBE_BUCKET)),
 		new Shortcut("Horn Sound", "Which goat horn", "minecraft:goat_horn", DataComponents.INSTRUMENT,
 			WHEN_PRESENT),
 		new Shortcut("Disc Song", "What the jukebox plays", "minecraft:music_disc_cat", DataComponents.JUKEBOX_PLAYABLE,

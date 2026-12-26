@@ -28,6 +28,11 @@ public abstract class ItemSetup {
 	/** True if the item already has this behaviour; the tile then reads "Edit" and the form loads its values. */
 	public abstract boolean isPresent(ItemStack stack);
 
+	/** True if this is what the item is about (food, armor, a sword, ...): the tile then moves up to "For this item". */
+	public boolean isKindOf(ItemStack stack) {
+		return false;
+	}
+
 	/** Initializes the form state from the item (edit) or from sensible defaults (new). */
 	public abstract void load(ItemStack stack, HolderLookup.Provider registries);
 

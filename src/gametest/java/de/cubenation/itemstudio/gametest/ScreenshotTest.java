@@ -34,6 +34,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.Filterable;
 import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.MapItem;
@@ -216,6 +217,38 @@ public class ScreenshotTest implements FabricClientGameTest {
 		// Inspector start page (Quick Setup) and with a component selected
 		show.take("inspector", () -> inspector(sword, null));
 		show.take("inspector_enchantments", () -> inspector(sword, DataComponents.ENCHANTMENTS));
+		for (Item kind : java.util.List.of(Items.GOLDEN_APPLE, Items.DIAMOND_AXE, Items.LEATHER_CHESTPLATE, Items.SHIELD)) {
+			String kindName = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(kind).getPath();
+			show.take("kind_" + kindName, () -> inspector(new ItemStack(kind), null));
+		}
+		show.take("inspector_sulfur_bucket", () -> inspector(new ItemStack(Items.SULFUR_CUBE_BUCKET), null));
+		// damage and max damage together: component editor (also with damage above the max), header popup, setups
+		show.take("durability_editor", () -> inspector(worn(1200), DataComponents.DAMAGE));
+		show.take("durability_above_max", () -> inspector(worn(5000), DataComponents.MAX_DAMAGE));
+		show.take("durability_attributes", () -> new AttributeStudioScreen(null, worn(1200).get(DataComponents.ATTRIBUTE_MODIFIERS), m -> { }).withPreviewBase(worn(1200)));
+		show.take("durability_button", () -> inspector(remainder(worn(1200)), DataComponents.USE_REMAINDER));
+		show.take("durability_popup", () -> new de.cubenation.itemstudio.ui.DurabilityScreen(inspector(worn(400), null), worn(400), st -> { }));
+		for (String setup : java.util.List.of("Custom Look", "Durability & Stacking")) {
+			show.take("durability_" + (setup.startsWith("Custom") ? "look" : "setup"), () -> new ItemSetupScreen(null, null,
+				ItemSetups.all().stream().filter(st -> st.name.equals(setup)).findFirst().orElseThrow(), worn(400),
+				Minecraft.getInstance().level.registryAccess(), st -> { }));
+		}
+		// every footer button at once: a long component name and something to paste; the SNBT view has Copy SNBT
+		show.take("inspector_copy", () -> {
+			de.cubenation.itemstudio.ComponentClipboard.copy(sword.getComponentsPatch(), Minecraft.getInstance().level.registryAccess());
+			return inspector(sword, DataComponents.ATTRIBUTE_MODIFIERS);
+		});
+		show.take("inspector_copy_snbt", () -> {
+			Screen screen = inspector(sword, DataComponents.ATTRIBUTE_MODIFIERS);
+			try {
+				Field f = ItemComponentInspectorScreen.class.getDeclaredField("forceSnbtMode");
+				f.setAccessible(true);
+				f.set(screen, true);
+			} catch (ReflectiveOperationException e) {
+				throw new RuntimeException(e);
+			}
+			return screen;
+		});
 
 		// Text Studio with a styled message
 		show.take("text_studio", () -> new TextStudioScreen(null,
@@ -323,7 +356,9 @@ public class ScreenshotTest implements FabricClientGameTest {
 			de.cubenation.itemstudio.library.LibraryScreen.open(null);
 			return Minecraft.getInstance().gui.screen();
 		});
-		show.take("settings", () -> new de.cubenation.itemstudio.ModConfigScreen(null));
+		show.take("settings", () -> new de.cubenation.itemstudio.ModConfigScreen(null, 1));
+		show.take("settings_general", () -> new de.cubenation.itemstudio.ModConfigScreen(null));
+		show.take("settings_text", () -> new de.cubenation.itemstudio.ModConfigScreen(null, 2));
 		show.take("library_popup", () -> {
 			var mc = Minecraft.getInstance();
 			var creative = new net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen(mc.player,
@@ -372,6 +407,18 @@ public class ScreenshotTest implements FabricClientGameTest {
 
 	private interface Shooter {
 		void take(String name, Supplier<Screen> screen);
+	}
+
+	private static ItemStack remainder(ItemStack left) {
+		ItemStack stack = new ItemStack(Items.HONEY_BOTTLE);
+		stack.set(DataComponents.USE_REMAINDER, new net.minecraft.world.item.component.UseRemainder(net.minecraft.world.item.ItemStackTemplate.fromNonEmptyStack(left)));
+		return stack;
+	}
+
+	private static ItemStack worn(int damage) {
+		ItemStack stack = new ItemStack(Items.DIAMOND_PICKAXE);
+		stack.set(DataComponents.DAMAGE, damage);
+		return stack;
 	}
 
 	private static Screen inspector(ItemStack stack, DataComponentType<?> selected) {

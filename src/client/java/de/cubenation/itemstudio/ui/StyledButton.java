@@ -241,7 +241,10 @@ public class StyledButton extends AbstractButton {
 		}
 		if (itemIcon != null) {
 			boolean centered = iconOnly && this.getMessage().getString().isEmpty();
-			graphics.item(itemIcon, centered ? x + (w - 16) / 2 : x + 2, y + (h - 16) / 2);
+			int iconX = centered ? x + (w - 16) / 2 : x + 2, iconY = y + (h - 16) / 2;
+			graphics.item(itemIcon, iconX, iconY);
+			// the durability bar, but no count: the form has its own field for it
+			graphics.itemDecorations(font, itemIcon, iconX, iconY, "");
 			if (this.isHovered() && !iconOnly) graphics.setTooltipForNextFrame(font, itemIcon, mouseX, mouseY);
 			x += 18;
 			w -= 18;

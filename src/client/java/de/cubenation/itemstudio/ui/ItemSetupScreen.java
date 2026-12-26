@@ -148,6 +148,7 @@ public class ItemSetupScreen extends Screen {
 		y += 14;
 		if (!preview.isEmpty()) {
 			g.item(preview, x, y);
+			g.itemDecorations(this.font, preview, x, y);
 			y += 20;
 			List<FormattedCharSequence> lines = new ArrayList<>();
 			for (Component c : TextPreview.tooltip(preview)) lines.addAll(this.font.split(c, w - 8));

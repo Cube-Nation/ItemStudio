@@ -7,7 +7,7 @@ Legende:
 - ✅ alle Werte über die UI bearbeitbar (beschriftet, Dropdowns statt Cycle-Buttons)
 - 📘 komplex: das Hauptfenster zeigt nur eine Übersicht, bearbeitet wird im eigenen Studio
 - 🟡 bearbeitbar, aber noch nicht alle Werte oder nicht komfortabel
-- 🔶 nur SNBT (Fallback-Editor)
+- 🔶 nur SNBT (Fallback-Editor; Fehler überall über `SnbtProblem`: Meldung auf Englisch mit Zeile/Spalte, rote Marke im Text, Pop-out unter der Maus)
 
 Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 
@@ -32,7 +32,8 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 
 | Komponente | Werte | Vorher | Jetzt |
 |---|---|---|---|
-| `damage`, `max_damage`, `max_stack_size`, `repair_cost`, `additional_trade_cost` | int | 🟡 unbeschriftet, ±-Buttons | ✅ beschriftet, Grenzen und Erklärung im Tooltip |
+| `damage`, `max_damage` | int | 🟡 unbeschriftet, einzeln | ✅ gemeinsam (`DurabilityForm`): Balken zum Ziehen, Damage „of max“, Werte über dem Maximum werden abgelehnt; auch per Rechtsklick auf das Item im Header (`DurabilityScreen`), in Custom Look und Durability & Stacking |
+| `max_stack_size`, `repair_cost`, `additional_trade_cost` | int | 🟡 unbeschriftet, ±-Buttons | ✅ beschriftet, Grenzen und Erklärung im Tooltip |
 | `unbreakable`, `glider`, `creative_slot_lock`, `intangible_projectile`, `waxed` | Unit | ✅ | ✅ |
 | `food` | nutrition, saturation, can_always_eat | 🟡 teilweise beschriftet | ✅ + Sättigungs-Presets, Verweis auf `consumable` |
 | `consumable` | Zeit, Animation, Sound, Partikel, Effektliste (5 Typen) | 🟡 Studio mit unbeschrifteten Feldern; Sound nicht editierbar; Effekte nur anlegen oder löschen; `remove_effects`/`play_sound` nicht anlegbar; Teleport-Partikel fehlten | 📘 neues Studio: alle Felder beschriftet, Effekte auswählen und bearbeiten, Reihenfolge, Duplizieren, alle 5 Typen, mehrere Statuseffekte pro Eintrag, Unendlich/Partikel/Ambient/Icon |
@@ -48,7 +49,7 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 | `compostable`, `cooking_fuel`, `brewing_fuel` | neu in 26.x, je Wert feste Zahl oder `context_*_provider`-Referenz | 🔶 | ✅ pro Feld „Fixed value“ oder Preset-Dropdown (Vanilla-IDs als Fallback, falls die Registry nicht zum Client synchronisiert wird) |
 | `villager_food` | neu in 26.x, int | 🔶 | ✅ beschriftet |
 | `block_transformer` | neu in 26.x, Registry-Eintrag | 🔶 | ✅ Registry-Dropdown |
-| `sulfur_cube_content` | neu in 26.x, Item-Stack | 🔶 | ✅ wie `use_remainder`, plus Vorlage |
+| `sulfur_cube_content` | neu in 26.x, Item-Stack | 🔶 | ✅ wie `use_remainder`, plus Vorlage; Kachel „Sulfur Cube Content“ beim Schwefelwürfel-Eimer |
 
 ## Kampf
 
@@ -122,6 +123,7 @@ Kacheln für häufige Ziele. Jede schreibt alle nötigen Komponenten auf einmal 
   - Glider
   - Usable as… (Brennstoff, Braustoff, Kompost, Dorfbewohner-Futter)
   - Music Disc
+- Kacheln aus Gear, Food & Drink und Special Items, die zur Art des Items passen (`ItemSetup.isKindOf`: Essen, Getränke, Schwerter, Äxte, Werkzeuge, Rüstung, Schild, Speer, Totem, Elytren), stehen oben unter „For this item“ statt in ihrer Gruppe.
 - **For this item** (oben, nur passende Items; Code: `ItemShortcuts`): öffnet direkt den Editor der Komponente, die das Item ausmacht. Erscheint auch, wenn das Item die Komponente schon hat.
   - Spielerkopf `profile`, Buch und Feder `writable_book_content`, beschriebenes Buch `written_book_content`
   - Rakete `fireworks`, Feuerwerksstern `firework_explosion`, Tränke und getränkter Pfeil `potion_contents`, Eintopf `suspicious_stew_effects`, unheilvolle Flasche `ominous_bottle_amplifier`
@@ -194,7 +196,7 @@ Alle Stellen mit Itemstacks bedienen sich gleich, wie das Kreativ-Inventar: Cont
 - `LibraryPanel`: eine selbst gezeichnete Oberfläche für alle Orte (Ordner, Suche, Menüs, Raster); der `Host` stellt Cursor und Shift+Klick-Ziel. Schmal (< 202 px) entfällt die Ordnerspalte, dann nur die Liste hinter dem Ordnernamen. Eigene Ordner zeigen ein Ordnersymbol mit zwei Buchstaben; Farbe (16 Farbstoffe), Buchstaben oder ein Item statt des Symbols im Ordnermenü (`FolderLook`). „Unsorted“ und „Vanilla Hotbars“ sind graue Ordner mit Fragezeichen bzw. Grasblock. Je eine Linie trennt sie von den eigenen Ordnern. Änderungen im Raster gelten sofort, einen Speichern-Knopf dafür gibt es bewusst nicht. Je Reihe ein Knopf: der grüne Pfeil lädt sie in die Hotbar, bei leeren Reihen speichert der blaue die Hotbar dort. Unter der Maus zeigt der grüne Pfeil (oder „Load“ im Menü) die Reihe schon in der Hotbar (`Host.previewHotbar`, geänderte Plätze grün umrandet), der blaue (oder „Replace“) die Hotbar in der Reihe; beides nur gezeichnet. Eine belegte Reihe ersetzt nur das Menü der Reihennummer; Ziehen der Nummer tauscht Reihen oder verschiebt sie in einen anderen Ordner. Ein aufgenommenes Item hinterlässt einen Schatten und wandert im selben Ordner; aus „Unsorted“ wandert es auch in eigene Ordner (dort liegt also nur Uneinsortiertes), sonst wird es kopiert. Das Menü von „Unsorted“ entfernt Items, die schon in Ordnern liegen, oder leert es ganz.
 - Orte: `LibraryPopup` (jedes Inventar, Creative oder OP wie der Mülleimer; Bücherregal-Knopf links vom Fenster (wie der Mülleimer im Stil des Rezeptbuch-Knopfs, `ContainerTools.button`; bewusst frei schwebend, weil Fensterränder je nach Mod und Resource Pack verschieden sind), verdeckt nie die Hotbar; verdeckt es das Fenster, schließt es sich mit einem Item am Cursor, sobald die Maus es verlässt), Palette-Reiter „Library“ in den Editoren, `LibraryScreen` (Vollbild mit Inventar und Suche rechts), Knopf im Inspector (speichert in „Unsorted“).
 - Mausrad: Strg + Rad ändert überall die Anzahl (Slots der Studios und Bibliothek, Kreativ- und Container-Inventare), nur bis zur Stapelgröße; nur das Count-Feld im Hauptmenü geht darüber hinaus und setzt `max_stack_size`. Das normale Rad scrollt immer.
-- Einstellungen (`ModConfigScreen`): Abschnitte General, Inventories, Item library, Text Studio, Mod; je Zeile Name + Beschreibung links und nur der Schalter rechts (`ToggleSwitch`, Werteknopf oder Knopf), scrollt bei kleinen Fenstern. Schalter: Close after apply, Commands in Survival (OP), Fit tooltips (`fitTooltips`, Tooltip-Mixins), Mülleimer, Strg + Mausrad (`inventoryCountWheel`), Mittelklick-Kopieren (`inventoryMiddleClick`), ID-Suche (`idSearch`), Library-Knopf (`libraryButton`), Chat-Knopf; Knöpfe für Steuerung, Bibliothek und Exportformate. „Item Studio enabled“ ist ein echter Hauptschalter (alle Funktionen inkl. Suche, Tooltips, Chat-Knopf). Entfernt: „Creative packet“ (im Creative wird immer das ganze Item gesendet) und „Show default components“ (der Inspector merkt sich seinen Filter).
+- Einstellungen (`ModConfigScreen`): Tabs General, Inventories (inkl. Library), Text Studio; je Zeile fetter Name, eine kurze blasse Beschreibung (Einzelheiten im Tooltip der Zeile) und rechts nur der Schalter (`ToggleSwitch`, Werteknopf oder Knopf), scrollt bei kleinen Fenstern. Schalter: Close after apply, Edit in Survival (OP), Fit tooltips (`fitTooltips`, Tooltip-Mixins), Mülleimer, Strg + Mausrad (`inventoryCountWheel`), Mittelklick-Kopieren (`inventoryMiddleClick`), ID-Suche (`idSearch`), Library-Knopf (`libraryButton`), Chat-Knopf; Knöpfe für Steuerung, Bibliothek und Exportformate. „Item Studio enabled“ ist ein echter Hauptschalter (alle Funktionen inkl. Suche, Tooltips, Chat-Knopf). Entfernt: „Creative packet“ (im Creative wird immer das ganze Item gesendet) und „Show default components“ (der Inspector merkt sich seinen Filter).
 - Tasten: „Save item to library“ (K, in Inventaren und Editoren), „Open item library“ (ohne Standardbelegung).
 - Test: `-Pshots=library` (`LibraryTest`).
 

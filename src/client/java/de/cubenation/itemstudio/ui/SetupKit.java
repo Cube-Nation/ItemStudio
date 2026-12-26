@@ -242,7 +242,8 @@ public final class SetupKit {
 		s.set(DataComponents.MAX_STACK_SIZE, 1);
 		s.set(DataComponents.MAX_DAMAGE, max);
 		Integer dmg = s.get(DataComponents.DAMAGE);
-		if (dmg == null || dmg >= max) s.set(DataComponents.DAMAGE, 0);
+		// a smaller maximum must not leave the item broken
+		s.set(DataComponents.DAMAGE, dmg == null ? 0 : Math.min(dmg, max - 1));
 	}
 
 	/** Repair material: an item id, an item tag (#...) or NONE. */

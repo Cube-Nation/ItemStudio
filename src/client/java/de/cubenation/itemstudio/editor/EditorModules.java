@@ -67,6 +67,7 @@ public final class EditorModules {
 		list.addAll(List.of(
 			new UnitModule(),
 			new BooleanModule(),
+			new DurabilityModule(),
 			new IntegerModule(),
 			new RarityModule(),
 			new TextComponentModule(),
@@ -200,7 +201,35 @@ public final class EditorModules {
 		}
 	}
 
-	// --- Integer components (damage, max_damage, max_stack_size, repair_cost, map_id, ...) ---
+	// --- damage and max_damage: always edited together ---
+	private static final class DurabilityModule implements ComponentEditorModule {
+		@Override
+		public boolean supports(DataComponentType<?> type, Object currentValue) {
+			return type == DataComponents.DAMAGE || type == DataComponents.MAX_DAMAGE;
+		}
+
+		@Override
+		public void build(EditorContext ctx, int x, int y, int width, int height) {
+			var form = new de.cubenation.itemstudio.ui.FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
+			var durability = new de.cubenation.itemstudio.ui.DurabilityForm();
+			durability.load(ctx.stack().get(), 250);
+			Runnable store = () -> {
+				durability.apply(ctx.stack().get());
+				ctx.onValueChanged().accept(ctx.stack().get().get(ctx.type()));
+			};
+			if (!ctx.stack().get().has(DataComponents.MAX_DAMAGE)) {
+				form.note("Has no effect: this item has no max durability.");
+				form.button("+ Set a max durability", "Lets the item wear out (max_damage). It then doesn't stack.", 0xFF4ADE80, () -> {
+					store.run();
+					ctx.requestRebuild().run();
+				});
+				return;
+			}
+			durability.build(form, store);
+		}
+	}
+
+	// --- Integer components (max_stack_size, repair_cost, map_id, ...) ---
 	private static final class IntegerModule implements ComponentEditorModule {
 		private record Spec(String label, String tooltip, int min, int max, int step) {
 		}
@@ -208,15 +237,11 @@ public final class EditorModules {
 		@Override
 		public boolean supports(DataComponentType<?> type, Object currentValue) {
 			return currentValue instanceof Integer
-				|| type == DataComponents.DAMAGE
-				|| type == DataComponents.MAX_DAMAGE
 				|| type == DataComponents.MAX_STACK_SIZE
 				|| type == DataComponents.REPAIR_COST;
 		}
 
 		private static Spec spec(DataComponentType<?> type) {
-			if (type == DataComponents.DAMAGE) return new Spec("Damage taken", "Durability already used. The item breaks when this reaches max_damage.", 0, Integer.MAX_VALUE, 10);
-			if (type == DataComponents.MAX_DAMAGE) return new Spec("Max durability", "Total durability. Diamond sword: 1561, netherite: 2031. Not combinable with max_stack_size > 1.", 1, Integer.MAX_VALUE, 50);
 			if (type == DataComponents.MAX_STACK_SIZE) return new Spec("Max stack size", "How many items fit in one slot (1 – 99). Not combinable with durability.", 1, 99, 1);
 			if (type == DataComponents.REPAIR_COST) return new Spec("Repair cost (levels)", "Extra XP levels added to anvil operations. Grows with every anvil use.", 0, Integer.MAX_VALUE, 1);
 			if (type == DataComponents.ADDITIONAL_TRADE_COST) return new Spec("Extra trade cost", "Additional emeralds villagers charge for this item.", -1000, 1000, 1);
@@ -329,7 +354,7 @@ public final class EditorModules {
 				ctx.addWidget().accept(
 					new StyledButton(x + studioW + 6, btnY, 108, 20, Component.translatable("ici.button.copy_tellraw"), () -> {
 						String json = ComponentCodecHelper.encodeToCompactJson(DataComponents.CUSTOM_NAME, preview, ctx.registries());
-						Minecraft.getInstance().keyboardHandler.setClipboard("/tellraw @a " + json);
+						Minecraft.getInstance().keyboardHandler.setClipboard(ComponentCodecHelper.commandSafe("/tellraw @a " + json));
 						ctx.setStatusMessage().accept(Component.translatable("ici.toast.copied_tellraw").getString());
 					}, 0xFF4ADE80).withTooltipText("Copy /tellraw @a JSON command to clipboard")
 				);
@@ -897,8 +922,7 @@ public final class EditorModules {
 
 	// --- Universal SNBT Fallback Editor (with FastMultiLineEditBox & StyledButton) ---
 	private static final class SnbtFallbackModule implements ComponentEditorModule {
-		private String validationError = null;
-		private boolean valid = true;
+		private SnbtProblem problem;
 
 		@Override
 		public boolean supports(DataComponentType<?> type, Object currentValue) {
@@ -907,14 +931,13 @@ public final class EditorModules {
 
 		@Override
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			validationError = null;
-			valid = true;
+			problem = null;
 
 			String initial = ctx.currentValue() != null
 				? ComponentCodecHelper.prettyFormatSnbt(ComponentCodecHelper.encodeToSnbt(ctx.type(), ctx.currentValue(), ctx.registries()))
 				: "{}";
 
-			int boxHeight = Math.max(80, height - 24);
+			int boxHeight = Math.max(30, height - 24);
 			FastMultiLineEditBox box = FastMultiLineEditBox.create(
 				ctx.font(),
 				x,
@@ -928,19 +951,18 @@ public final class EditorModules {
 			box.setValueListener(text -> {
 				var result = ComponentCodecHelper.decodeFromSnbt(ctx.type(), text.trim(), ctx.registries());
 				if (result.result().isPresent()) {
-					valid = true;
-					validationError = null;
+					problem = null;
 					ctx.onValueChanged().accept(result.result().get());
 				} else {
-					valid = false;
-					validationError = result.error().map(e -> e.message()).orElse("Invalid SNBT");
+					problem = SnbtProblem.of(text, result.error().map(e -> e.message()).orElse("Invalid SNBT"));
 				}
+				box.setProblem(problem);
 			});
 			ctx.addWidget().accept(box);
 
 			int btnY = y + boxHeight + 4;
 			ctx.addWidget().accept(
-				new StyledButton(x, btnY, 90, 17, Component.translatable("ici.button.format"), () -> {
+				new StyledButton(x, btnY, 56, 17, Component.translatable("ici.button.format"), () -> {
 					String formatted = ComponentCodecHelper.prettyFormatSnbt(box.getValue());
 					box.setValue(formatted);
 				}, 0xFF38BDF8).withTooltipText("Pretty-format SNBT with indentation")
@@ -949,11 +971,11 @@ public final class EditorModules {
 
 		@Override
 		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
-			int statusY = y + Math.max(80, height - 24) + 8;
-			if (valid) {
-				graphics.text(ctx.font(), Component.translatable("ici.module.snbt.valid"), x + 98, statusY, 0xFF4ADE80);
-			} else if (validationError != null) {
-				graphics.text(ctx.font(), de.cubenation.itemstudio.ui.FormBuilder.cut(ctx.font(), "✗ " + validationError, Math.max(20, width - 98)), x + 98, statusY, 0xFFF87171);
+			int statusY = y + Math.max(30, height - 24) + 8;
+			if (problem == null) {
+				graphics.text(ctx.font(), Component.translatable("ici.module.snbt.valid"), x + 64, statusY, 0xFF4ADE80);
+			} else {
+				problem.draw(graphics, ctx.font(), x + 64, statusY - 4, Math.max(20, width - 64), 2, mouseX, mouseY);
 			}
 		}
 	}
