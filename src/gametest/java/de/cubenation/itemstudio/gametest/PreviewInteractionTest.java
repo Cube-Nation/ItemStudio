@@ -36,7 +36,10 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 			context.waitTicks(20);
 			if (search) checkCreativeSearch(context);
 			if (library) LibraryTest.run(context, world);
-			if (slots || refused) checkRefusingMenu(context, world);
+			if (slots || refused) {
+				checkRefusingMenu(context, world);
+				checkSweep(context, world);
+			}
 			if (slots) {
 				paletteOnInventory();
 				checkSlots(context);
@@ -607,6 +610,53 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 			+ "copy 4 diamond, 1 emerald, 0 air ok, cursor 4 diamond, 1 emerald, 1 diamond ok, trash 4 diamond, 1 emerald, 0 air ok, held 5 diamond, 1 emerald, 0 air ok slot2=2 apple, "
 			+ "op 5 diamond, 1 emerald, 0 air ok slot2=0 air, opOne 0 air, 1 emerald, 4 diamond ok, closed ok]";
 		if (!got.toString().equals(expect)) throw new AssertionError("Full inventory:\n  got    " + got + "\n  wanted " + expect);
+	}
+
+	/** Delete held down and dragged over a full chest whose server is a bit behind: all gone, and nothing counts as refused. */
+	private static void checkSweep(ClientGameTestContext context, TestSingleplayerContext world) {
+		for (int i = 0; i < 9; i++) world.getServer().runCommand("item replace entity @a hotbar." + i + " with minecraft:emerald " + (i + 1));
+		world.getServer().runOnServer(server -> {
+			var player = server.getPlayerList().getPlayers().getFirst();
+			var items = new net.minecraft.world.SimpleContainer(27);
+			for (int i = 0; i < 27; i++) items.setItem(i, new ItemStack(net.minecraft.world.item.Items.DIAMOND, i + 1));
+			player.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inv, p) -> new net.minecraft.world.inventory.ChestMenu(
+				net.minecraft.world.inventory.MenuType.GENERIC_9x3, id, inv, items, 3) {
+				@Override
+				public void clicked(int slot, int button, net.minecraft.world.inventory.ContainerInput input, net.minecraft.world.entity.player.Player who) {
+					// the state from before the click is still on its way when the client has already gone on
+					sendAllDataToRemote();
+					super.clicked(slot, button, input, who);
+					sendAllDataToRemote();
+				}
+			}, net.minecraft.network.chat.Component.literal("Slow chest")));
+		});
+		context.waitTicks(10);
+		java.util.Set<String> messages = new java.util.TreeSet<>();
+		hoverMenuSlot(context, 0);
+		context.getInput().holdKey(InputConstants.KEY_DELETE);
+		for (int i = 0; i < 27; i++) {
+			hoverMenuSlot(context, i < 9 || i >= 18 ? i : 26 - i);
+			// long enough in between for the answers to be judged while the drag goes on
+			context.waitTicks(i % 9 == 8 ? 30 : 1);
+			messages.add(String.valueOf(tools("message")).replaceAll("[0-9]+", "n"));
+		}
+		context.getInput().releaseKey(InputConstants.KEY_DELETE);
+		context.waitTicks(40);
+		messages.add(String.valueOf(tools("message")).replaceAll("[0-9]+", "n"));
+		String got = world.getServer().computeOnServer(server -> {
+			var player = server.getPlayerList().getPlayers().getFirst();
+			int left = 0;
+			for (int i = 0; i < 27; i++) if (player.containerMenu.getSlot(i).hasItem()) left++;
+			boolean ok = true;
+			for (int i = 0; i < 9; i++) ok &= s(player.getInventory().getItem(i)).equals((i + 1) + " emerald");
+			return left + " left, hotbar " + (ok ? "ok" : "CHANGED");
+		}) + " " + messages;
+		context.runOnClient(mc -> mc.player.closeContainer());
+		context.waitTicks(5);
+		world.getServer().runCommand("clear @a");
+		de.cubenation.itemstudio.ui.SlotBoard.DESTROYED.clear();
+		System.out.println("[slots-test] sweep: " + got);
+		if (!got.equals("0 left, hotbar ok [Deleted n× Diamond (trash can: get it back)]")) throw new AssertionError("Sweep: " + got);
 	}
 
 	/** A menu of a server plugin that refuses every click: whatever is pressed there, your inventory stays as it is. */

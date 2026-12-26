@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 /**
  * Slots that were just written through a borrowed hotbar slot (see {@code ContainerTools.writeContainer}). While the
@@ -27,6 +28,8 @@ public final class PendingWrites {
 		int idx;
 		AbstractContainerMenu menu;
 		ItemStack wanted;
+		/** A container slot's stack before the write. */
+		ItemStack was;
 		/** What the server last sent if it is not the wanted stack, else null. */
 		ItemStack other;
 		long until;
@@ -52,8 +55,8 @@ public final class PendingWrites {
 	}
 
 	/** A container slot that should end up with this stack; {@code refused} runs if it doesn't. */
-	static void container(Minecraft mc, Slot slot, ItemStack stack, Runnable refused) {
-		add(mc, slot, -1, stack, refused);
+	static void container(Minecraft mc, Slot slot, ItemStack was, ItemStack stack, Runnable refused) {
+		add(mc, slot, -1, stack, refused).was = was;
 	}
 
 	private static Write add(Minecraft mc, Slot slot, int idx, ItemStack wanted, Runnable refused) {
@@ -86,17 +89,34 @@ public final class PendingWrites {
 		for (Write w : WRITES) BEFORE.put(w.slot, w.slot.getItem());
 	}
 
-	/** After it: remembers what the server said, and keeps showing what was there. */
-	public static void afterUpdate() {
+	/**
+	 * After it: remembers what the server said, and keeps showing what was there. The value comes from the packet: an
+	 * empty slot looks the same before and after, so the slot itself doesn't tell whether the server confirmed it.
+	 *
+	 * @param sent the stack the packet has for a slot, null if it says nothing about it
+	 */
+	public static void afterUpdate(Function<Slot, ItemStack> sent) {
 		if (BEFORE.isEmpty()) return;
 		for (Write w : WRITES) {
 			ItemStack before = BEFORE.get(w.slot);
-			ItemStack now = w.slot.getItem();
-			if (before == null || now == before) continue;
-			w.other = ItemStack.matches(now, w.wanted) ? null : now;
+			ItemStack now = before == null ? null : sent.apply(w.slot);
+			if (now == null) continue;
+			w.other = ItemStack.matches(now, w.wanted) ? null : now.copy();
 			w.slot.set(before);
 		}
 		BEFORE.clear();
+	}
+
+	/** Place of a slot in the window a packet is about (by its container: the same slot of yours is in every window), or -1. */
+	public static int indexIn(int containerId, Slot slot) {
+		var player = Minecraft.getInstance().player;
+		if (player == null) return -1;
+		AbstractContainerMenu menu = containerId == 0 ? player.inventoryMenu : player.containerMenu;
+		if (menu.containerId != containerId) return -1;
+		for (Slot s : menu.slots) {
+			if (s.container == slot.container && s.getContainerSlot() == slot.getContainerSlot()) return s.index;
+		}
+		return -1;
 	}
 
 	/** Every tick: looks at the writes the server had enough time for. */
@@ -113,6 +133,8 @@ public final class PendingWrites {
 			if (now < w.until || !WRITES.remove(w) || w.other == null) continue;
 			w.slot.set(w.other);
 			if (w.idx < 0) {
+				// something new in the slot (a hopper, another player) is no refusal
+				if (!ItemStack.matches(w.other, w.was)) continue;
 				refusing = w.menu;
 				if (w.refused != null) w.refused.run();
 				ContainerTools.say("The server refused the change.", true);

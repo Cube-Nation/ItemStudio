@@ -481,10 +481,11 @@ public final class ContainerTools {
 		}
 		ItemStack own = mc.player.getInventory().getItem(idx).copy();
 		if (!put(mc, idx, stack)) return false;
+		ItemStack was = in.copy();
 		click(mc, menu, slot, idx, ContainerInput.SWAP);
 		put(mc, idx, own);
 		PendingWrites.borrowed(mc, idx, own);
-		PendingWrites.container(mc, slot, stack, refused);
+		PendingWrites.container(mc, slot, was, stack, refused);
 		return true;
 	}
 
@@ -653,7 +654,9 @@ public final class ContainerTools {
 		ItemStack now = w.slot.getItem();
 		// something else (a hopper, another player) changed the slot meanwhile: leave it
 		if (!ItemStack.isSameItemSameComponents(now, w.before) || now.getCount() == w.before.getCount()) return;
-		if (!mc.player.hasInfiniteMaterials() || !writeContainer(mc, w.screen.getMenu(), w.slot, now.copy())) w.slot.set(w.before);
+		// back to what the server has: the write starts from there
+		w.slot.set(w.before);
+		if (mc.player.hasInfiniteMaterials()) writeContainer(mc, w.screen.getMenu(), w.slot, now.copy());
 	}
 
 	// ---------------------------------------------------------------- helpers
