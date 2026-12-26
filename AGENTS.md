@@ -43,6 +43,7 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 ./gradlew.bat runClientGameTest -Pshots=preview   # entity preview: drag to turn, mannequin skin (needs internet)
 ./gradlew.bat runClientGameTest -Pshots=slots     # slot controls (shadow, trash can) and the inventory tools in a chest (Delete key, Ctrl/Shift + middle click)
 ./gradlew.bat runClientGameTest -Pshots=library   # item library (LibraryTest): live vanilla hotbars, rows, search, versions, undo, sharing, old file format, popup in creative and a chest; library screenshots
+./gradlew.bat runClientGameTest -Pshots=commands  # every command the mod writes, run on the test server (Survival with OP; see below)
 ./gradlew.bat runClientGameTest -Pshots=search    # creative search also finds item ids without a colon
 ./gradlew.bat updateScreenshots     # copy the README images to docs/screenshots
 ```
@@ -69,3 +70,8 @@ To show a new screen in the README, add a `show.take("name", () -> screen)` call
 saves the entity and checks the value comes back under the same key; it also checks that items placing entities and
 mob buckets still map to an entity type. Problems are listed in `build/run/clientGameTest/entity-fields-report.txt`
 (e.g. 26.3 renamed block state keys `Name` to `id`). Custom fields need a sample in `customSample` to be checked.
+
+`CommandsTest` (`-Pshots=commands`) runs every command the mod writes on the test world's server and compares the
+result: `/item modify` and `/item replace` in Survival with OP (each component added, removed and reset, each slot),
+the copied `/give` with each component, and Text Studio's `/tellraw` and `/title` (e.g. 26.3 renamed `function` of an
+item modifier to `type`). Run both tests after every update. New commands in the mod belong into this test.

@@ -5,6 +5,7 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.component.DataComponentType;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
@@ -45,7 +46,7 @@ public final class SyncHandler {
 		public static SlotTarget forMainhand(LocalPlayer player) {
 			int selected = player.getInventory().getSelectedSlot();
 			int menuSlot = 36 + selected;
-			return new SlotTarget(menuSlot, "weapon.mainhand", "Haupthand (Hotbar " + (selected + 1) + ")");
+			return new SlotTarget(menuSlot, "weapon.mainhand", "Main hand (hotbar " + (selected + 1) + ")");
 		}
 
 		/** Player inventory index (0-8 hotbar, 9-35 main, 36-39 armor feet..head, 40 offhand). */
@@ -54,49 +55,29 @@ public final class SyncHandler {
 				return new SlotTarget(36 + invIdx, "hotbar." + invIdx, "Hotbar " + (invIdx + 1));
 			}
 			if (invIdx >= 9 && invIdx <= 35) {
-				return new SlotTarget(invIdx, "inventory." + (invIdx - 9), "Inventar Slot " + (invIdx - 8));
+				return new SlotTarget(invIdx, "inventory." + (invIdx - 9), "Inventory slot " + (invIdx - 8));
 			}
 			return switch (invIdx) {
-				case 36 -> new SlotTarget(8, "armor.feet", "Rüstung: Schuhe");
-				case 37 -> new SlotTarget(7, "armor.legs", "Rüstung: Hose");
-				case 38 -> new SlotTarget(6, "armor.chest", "Rüstung: Brustplatte");
-				case 39 -> new SlotTarget(5, "armor.head", "Rüstung: Helm");
-				case 40 -> new SlotTarget(45, "weapon.offhand", "Nebenhand");
-				default -> new SlotTarget(-1, null, "Unbekannter Slot");
+				case 36 -> new SlotTarget(8, "armor.feet", "Boots");
+				case 37 -> new SlotTarget(7, "armor.legs", "Leggings");
+				case 38 -> new SlotTarget(6, "armor.chest", "Chestplate");
+				case 39 -> new SlotTarget(5, "armor.head", "Helmet");
+				case 40 -> new SlotTarget(45, "weapon.offhand", "Off hand");
+				default -> new SlotTarget(-1, null, "Unknown slot");
 			};
 		}
 
 		public static SlotTarget forContainerSlot(Slot slot, LocalPlayer player) {
 			if (slot == null) {
-				return new SlotTarget(-1, null, "Unbekannter Slot");
+				return new SlotTarget(-1, null, "Unknown slot");
 			}
 			// Creative inventory: use the wrapped real slot (its container slot is the inventory index)
 			if (slot instanceof de.cubenation.itemstudio.mixin.SlotWrapperAccessor wrapper) {
 				slot = wrapper.itemstudio$getTarget();
 			}
 			if (slot.container instanceof Inventory) {
-				int invIdx = slot.getContainerSlot();
-				if (invIdx >= 0 && invIdx <= 8) {
-					return new SlotTarget(36 + invIdx, "hotbar." + invIdx, "Hotbar " + (invIdx + 1));
-				}
-				if (invIdx >= 9 && invIdx <= 35) {
-					return new SlotTarget(invIdx, "inventory." + (invIdx - 9), "Inventar Slot " + (invIdx - 8));
-				}
-				if (invIdx == 36) {
-					return new SlotTarget(8, "armor.feet", "Rüstung: Schuhe");
-				}
-				if (invIdx == 37) {
-					return new SlotTarget(7, "armor.legs", "Rüstung: Hose");
-				}
-				if (invIdx == 38) {
-					return new SlotTarget(6, "armor.chest", "Rüstung: Brustplatte");
-				}
-				if (invIdx == 39) {
-					return new SlotTarget(5, "armor.head", "Rüstung: Helm");
-				}
-				if (invIdx == 40) {
-					return new SlotTarget(45, "weapon.offhand", "Nebenhand");
-				}
+				SlotTarget own = forInventoryIndex(slot.getContainerSlot());
+				if (own.supportsCreativeSync()) return own;
 			}
 			return new SlotTarget(-1, null, "Container slot #" + slot.index + " (read only)");
 		}
@@ -302,7 +283,7 @@ public final class SyncHandler {
 			}
 			mc.gameMode.handleCreativeModeItemAdd(copy, target.inventoryMenuSlot());
 			mc.player.inventoryMenu.getSlot(target.inventoryMenuSlot()).set(copy);
-			return new ApplyResult(true, "Per Creative-Packet angewendet!");
+			return new ApplyResult(true, "Changes applied.");
 		}
 
 		// COMMAND_ITEM_MODIFY: compute diff per component and send /item modify
@@ -325,6 +306,10 @@ public final class SyncHandler {
 		DataComponentPatch.SplitResult newSplit = editedStack.getComponentsPatch().split();
 
 		Set<DataComponentType<?>> allTypes = new LinkedHashSet<>();
+		// these depend on each other (an item can't be damageable and stackable), so they go into the same command
+		allTypes.add(DataComponents.MAX_STACK_SIZE);
+		allTypes.add(DataComponents.MAX_DAMAGE);
+		allTypes.add(DataComponents.DAMAGE);
 		allTypes.addAll(oldSplit.added().keySet());
 		allTypes.addAll(oldSplit.removed());
 		allTypes.addAll(newSplit.added().keySet());
@@ -332,6 +317,9 @@ public final class SyncHandler {
 
 		List<String> commands = new ArrayList<>();
 		List<String> tooLong = new ArrayList<>();
+		// "type" since 26.3 ("function" before); short names, because a command holds only 256 characters
+		String head = itemCommand + " modify entity @s " + target.commandSlotName() + " {type:set_components,components:{";
+		StringBuilder entries = new StringBuilder();
 
 		for (DataComponentType<?> type : allTypes) {
 			if (type.codec() == null) {
@@ -346,7 +334,7 @@ public final class SyncHandler {
 				continue;
 			}
 
-			String compId = ComponentCodecHelper.getComponentId(type);
+			String compId = ComponentCodecHelper.getShortComponentId(type);
 			String entryJson;
 			if (newRemoved) {
 				entryJson = "\"!" + compId + "\":{}";
@@ -362,21 +350,28 @@ public final class SyncHandler {
 				}
 			}
 
-			String cmd = itemCommand + " modify entity @s " + target.commandSlotName()
-				+ " {\"function\":\"minecraft:set_components\",\"components\":{" + entryJson + "}}";
-
-			if (cmd.length() + 1 > MAX_CHAT_COMMAND_LENGTH) {
-				tooLong.add(ComponentCodecHelper.getShortComponentId(type) + " (" + (cmd.length() + 1) + " Zeichen)");
-			} else {
-				commands.add(cmd);
+			entryJson = ComponentCodecHelper.commandSafe(entryJson);
+			int length = head.length() + entryJson.length() + 3;
+			if (length > MAX_CHAT_COMMAND_LENGTH) {
+				tooLong.add(ComponentCodecHelper.getShortComponentId(type) + " (" + length + " characters)");
+				continue;
 			}
+			// as many changes per command as fit
+			if (!entries.isEmpty() && length + entries.length() + 1 > MAX_CHAT_COMMAND_LENGTH) {
+				commands.add(head + entries + "}}");
+				entries.setLength(0);
+			}
+			if (!entries.isEmpty()) entries.append(',');
+			entries.append(entryJson);
 		}
+		if (!entries.isEmpty()) commands.add(head + entries + "}}");
 
-		// Also sync stack count changes in Survival/Command mode via minecraft:set_count
 		if (editedStack.getCount() != originalStack.getCount()) {
 			String countCmd = itemCommand + " modify entity @s " + target.commandSlotName()
-				+ " {\"function\":\"minecraft:set_count\",\"count\":" + editedStack.getCount() + "}";
-			commands.add(countCmd);
+				+ " {type:set_count,count:" + editedStack.getCount() + "}";
+			// the count must fit the stack size before and after: fewer items first, more items last
+			if (editedStack.getCount() < originalStack.getCount()) commands.addFirst(countCmd);
+			else commands.add(countCmd);
 		}
 
 		if (!tooLong.isEmpty()) {
@@ -390,6 +385,6 @@ public final class SyncHandler {
 		for (String cmd : commands) {
 			mc.player.connection.sendCommand(cmd);
 		}
-		return new ApplyResult(true, commands.size() + (commands.size() == 1 ? " change" : " changes") + " sent with /item modify");
+		return new ApplyResult(true, "Changes sent with /item modify.");
 	}
 }

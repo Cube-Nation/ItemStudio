@@ -127,6 +127,19 @@ public final class ComponentCodecHelper {
 	}
 
 	/**
+	 * Escapes the characters Minecraft forbids in chat and commands (§, control characters): a server disconnects who
+	 * sends one, and the chat drops them when pasting. They only occur inside quoted SNBT strings, which know \\u.
+	 */
+	public static String commandSafe(String command) {
+		StringBuilder out = new StringBuilder();
+		for (char c : command.toCharArray()) {
+			if (net.minecraft.util.StringUtil.isAllowedChatCharacter(c)) out.append(c);
+			else out.append(String.format(java.util.Locale.ROOT, "\\u%04x", (int) c));
+		}
+		return out.toString();
+	}
+
+	/**
 	 * Builds a full /give @s <item>[comp=val,!removed] <count> command for clipboard copy.
 	 */
 	public static String buildGiveCommand(ItemStack stack, HolderLookup.Provider registries) {
@@ -166,7 +179,7 @@ public final class ComponentCodecHelper {
 		if (stack.getCount() > 1) {
 			sb.append(' ').append(stack.getCount());
 		}
-		return sb.toString();
+		return commandSafe(sb.toString());
 	}
 
 	/**

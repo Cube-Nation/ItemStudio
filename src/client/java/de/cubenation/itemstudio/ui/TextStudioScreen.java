@@ -1031,8 +1031,8 @@ public class TextStudioScreen extends Screen {
 		HolderLookup.Provider registries = this.minecraft.level.registryAccess();
 		Component comp = doc.toComponent();
 		return switch (exportFormatIdx) {
-			case 0 -> "/tellraw " + scope + " " + ComponentCodecHelper.encodeToCompactJson(DataComponents.CUSTOM_NAME, comp, registries);
-			case 1 -> "/title " + scope + " title " + ComponentCodecHelper.encodeToCompactJson(DataComponents.CUSTOM_NAME, comp, registries);
+			case 0 -> ComponentCodecHelper.commandSafe("/tellraw " + scope + " " + ComponentCodecHelper.encodeToCompactJson(DataComponents.CUSTOM_NAME, comp, registries));
+			case 1 -> ComponentCodecHelper.commandSafe("/title " + scope + " title " + ComponentCodecHelper.encodeToCompactJson(DataComponents.CUSTOM_NAME, comp, registries));
 			case 2 -> ComponentCodecHelper.encodeToCompactJson(DataComponents.CUSTOM_NAME, comp, registries);
 			case 3 -> ComponentCodecHelper.encodeToSnbt(DataComponents.CUSTOM_NAME, comp, registries);
 			default -> doc.toMiniMessage();
@@ -3039,6 +3039,7 @@ public class TextStudioScreen extends Screen {
 						if (t != null) {
 							var stack = t.create();
 							graphics.item(stack, x, popY + 59);
+							graphics.itemDecorations(this.font, stack, x, popY + 59);
 							graphics.text(this.font, this.font.plainSubstrByWidth(stack.getHoverName().getString(), popW - 186), x + 20, popY + 63, COL_TEXT_PRIMARY);
 						} else if (!draftHoverItem.isBlank()) {
 							graphics.text(this.font, "\u26a0 Unknown item / invalid components", x, popY + 63, COL_ACCENT_RED);
