@@ -45,6 +45,7 @@ final class LibraryTest {
 
 	static void run(ClientGameTestContext context, TestSingleplayerContext world) {
 		LibraryTest t = new LibraryTest(context, world);
+		t.start();
 		t.data();
 		t.earlierFormat();
 		t.creativePopup();
@@ -187,6 +188,88 @@ final class LibraryTest {
 		return s(items.get(0)) + "," + s(items.get(1)) + "," + s(items.get(2));
 	}
 
+	private double[] menuEntry(int i, int line) {
+		return context.computeOnClient(mc -> {
+			Object panel = PreviewInteractionTest.field(popup(), null, "panel");
+			return PreviewInteractionTest.gui(mc, (int) PreviewInteractionTest.field(panel, null, "menuX") + 30,
+				(int) PreviewInteractionTest.field(panel, null, "menuY") + 3 + 13 + i * line + line / 2);
+		});
+	}
+
+	/** + and "New empty folder…": the question takes typed text (the system's text input is on, too). */
+	private void nameFolder(String where, java.util.function.Supplier<Object> panel) {
+		long before = context.computeOnClient(mc -> Library.active().id);
+		Object p = panel.get();
+		// too narrow for the column of folders: the question itself
+		boolean column = context.computeOnClient(mc -> (int) PreviewInteractionTest.field(p, null, "side") > 0);
+		if (column) click(side(p, 0), LEFT);
+		else context.runOnClient(mc -> {
+			try {
+				var ask = p.getClass().getDeclaredMethod("newFolder");
+				ask.setAccessible(true);
+				ask.invoke(p);
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+		});
+		context.waitTicks(2);
+		context.takeScreenshot("library_new_folder_" + where);
+		if (column) click(context.computeOnClient(mc -> PreviewInteractionTest.gui(mc, (int) PreviewInteractionTest.field(p, null, "menuX") + 20,
+			(int) PreviewInteractionTest.field(p, null, "menuY") + 3 + 6)), LEFT);
+		context.waitTicks(3);
+		String input = context.computeOnClient(mc -> String.valueOf(PreviewInteractionTest.field(mc.textInputManager(), null, "textInputEnabled")));
+		context.getInput().typeChars("Eis");
+		context.waitTicks(2);
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.waitTicks(2);
+		check("name in " + where, "Eis, text input true", mc -> Library.active().name + ", text input " + input);
+		context.runOnClient(mc -> {
+			Library.undo();
+			Library.activate(before);
+		});
+		context.waitTicks(2);
+		if (!column) return;
+		click(side(p, 1), LEFT);
+		context.waitTicks(2);
+		context.takeScreenshot("library_import_" + where);
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(2);
+	}
+
+	/** Opens the screen (null: stays), puts the mouse on the first matching widget and takes a picture of its tooltip. */
+	private void hoverShot(String name, java.util.function.Supplier<net.minecraft.client.gui.screens.Screen> screen,
+		java.util.function.Predicate<net.minecraft.client.gui.components.AbstractWidget> which) {
+		if (screen != null) context.runOnClient(mc -> mc.gui.setScreen(screen.get()));
+		context.waitTicks(3);
+		moveTo(context.computeOnClient(mc -> {
+			for (var child : mc.gui.screen().children()) {
+				if (child instanceof net.minecraft.client.gui.components.AbstractWidget w && which.test(w)) {
+					return PreviewInteractionTest.gui(mc, w.getX() + w.getWidth() / 2.0, w.getY() + w.getHeight() / 2.0);
+				}
+			}
+			throw new IllegalStateException("nothing to hover for " + name);
+		}));
+		context.waitTicks(3);
+		context.takeScreenshot(name);
+	}
+
+	/** The entries after the folders: 0 new folder, 1 import. */
+	private double[] side(Object panel, int entry) {
+		return context.computeOnClient(mc -> {
+			try {
+				var folders = panel.getClass().getDeclaredMethod("visibleFolders");
+				folders.setAccessible(true);
+				int n = ((List<?>) folders.invoke(panel)).size();
+				var top = panel.getClass().getDeclaredMethod("sideTop", int.class, int.class, int.class);
+				top.setAccessible(true);
+				int from = (int) PreviewInteractionTest.field(panel, null, "sideScroll");
+				return PreviewInteractionTest.gui(mc, (int) PreviewInteractionTest.field(panel, null, "x") + 9, (int) top.invoke(panel, n + entry, from, n) + 8);
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+		});
+	}
+
 	private static String look(Library.Folder s) {
 		return (s.letters() + " " + PreviewInteractionTest.field(s, null, "color")).trim();
 	}
@@ -243,6 +326,35 @@ final class LibraryTest {
 			Library.Folder old = Library.folders().getLast();
 			return old.name + " " + row(old, 0);
 		});
+		check("unsorted", "1 sorted, left -,2 nautilus_shell,-, after move -,-,- / 1 apple,2 nautilus_shell,-", mc -> {
+			Library.clearUnsorted();
+			Library.Folder a = Library.newFolder("Sorted", List.of(new ItemStack(Items.APPLE)));
+			Library.add(Library.unsorted(), new ItemStack(Items.APPLE, 5));
+			Library.add(Library.unsorted(), new ItemStack(Items.NAUTILUS_SHELL, 2));
+			String out = Library.sortedCount() + " sorted";
+			Library.removeSorted();
+			out += ", left " + row(Library.unsorted(), 0);
+			// an occupied place: the next free one
+			Library.moveTo(new Library.Ref(Library.unsorted().id, 1), a, 0);
+			return out + ", after move " + row(Library.unsorted(), 0) + " / " + row(a, 0);
+		});
+		check("origin", "play.example.net|play.example.net:25570|Build|true", mc -> Library.serverLabel("Minecraft Server", "play.example.net:25565")
+			+ "|" + Library.serverLabel(net.minecraft.network.chat.Component.translatable("selectServer.defaultName").getString(), "play.example.net:25570")
+			+ "|" + Library.serverLabel("Build", "play.example.net") + "|" + Library.isDefaultName(""));
+		check("import", "item 2 apple words 'red', give 3 apple named Bob, lines 2 stick/1 egg + 1 bad, folder Mix 2, nothing null", mc -> {
+			Library.Folder a = Library.newFolder("Mix", List.of(new ItemStack(Items.APPLE, 2)));
+			Library.setWords(new Library.Ref(a.id, 0), "red");
+			String item = Library.export(a.get(0));
+			Library.Folder to = Library.newFolder("Target", List.of());
+			Library.importAny("  " + item + "\n", to);
+			String out = "item " + s(Library.stack(to.get(0))) + " words '" + to.get(0).words + "'";
+			Library.importAny("/give @p[distance=..5] minecraft:apple[custom_name='Bob'] 3", to);
+			out += ", give " + s(Library.stack(to.get(1))) + " named " + Library.name(to.get(1));
+			Library.Imported lines = Library.importAny("minecraft:stick 2\n\negg\nnot an item!", to);
+			out += ", lines " + s(Library.stack(to.get(2))) + "/" + s(Library.stack(to.get(3))) + (lines.message().contains("1 could not") ? " + 1 bad" : lines.message());
+			out += ", folder " + Library.importAny(Library.export(a), to).folder().name;
+			return out + ", nothing " + Library.importAny("hello world", to).folder();
+		});
 		check("folder look", "Hi red, copy Hi red, shared Hi red, item egg, back Kit Ki", mc -> {
 			Library.Folder a = Library.newFolder("Kit", List.of(new ItemStack(Items.APPLE)));
 			Library.setLook(a, "red", "Hiya");
@@ -258,6 +370,50 @@ final class LibraryTest {
 			Library.moveRow(a, 0, b);
 			return a.rowCount() + " rows, " + b.rowCount() + " rows " + row(b, 1);
 		});
+	}
+
+	/** Without a file there is a folder that explains itself; deleted, it stays away. */
+	private void start() {
+		check("start folder", "Start here 13 items 0 broken, then 2 folders", mc -> {
+			try {
+				Files.deleteIfExists(FabricLoader.getInstance().getConfigDir().resolve("itemstudio-library.json"));
+			} catch (java.io.IOException e) {
+				throw new IllegalStateException(e);
+			}
+			Library.load();
+			Library.Folder start = Library.active();
+			int broken = 0;
+			for (int i = 0; i < 18; i++) if (start.get(i) != null && Library.stack(start.get(i)).isEmpty()) broken++;
+			mc.gui.setScreen(null);
+			LibraryScreen.open(null);
+			return start.name + " " + start.size() + " items " + broken + " broken, then " + startDeleted();
+		});
+		context.waitTicks(3);
+		context.runOnClient(mc -> Library.undo());
+		context.runOnClient(mc -> Library.activate(Library.folders().getLast().id));
+		moveTo(context.computeOnClient(mc -> {
+			Object panel = screenPanel(mc);
+			return PreviewInteractionTest.gui(mc, (int) PreviewInteractionTest.field(panel, null, "gx") + 13 + 3 * 18 + 9,
+				(int) PreviewInteractionTest.field(panel, null, "gridY") + 9);
+		}));
+		context.takeScreenshot("library_start");
+		context.runOnClient(mc -> mc.gui.setScreen(null));
+	}
+
+	private static String startDeleted() {
+		Library.deleteFolder(Library.active());
+		Library.load();
+		return Library.folders().size() + " folders";
+	}
+
+	private static Object screenPanel(Minecraft mc) {
+		try {
+			var method = mc.gui.screen().getClass().getSuperclass().getDeclaredMethod("libraryPanel");
+			method.setAccessible(true);
+			return method.invoke(mc.gui.screen());
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
 	}
 
 	/** The first library's file: tagged entries, hotbars as rows of entry ids. */
@@ -364,8 +520,9 @@ final class LibraryTest {
 		});
 		context.waitTicks(5);
 		openPopup();
-		context.waitTicks(3);
+		command("effect give @p minecraft:absorption 60", "effect give @p minecraft:night_vision 60", "effect give @p minecraft:jump_boost 60");
 		context.takeScreenshot("library_popup_open");
+		command("effect clear @p");
 		click(cell(0, 1), LEFT);
 		check("take", "16 torch", mc -> s(carried(mc)));
 		// back onto its ghost, then moved within the folder
@@ -385,6 +542,22 @@ final class LibraryTest {
 		context.getInput().releaseMouse(LEFT);
 		context.waitTicks(3);
 		check("drag moves", "1 diamond_sword,16 torch,- / 3 apple,-,- cursor=-", mc -> row(Library.active(), 0) + " / " + row(Library.active(), 1) + " cursor=" + s(carried(mc)));
+		// clicked in Unsorted and dropped in a folder: moved, not copied
+		long boss = context.computeOnClient(mc -> {
+			long id = Library.active().id;
+			Library.clearUnsorted();
+			Library.add(Library.unsorted(), new ItemStack(Items.EGG));
+			Library.activate(Library.unsorted().id);
+			return id;
+		});
+		context.waitTicks(2);
+		click(cell(0, 0), LEFT);
+		context.runOnClient(mc -> Library.activate(boss));
+		context.waitTicks(2);
+		click(cell(1, 4), LEFT);
+		check("sort by click", "0 unsorted, egg, cursor=-", mc -> Library.unsorted().size() + " unsorted, "
+			+ BuiltInRegistries.ITEM.getKey(Library.stack(Library.active().get(13)).getItem()).getPath() + ", cursor=" + s(carried(mc)));
+		context.runOnClient(mc -> Library.delete(new Library.Ref(boss, 13)));
 		// the search takes the keys, also E (which closes the inventory)
 		click(searchBox(), LEFT);
 		context.getInput().typeChars("apple");
@@ -401,10 +574,20 @@ final class LibraryTest {
 			PreviewInteractionTest.setStatic(de.cubenation.itemstudio.library.LibraryPanel.class.getClassLoader(),
 				"de.cubenation.itemstudio.library.LibraryPanel", "query", "");
 			mc.gui.setScreen(null);
-			mc.gui.setScreen(new CreativeModeInventoryScreen(mc.player, mc.player.connection.enabledFeatures(), false));
+			// like the inventory key: it replaces itself with the creative inventory
+			mc.gui.setScreen(new net.minecraft.client.gui.screens.inventory.InventoryScreen(mc.player));
 		});
 		context.waitTicks(5);
 		openPopup();
+		command("item replace entity @p hotbar.0 with minecraft:stone 5", "item replace entity @p hotbar.4 with minecraft:dirt 5");
+		moveTo(cell(0, 9));
+		context.takeScreenshot("library_load_preview");
+		moveTo(cell(0, 0));
+		context.waitTicks(3);
+		context.takeScreenshot("library_item_tooltip");
+		moveTo(cell(0, 9));
+		check("preview changes nothing", "5 stone,-,-", mc -> inv(mc, 0));
+		command("clear @p");
 		click(cell(0, 9), LEFT);
 		context.waitTicks(10);
 		check("load button", "1 diamond_sword,16 torch,-", mc -> inv(mc, 0));
@@ -428,8 +611,30 @@ final class LibraryTest {
 		check("drag row", "3 apple,-,- / 1 diamond_sword,16 torch,-", mc -> row(Library.active(), 0) + " / " + row(Library.active(), 1));
 		click(cell(1, 10), LEFT);
 		context.takeScreenshot("library_row_menu");
-		check("row menu", "open", mc -> PreviewInteractionTest.field(PreviewInteractionTest.field(popup(), null, "panel"), null, "menu") == null ? "closed" : "open");
+		// the first entries: load, replace
+		moveTo(context.computeOnClient(mc -> {
+			Object panel = PreviewInteractionTest.field(popup(), null, "panel");
+			return PreviewInteractionTest.gui(mc, (int) PreviewInteractionTest.field(panel, null, "menuX") + 20,
+				(int) PreviewInteractionTest.field(panel, null, "menuY") + 3 + 13 + 13 + 6);
+		}));
+		context.takeScreenshot("library_replace_preview");
 		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(2);
+		click(cell(1, 9), RIGHT);
+		context.takeScreenshot("library_arrow_menu");
+		check("row menu", "open", mc -> PreviewInteractionTest.field(PreviewInteractionTest.field(popup(), null, "panel"), null, "menu") == null ? "closed" : "open");
+		// third entry: the nine vanilla hotbars with their items
+		moveTo(menuEntry(2, 13));
+		context.getInput().pressMouse(LEFT);
+		context.waitTicks(3);
+		moveTo(menuEntry(6, 18));
+		context.takeScreenshot("library_hotbar_choice");
+		context.getInput().pressMouse(LEFT);
+		context.waitTicks(3);
+		check("copy to hotbar 7", "1 diamond_sword,16 torch,-", mc -> row(Library.vanilla(), 6));
+		context.runOnClient(mc -> Library.undo());
+		context.waitTicks(3);
+		nameFolder("popup", () -> context.computeOnClient(mc -> PreviewInteractionTest.field(popup(), null, "panel")));
 		context.runOnClient(mc -> {
 			Library.copyRow(Library.active(), 1, Library.vanilla(), 3);
 			Library.activate(Library.vanilla().id);
@@ -497,9 +702,7 @@ final class LibraryTest {
 			var type = de.cubenation.itemstudio.library.LibraryPanel.class;
 			Library.setLook(Library.active(), "purple", "K1");
 			try {
-				var method = mc.gui.screen().getClass().getSuperclass().getDeclaredMethod("libraryPanel");
-				method.setAccessible(true);
-				Object panel = method.invoke(mc.gui.screen());
+				Object panel = screenPanel(mc);
 				var made = Class.forName("de.cubenation.itemstudio.library.FolderLook").getDeclaredConstructors()[0];
 				made.setAccessible(true);
 				var look = type.getDeclaredField("look");
@@ -511,11 +714,12 @@ final class LibraryTest {
 		});
 		context.waitTicks(3);
 		context.takeScreenshot("library_folder_look");
-		// a click on a color, then Escape closes only the window
+		// a click on a color, then Escape closes only the window (naming a folder comes after it)
 		click(context.computeOnClient(mc -> PreviewInteractionTest.gui(mc, 60 + 8 + 6, 60 + 38 + 6)), LEFT);
 		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
 		context.waitTicks(3);
 		check("look window", "LibraryScreen K1", mc -> mc.gui.screen().getClass().getSimpleName() + " " + look(Library.active()));
+		nameFolder("screen", () -> context.computeOnClient(LibraryTest::screenPanel));
 		context.runOnClient(mc -> Library.activate(Library.vanilla().id));
 		context.waitTicks(3);
 		context.takeScreenshot("library_vanilla_full");
@@ -530,6 +734,28 @@ final class LibraryTest {
 		moveTo(help);
 		context.waitTicks(30);
 		context.takeScreenshot("library_help_tooltip");
+		context.runOnClient(mc -> mc.gui.setScreen(new de.cubenation.itemstudio.ui.ItemSlotScreen(null, "Remainder item",
+			"", new ItemStack(Items.BUCKET), 99, false, null, st -> { })));
+		context.waitTicks(3);
+		moveTo(context.computeOnClient(mc -> {
+			var button = (net.minecraft.client.gui.components.AbstractWidget) PreviewInteractionTest.field(mc.gui.screen(), de.cubenation.itemstudio.ui.SlotScreen.class, "helpButton");
+			return PreviewInteractionTest.gui(mc, button.getX() + 9, button.getY() + 9);
+		}));
+		context.waitTicks(3);
+		context.takeScreenshot("slots_help_tooltip");
+		hoverShot("tab_help_tooltip", null, w -> w.getMessage().getString().startsWith("Lib"));
+		hoverShot("inspector_count_tooltip", () -> new de.cubenation.itemstudio.ui.ItemComponentInspectorScreen(null, new ItemStack(Items.TORCH, 3),
+			de.cubenation.itemstudio.SyncHandler.SlotTarget.forMainhand(net.minecraft.client.Minecraft.getInstance().player)),
+			w -> w instanceof net.minecraft.client.gui.components.EditBox box && box.getValue().equals("3"));
+		hoverShot("chat_tooltip", () -> new net.minecraft.client.gui.screens.ChatScreen("", false),
+			w -> w.getClass().getSimpleName().equals("ChatStudioButton"));
+		context.runOnClient(mc -> mc.gui.setScreen(new de.cubenation.itemstudio.ui.MapMarkerStudioScreen(null, mc.level.registryAccess(),
+			new ItemStack(Items.FILLED_MAP), ScreenshotTest.sampleMarkers(), d -> { })));
+		context.waitTicks(3);
+		moveTo(context.computeOnClient(mc -> PreviewInteractionTest.gui(mc, (int) PreviewInteractionTest.field(mc.gui.screen(), null, "paletteX") + 8,
+			(int) PreviewInteractionTest.field(mc.gui.screen(), null, "paletteY") + 8)));
+		context.waitTicks(3);
+		context.takeScreenshot("marker_palette_tooltip");
 		context.runOnClient(mc -> mc.gui.setScreen(null));
 	}
 }

@@ -788,8 +788,7 @@ public final class MapMarkerCanvas extends AbstractWidget {
 				? "Live from the world (player, item frame or banner), or left over from an older version of this item."
 				: "Left over from an older version of this item: the server only adds item markers and keeps them "
 					+ "(even moved or deleted ones) until it restarts.").withStyle(ChatFormatting.DARK_GRAY));
-			tip.add(Component.literal("Right-click: copy it onto the item").withStyle(ChatFormatting.DARK_GRAY));
-			g.setComponentTooltipForNextFrame(font, tip, mouseX, mouseY);
+			de.cubenation.itemstudio.ui.HelpText.show(g, font, tip, "Right-click: Copy it onto the item", mouseX, mouseY);
 			return;
 		}
 		if (!markers.containsKey(tipKey)) return;
@@ -799,9 +798,8 @@ public final class MapMarkerCanvas extends AbstractWidget {
 		tip.add(Component.literal(Choices.pretty(Choices.shortId(typeId(e)))).withStyle(ChatFormatting.GRAY));
 		tip.add(Component.literal("X " + fmt(e.x()) + "  Z " + fmt(e.z()) + "  ↻ " + fmt(e.rotation()) + "°").withStyle(ChatFormatting.GRAY));
 		if (!inside(v, e)) tip.add(Component.literal("Outside the map: not shown in game").withStyle(ChatFormatting.GOLD));
-		tip.add(Component.literal("Drag to move • Ctrl+click or drag a box to select more • wheel turns • right-click for more")
-			.withStyle(ChatFormatting.DARK_GRAY));
-		g.setComponentTooltipForNextFrame(font, tip, mouseX, mouseY);
+		de.cubenation.itemstudio.ui.HelpText.show(g, font, tip,
+			"Drag: Move it\nWheel: Turn it\nCtrl + Click: Select more (or drag a box)\nRight-click: More options", mouseX, mouseY);
 	}
 
 	private static String fmt(double d) {

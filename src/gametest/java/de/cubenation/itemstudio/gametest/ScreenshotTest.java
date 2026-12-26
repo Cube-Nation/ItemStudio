@@ -179,7 +179,7 @@ public class ScreenshotTest implements FabricClientGameTest {
 		return context.computeOnClient(mc -> mc.player.getMainHandItem().copy());
 	}
 
-	private static MapDecorations sampleMarkers() {
+	static MapDecorations sampleMarkers() {
 		Map<String, MapDecorations.Entry> markers = new LinkedHashMap<>();
 		markers.put("treasure", marker(MapDecorationTypes.RED_X, 7, 30));
 		markers.put("base", marker(MapDecorationTypes.BLUE_BANNER, -37, -28));

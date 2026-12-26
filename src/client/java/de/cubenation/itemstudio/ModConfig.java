@@ -56,6 +56,8 @@ public class ModConfig {
 	public int chatTextStudioButtonStyle = 0;
 	/** Trash can next to inventory and container screens: 0 = slot with frame, 1 = icon only, 2 = off. */
 	public int containerTrash = 0;
+	/** "?" button above the trash can that lists the extra controls in inventories. */
+	public boolean controlsButton = true;
 	/** Library button left of every inventory (Creative or OP), opening the library popup. */
 	public boolean libraryButton = true;
 	/** Ctrl + wheel over a stack in an inventory screen changes its count (Creative). */

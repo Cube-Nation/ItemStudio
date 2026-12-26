@@ -34,6 +34,12 @@ public abstract class GuiTooltipFitMixin {
 	public abstract void tooltip(Font font, List<ClientTooltipComponent> lines, int x, int y, ClientTooltipPositioner positioner,
 								 Identifier style, boolean focused);
 
+	/** No tooltips of the inventory (its tabs, buttons, …) while the mouse is on one of our popups over it. */
+	@Inject(method = "setTooltipForNextFrameInternal*", at = @At("HEAD"), cancellable = true)
+	private void itemstudio$underPopup(CallbackInfo ci) {
+		if (de.cubenation.itemstudio.ContainerTools.coversMouse()) ci.cancel();
+	}
+
 	@Inject(method = "tooltip", at = @At("HEAD"), cancellable = true)
 	private void itemstudio$fitHeight(Font font, List<ClientTooltipComponent> lines, int x, int y, ClientTooltipPositioner positioner,
 									  Identifier style, boolean focused, CallbackInfo ci) {

@@ -150,6 +150,15 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		context.waitTicks(2);
 		click(context, "BIN", 0, LEFT);        // take the emeralds back
 		String restored = state(context) + " bin=" + de.cubenation.itemstudio.ui.SlotBoard.DESTROYED.size();
+		click(context, "INVENTORY", 9, LEFT);  // an empty slot: down with them
+		click(context, "INVENTORY", 9, LEFT);  // and up again as a shadow
+		context.runOnClient(mc -> de.cubenation.itemstudio.ui.SlotBoard.remember(new ItemStack(net.minecraft.world.item.Items.DIAMOND, 2)));
+		click(context, "BIN", 0, LEFT);        // swapped with the diamonds, gone from the inventory
+		String swapped = state(context) + " bin=" + count(de.cubenation.itemstudio.ui.SlotBoard.DESTROYED.getFirst());
+		click(context, "BIN", 0, LEFT);
+		if (!swapped.equals("edit0=5 minecraft:emerald inv9=0 minecraft:air inv10=0 minecraft:air carried=2 minecraft:diamond bin=5 emerald")
+			|| !state(context).endsWith("carried=5 minecraft:emerald")) throw new AssertionError("Swap in the trash: " + swapped + ", then " + state(context));
+		de.cubenation.itemstudio.ui.SlotBoard.DESTROYED.clear();
 		click(context, "TRASH", -1, LEFT);
 		System.out.println("[slots-test] shadow: back=" + back + "  copied=" + copied + "  moved=" + moved + "  trashed=" + trashed + "  restored=" + restored);
 		context.runOnClient(mc -> mc.gui.setScreen(null));
@@ -284,9 +293,21 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		context.getInput().pressMouse(LEFT);   // empty cursor: open the recently deleted items
 		context.waitTicks(3);
 		context.takeScreenshot("container_trash");
+		// a stack on the cursor lies on top of the popup (only drawn here, the server knows nothing of it)
+		context.runOnClient(mc -> mc.player.containerMenu.setCarried(new ItemStack(net.minecraft.world.item.Items.DIAMOND, 7)));
+		double[] onPopup = context.computeOnClient(mc -> {
+			return gui(mc, (int) field(tools("can"), null, "px") + 60, (int) field(tools("can"), null, "py") + 40);
+		});
+		context.getInput().setCursorPos(onPopup[0], onPopup[1]);
+		context.waitTicks(2);
+		context.takeScreenshot("container_trash_cursor");
+		context.runOnClient(mc -> mc.player.containerMenu.setCarried(ItemStack.EMPTY));
+		checkTrashList(context);
+		hoverTrash(context);
 		context.getInput().pressMouse(LEFT);   // close it again: the trash can tooltip
 		context.waitTicks(3);
 		context.takeScreenshot("container_trash_tooltip");
+		checkButtonMenus(context);
 		context.runOnClient(mc -> mc.gui.setScreen(null));
 		String report = String.join(" | ", got);
 		System.out.println("[slots-test] inventory tools: " + report);
@@ -299,6 +320,193 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 			"chestDeleted: inv9=64 diamond inv10=0 air carried=0 air chest0=0 air chest1=64 emerald bin=2",
 			"oneIntoChest: inv9=64 diamond inv10=0 air carried=0 air chest0=1 diamond chest1=64 emerald bin=2");
 		if (!report.equals(expect)) throw new AssertionError("Inventory tools:\n  got    " + report + "\n  wanted " + expect);
+	}
+
+	private static void scale(ClientGameTestContext context, int scale) {
+		context.runOnClient(mc -> {
+			mc.options.guiScale().set(scale);
+			mc.resizeGui();
+		});
+		context.waitTicks(3);
+	}
+
+	/** Key names are English like the rest of the mod, also when the game is set to German ("Entf"). */
+	private static void checkKeyNames(ClientGameTestContext context) {
+		String got = context.computeOnClient(mc -> {
+			var before = net.minecraft.locale.Language.getInstance();
+			net.minecraft.locale.Language.inject(new net.minecraft.locale.Language() {
+				@Override
+				public String getOrDefault(String key, String fallback) {
+					return key.equals("key.keyboard.delete") ? "Entf" : before.getOrDefault(key, fallback);
+				}
+
+				@Override
+				public boolean has(String key) {
+					return before.has(key);
+				}
+
+				@Override
+				public boolean isDefaultRightToLeft() {
+					return false;
+				}
+
+				@Override
+				public net.minecraft.util.FormattedCharSequence getVisualOrder(net.minecraft.network.chat.FormattedText text) {
+					return before.getVisualOrder(text);
+				}
+			});
+			try {
+				var key = (net.minecraft.client.KeyMapping) tools("deleteKey");
+				return key.getTranslatedKeyMessage().getString() + " -> " + de.cubenation.itemstudio.ui.HelpText.key(key);
+			} finally {
+				net.minecraft.locale.Language.inject(before);
+			}
+		});
+		System.out.println("[slots-test] key names: " + got);
+		if (!got.equals("Entf -> Delete")) throw new AssertionError("Key names: " + got);
+	}
+
+	/** The controls button hides through its menu and comes back through the one of the trash can. */
+	private static void checkButtonMenus(ClientGameTestContext context) {
+		double[] shelf = context.computeOnClient(mc -> gui(mc, call(tools("popup"), "buttonX") + 9, call(tools("popup"), "buttonY") + 9));
+		context.getInput().setCursorPos(shelf[0], shelf[1]);
+		context.waitTicks(3);
+		context.takeScreenshot("container_library_tooltip");
+		// with room beside the window the tooltips open away from it
+		int scale = context.computeOnClient(mc -> mc.options.guiScale().get());
+		scale(context, 1);
+		for (String button : new String[]{"info", "can"}) {
+			moveOn(context, button, 9, 9);
+			context.takeScreenshot("container_wide_" + button);
+		}
+		scale(context, scale);
+		checkKeyNames(context);
+		moveOn(context, "info", 9, 9);
+		context.takeScreenshot("container_controls_tooltip");
+		context.getInput().pressMouse(LEFT);
+		context.waitTicks(3);
+		context.takeScreenshot("container_controls_menu");
+		clickMenu(context, "Hide this button");
+		String got = "hidden=" + context.computeOnClient(mc -> !de.cubenation.itemstudio.ModConfig.get().controlsButton);
+		hoverTrash(context);
+		context.getInput().pressMouse(RIGHT);
+		context.waitTicks(3);
+		context.takeScreenshot("container_trash_menu");
+		clickMenu(context, "Show the controls button");
+		got += " shown=" + context.computeOnClient(mc -> de.cubenation.itemstudio.ModConfig.get().controlsButton);
+		hoverTrash(context);
+		context.getInput().pressMouse(RIGHT);
+		context.waitTicks(3);
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(3);
+		got += " escape=" + context.computeOnClient(mc -> tools("menu") == null && mc.gui.screen() != null);
+		// there and back: the chest is still open
+		moveOn(context, "info", 9, 9);
+		context.getInput().pressMouse(RIGHT);
+		context.waitTicks(3);
+		clickMenu(context, "Settings…");
+		got += " " + context.computeOnClient(mc -> mc.gui.screen().getClass().getSimpleName());
+		context.runOnClient(mc -> mc.gui.screen().onClose());
+		context.waitTicks(3);
+		got += " back=" + context.computeOnClient(mc -> mc.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>);
+		System.out.println("[slots-test] button menus: " + got);
+		if (!got.equals("hidden=true shown=true escape=true ModConfigScreen back=true")) throw new AssertionError("Button menus: " + got);
+	}
+
+	/** Moves the mouse onto one of the buttons beside the window. */
+	private static void moveOn(ClientGameTestContext context, String button, int dx, int dy) {
+		double[] pos = context.computeOnClient(mc -> {
+			Object b = tools(button);
+			try {
+				var x = b.getClass().getDeclaredMethod("x");
+				var y = b.getClass().getDeclaredMethod("y");
+				x.setAccessible(true);
+				y.setAccessible(true);
+				return gui(mc, (int) x.invoke(b) + dx, (int) y.invoke(b) + dy);
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+		});
+		context.getInput().setCursorPos(pos[0], pos[1]);
+		context.waitTicks(2);
+	}
+
+	private static void clickMenu(ClientGameTestContext context, String label) {
+		double[] pos = context.computeOnClient(mc -> {
+			Object menu = tools("menu");
+			var entries = (java.util.List<?>) field(menu, null, "entries");
+			for (int i = 0; i < entries.size(); i++) {
+				if (((de.cubenation.itemstudio.ui.PopupMenu.Entry) entries.get(i)).label().equals(label)) {
+					return gui(mc, (int) field(menu, null, "x") + 10, (int) field(menu, null, "y") + 3 + 13 * (i + 1) + 6);
+				}
+			}
+			throw new AssertionError("No menu entry " + label);
+		});
+		context.getInput().setCursorPos(pos[0], pos[1]);
+		context.waitTicks(2);
+		context.getInput().pressMouse(LEFT);
+		context.waitTicks(5);
+	}
+
+	/** The list of deleted items takes stacks like slots do: swap, put down, one by one, fill up. */
+	private static void checkTrashList(ClientGameTestContext context) {
+		java.util.List<String> got = new java.util.ArrayList<>();
+		got.add(trashList(context));
+		hoverInv(context, 9);
+		context.getInput().pressMouse(LEFT);       // the real cursor stack: 64 diamonds
+		context.waitTicks(5);
+		clickTrash(context, 1, LEFT);
+		got.add("swap " + trashList(context));
+		clickTrash(context, 8, RIGHT);
+		got.add("one " + trashList(context));
+		clickTrash(context, 0, LEFT);
+		got.add("fill " + trashList(context));
+		clickTrash(context, 1, LEFT);
+		clickTrash(context, 1, LEFT);  // onto the full stack: stays on the cursor
+		got.add("full " + trashList(context));
+		clickTrash(context, 8, LEFT);
+		got.add("down " + trashList(context));
+		String report = String.join(" | ", got);
+		System.out.println("[slots-test] trash list: " + report);
+		String expect = "3 diamond,6 emerald cursor=0 air inv9=64 diamond | swap 3 diamond,64 diamond cursor=6 emerald inv9=0 air"
+			+ " | one 1 emerald,3 diamond,64 diamond cursor=5 emerald inv9=0 air | fill 6 emerald,3 diamond,64 diamond cursor=0 air inv9=0 air"
+			+ " | full 6 emerald,64 diamond cursor=3 diamond inv9=0 air | down 3 diamond,6 emerald,64 diamond cursor=0 air inv9=0 air";
+		if (!report.equals(expect)) throw new AssertionError("Trash list:\n  got    " + report + "\n  wanted " + expect);
+	}
+
+	private static Object tools(String name) {
+		try {
+			var f = de.cubenation.itemstudio.ContainerTools.class.getDeclaredField(name);
+			f.setAccessible(true);
+			return f.get(null);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	private static void clickTrash(ClientGameTestContext context, int cell, int button) {
+		double[] pos = context.computeOnClient(mc -> {
+			Object can = tools("can");
+			int cols = (int) field(can, null, "cols");
+			return gui(mc, (int) field(can, null, "px") + 5 + cell % cols * 18 + 9, (int) field(can, null, "py") + 15 + cell / cols * 18 + 9);
+		});
+		context.getInput().setCursorPos(pos[0], pos[1]);
+		context.waitTicks(2);
+		context.getInput().pressMouse(button);
+		context.waitTicks(5);
+	}
+
+	private static String trashList(ClientGameTestContext context) {
+		return context.computeOnClient(mc -> {
+			ItemStack held = (ItemStack) field(field(tools("can"), null, "held"), null, "stack");
+			ItemStack real = mc.player.containerMenu.getCarried();
+			return de.cubenation.itemstudio.ui.SlotBoard.DESTROYED.stream().map(PreviewInteractionTest::count).collect(java.util.stream.Collectors.joining(","))
+				+ " cursor=" + count(held.isEmpty() ? real : held) + " inv9=" + count(mc.player.getInventory().getItem(9));
+		});
+	}
+
+	private static String count(ItemStack s) {
+		return s.getCount() + " " + net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(s.getItem()).getPath();
 	}
 
 	private static final int MIDDLE = 2;
@@ -382,25 +590,8 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		context.waitTicks(2);
 	}
 
-	/** Top of the trash can: in line with the hotbar row. */
-	private static int trashTop(net.minecraft.client.Minecraft mc) {
-		var acs = (net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>) mc.gui.screen();
-		var acc = (de.cubenation.itemstudio.mixin.AbstractContainerScreenAccessor) acs;
-		for (var slot : acs.getMenu().slots) {
-			if (slot.container instanceof net.minecraft.world.entity.player.Inventory && slot.getContainerSlot() == 0) return acc.itemstudio$topPos() + slot.y - 1;
-		}
-		throw new IllegalStateException("no hotbar");
-	}
-
 	private static void hoverTrash(ClientGameTestContext context) {
-		double[] pos = context.computeOnClient(mc -> {
-			var acc = (de.cubenation.itemstudio.mixin.AbstractContainerScreenAccessor) mc.gui.screen();
-			double scale = mc.getWindow().getGuiScale();
-			return new double[]{(acc.itemstudio$leftPos() + acc.itemstudio$imageWidth() + 4 + 9) * scale,
-				(trashTop(mc) + 9) * scale};
-		});
-		context.getInput().setCursorPos(pos[0], pos[1]);
-		context.waitTicks(2);
+		moveOn(context, "can", 9, 9);
 	}
 
 	/** Clicks the edited slot with the given key. */

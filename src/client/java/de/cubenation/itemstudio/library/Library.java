@@ -71,6 +71,7 @@ public final class Library {
 	/** Highest cell index accepted from a file or the clipboard. */
 	private static final int MAX_CELL = COLS * 500;
 	private static final String EXPORT_PREFIX = "itemstudio-folder:1:";
+	private static final String ITEM_PREFIX = "itemstudio-item:1:";
 	private static final Gson GSON = new GsonBuilder().create();
 	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("itemstudio-library.json");
 
@@ -186,7 +187,8 @@ public final class Library {
 
 	public static void load() {
 		data = null;
-		if (Files.exists(FILE)) {
+		boolean first = !Files.exists(FILE);
+		if (!first) {
 			try {
 				JsonObject json = JsonParser.parseString(Files.readString(FILE)).getAsJsonObject();
 				if (!json.has("version") || json.get("version").getAsInt() < 2) {
@@ -206,6 +208,40 @@ public final class Library {
 		}
 		if (data == null) data = new Data();
 		tidy(data);
+		if (first) addStart();
+	}
+
+	/**
+	 * A folder for players who open the library for the first time: items that say what they are for, and a hotbar to load.
+	 * Made only while there is no file, so it doesn't come back once deleted.
+	 */
+	private static void addStart() {
+		Folder s = create("Start here");
+		s.color = "lime";
+		s.letters = "Hi";
+		s.rows.put(0, "Point at these");
+		s.rows.put(1, "A hotbar to try");
+		String[][] tips = {
+			{"apple", "Click me", "Click another place to move me,", "or your inventory to get a copy."},
+			{"writable_book", "Right-click me", "Edit an item, give it search words,", "go back to earlier versions."},
+			{"chest", "Place your items here", "The library keeps a copy", "for every world and server."},
+			{"arrow", "Rows are hotbars", "Green arrow: load the row.", "Blue arrow: save your hotbar.", "Row number: more."},
+			{"lava_bucket", "Done? Delete this folder", "Right-click it on the left.", "Ctrl + Z brings it back."},
+		};
+		for (int i = 0; i < tips.length; i++) {
+			StringBuilder lore = new StringBuilder();
+			for (int l = 2; l < tips[i].length; l++) lore.append(l == 2 ? "" : ",").append("{text:\"").append(tips[i][l]).append("\",color:\"gray\",italic:0b}");
+			put(s, i, tips[i][0], 1, ",components:{\"minecraft:custom_name\":{text:\"" + tips[i][1] + "\",color:\"aqua\",italic:0b},\"minecraft:lore\":[" + lore + "]}");
+		}
+		String[] blocks = {"stone_bricks", "stone_brick_stairs", "stone_brick_slab", "stone_brick_wall", "spruce_planks", "spruce_stairs", "glass", "lantern"};
+		for (int i = 0; i < blocks.length; i++) put(s, COLS + i, blocks[i], 64, "");
+		data.active = s.id;
+	}
+
+	private static void put(Folder s, int cell, String id, int count, String components) {
+		Item i = new Item();
+		i.item = "{count:" + count + ",id:\"minecraft:" + id + "\"" + components + "}";
+		s.cells.put(cell, i);
 	}
 
 	/** Fills in whatever is missing after reading (hand-edited files, new fields). */
@@ -484,10 +520,23 @@ public final class Library {
 		return i;
 	}
 
+	/** Where an item was saved: the world, or the server's name or address. Never part of an export. */
 	private static String origin() {
 		Minecraft mc = Minecraft.getInstance();
-		if (mc.getCurrentServer() != null) return mc.getCurrentServer().name;
+		var server = mc.getCurrentServer();
+		if (server != null) return serverLabel(server.name, server.isRealm() ? "" : server.ip);
 		return mc.getSingleplayerServer() != null ? mc.getSingleplayerServer().getWorldData().getLevelName() : "";
+	}
+
+	/** The name given to the server, or its address if the name was left as Minecraft suggests it. */
+	public static String serverLabel(String name, String address) {
+		return isDefaultName(name) ? address.replaceFirst(":25565$", "") : name;
+	}
+
+	/** Minecraft's own name for a new server ("Minecraft Server", in the game's language or English) says nothing. */
+	public static boolean isDefaultName(String name) {
+		return name == null || name.isBlank() || name.equals("Minecraft Server")
+			|| name.equals(net.minecraft.network.chat.Component.translatable("selectServer.defaultName").getString());
 	}
 
 	// ---------------------------------------------------------------- folders
@@ -689,16 +738,56 @@ public final class Library {
 
 	/** Moves an item to the first free place of another folder; out of the vanilla hotbars it is copied, their keys still give it. */
 	public static Result moveTo(Ref from, Folder to) {
-		int at = free(to, 0);
+		return moveTo(from, to, 0);
+	}
+
+	/** The same with the cell to go to, or the next free one after it. */
+	public static Result moveTo(Ref from, Folder to, int cell) {
+		int at = free(to, cell);
+		if (!room(to, at)) at = free(to, 0);
+		int target = at;
 		Item i = from.item();
 		if (i == null || from.folder == to.id) return new Result("Already in " + to.name, false);
 		if (!room(to, at)) return new Result(to.name + " is full.", true);
 		if (from.folder != VANILLA) {
-			move(from, new Ref(to.id, at));
+			move(from, new Ref(to.id, target));
 			return new Result("Moved to " + to.name, false);
 		}
-		change("copy " + name(i), () -> to.cells.put(at, copy(i)));
+		change("copy " + name(i), () -> to.cells.put(target, copy(i)));
 		return new Result("Copied to " + to.name, false);
+	}
+
+	public static boolean isUnsorted(Folder s) {
+		return s.id == UNSORTED;
+	}
+
+	/** Cells of Unsorted whose item (in any count) is in one of your folders too. */
+	private static List<Integer> sorted() {
+		List<Integer> out = new ArrayList<>();
+		for (Map.Entry<Integer, Item> e : unsorted().cells.entrySet()) {
+			ItemStack stack = stack(e.getValue());
+			boolean found = data().folders.stream().filter(s -> !fixed(s)).flatMap(s -> s.cells.values().stream())
+				.anyMatch(i -> i.item.equals(e.getValue().item) || !stack.isEmpty() && ItemStack.isSameItemSameComponents(stack, stack(i)));
+			if (found) out.add(e.getKey());
+		}
+		return out;
+	}
+
+	public static int sortedCount() {
+		return sorted().size();
+	}
+
+	/** Leaves only what is in none of your folders. */
+	public static void removeSorted() {
+		List<Integer> cells = sorted();
+		if (!cells.isEmpty()) change("remove sorted items", () -> unsorted().cells.keySet().removeAll(cells));
+	}
+
+	public static void clearUnsorted() {
+		change("empty Unsorted", () -> {
+			unsorted().cells.clear();
+			unsorted().rows.clear();
+		});
 	}
 
 	public static void delete(Ref ref) {
@@ -949,6 +1038,17 @@ public final class Library {
 		return new Result("Moved to " + to.name + " (Ctrl + Z: undo)", false);
 	}
 
+	/** Your hotbar as {@link #loadRow} would leave it. */
+	public static List<ItemStack> loaded(Folder s, int row) {
+		List<ItemStack> out = new ArrayList<>();
+		for (int i = 0; i < COLS; i++) {
+			Item item = s.get(row * COLS + i);
+			ItemStack stack = stack(item);
+			out.add(item != null && stack.isEmpty() ? hotbar(i) : sendable(stack));
+		}
+		return out;
+	}
+
 	/** Copies the whole row over another one, also with items this server doesn't know. */
 	public static Result copyRow(Folder from, int row, Folder to, int target) {
 		if (!room(to, (target + 1) * COLS - 1)) return new Result(to.name + " is full.", true);
@@ -1143,28 +1243,124 @@ public final class Library {
 			i.old.clear();
 			i.origin = "";
 		}
+		return EXPORT_PREFIX + pack(copy);
+	}
+
+	/** One item with its search words, like {@link #export(Folder)}. */
+	public static String export(Item i) {
+		Item copy = new Item();
+		copy.item = i.item;
+		copy.words = i.words;
+		copy.at = i.at;
+		return ITEM_PREFIX + pack(copy);
+	}
+
+	private static String pack(Object value) {
 		ByteArrayOutputStream out = new ByteArrayOutputStream();
 		try (GZIPOutputStream zip = new GZIPOutputStream(out)) {
-			zip.write(GSON.toJson(copy).getBytes(StandardCharsets.UTF_8));
+			zip.write(GSON.toJson(value).getBytes(StandardCharsets.UTF_8));
 		} catch (IOException e) {
 			throw new IllegalStateException(e);
 		}
-		return EXPORT_PREFIX + Base64.getEncoder().encodeToString(out.toByteArray());
+		return Base64.getEncoder().encodeToString(out.toByteArray());
+	}
+
+	private static <T> T unpack(String text, Class<T> type) {
+		try (GZIPInputStream zip = new GZIPInputStream(new ByteArrayInputStream(Base64.getMimeDecoder().decode(text)))) {
+			// a limit, so a crafted text can't fill the memory
+			byte[] bytes = zip.readNBytes(16 << 20);
+			if (zip.read() >= 0) return null;
+			return GSON.fromJson(new String(bytes, StandardCharsets.UTF_8), type);
+		} catch (IOException | RuntimeException e) {
+			return null;
+		}
+	}
+
+	/** folder: the one to show, null if nothing was added. */
+	public record Imported(Folder folder, String message) {
+	}
+
+	/**
+	 * Adds whatever the text holds: a shared folder, a shared item, a /give command or an item as in commands; also
+	 * several of them, one per line. Items go into {@code to}.
+	 */
+	public static Imported importAny(String text, Folder to) {
+		String t = text == null ? "" : text.strip();
+		if (t.startsWith("\uFEFF")) t = t.substring(1);
+		List<Item> items = new ArrayList<>();
+		List<String> folders = new ArrayList<>();
+		int failed = 0;
+		Item whole = readItem(t);
+		if (whole != null) {
+			items.add(whole);
+		} else {
+			for (String line : t.lines().map(String::strip).filter(l -> !l.isEmpty()).limit(5000).toList()) {
+				Item i = line.startsWith(EXPORT_PREFIX) ? null : readItem(line);
+				if (i != null) items.add(i);
+				else if (line.startsWith(EXPORT_PREFIX)) folders.add(line);
+				else failed++;
+			}
+		}
+		Folder last = null;
+		int added = 0;
+		for (String f : folders) {
+			Folder in = importText(f);
+			if (in == null) failed++;
+			else {
+				last = in;
+				added++;
+			}
+		}
+		int[] put = new int[1];
+		if (!items.isEmpty()) {
+			change(items.size() == 1 ? "import " + name(items.getFirst()) : "import " + items.size() + " items", () -> {
+				for (Item i : items) {
+					int at = free(to, 0);
+					if (!room(to, at)) break;
+					to.cells.put(at, i);
+					put[0]++;
+				}
+			});
+			if (last == null && put[0] > 0) last = to;
+			failed += items.size() - put[0];
+		}
+		if (last == null) return new Imported(null, "No folder or item found in that text.");
+		List<String> parts = new ArrayList<>();
+		if (added > 0) parts.add(added == 1 ? "folder " + last.name : added + " folders");
+		if (put[0] > 0) parts.add((put[0] == 1 ? name(items.getFirst()) : put[0] + " items") + " to " + to.name);
+		return new Imported(last, "Added " + String.join(", ", parts) + (failed > 0 ? " (" + failed + " could not be read)" : ""));
+	}
+
+	private static Item readItem(String t) {
+		if (t.startsWith(ITEM_PREFIX)) {
+			Item i = unpack(t.substring(ITEM_PREFIX.length()), Item.class);
+			if (i == null || i.item == null || i.item.isEmpty()) return null;
+			if (i.words == null) i.words = "";
+			i.origin = "";
+			i.old = new ArrayList<>();
+			return i;
+		}
+		HolderLookup.Provider reg = registries();
+		if (reg == null || t.isEmpty()) return null;
+		String command = t.replaceFirst("^/?(minecraft:)?give\\s+(@\\w(\\[[^\\]]*])?|\\S+)\\s+", "");
+		try {
+			var reader = new com.mojang.brigadier.StringReader(command);
+			var input = new net.minecraft.commands.arguments.item.ItemParser(reg).parse(reader);
+			String rest = command.substring(reader.getCursor()).strip();
+			int count = rest.isEmpty() ? 1 : Integer.parseInt(rest);
+			ItemStack stack = input.createItemStack(1);
+			stack.setCount(Math.max(1, Math.min(count, Math.max(1, stack.getMaxStackSize()))));
+			return item(stack);
+		} catch (com.mojang.brigadier.exceptions.CommandSyntaxException | RuntimeException e) {
+			return null;
+		}
 	}
 
 	/** Adds a folder from {@link #export} text and opens it; null if the text isn't one. */
 	public static Folder importText(String text) {
 		String t = text == null ? "" : text.trim();
 		if (!t.startsWith(EXPORT_PREFIX)) return null;
-		Folder read;
-		try (GZIPInputStream zip = new GZIPInputStream(new ByteArrayInputStream(Base64.getMimeDecoder().decode(t.substring(EXPORT_PREFIX.length()))))) {
-			// a limit, so a crafted text can't fill the memory
-			byte[] bytes = zip.readNBytes(16 << 20);
-			if (zip.read() >= 0) return null;
-			read = GSON.fromJson(new String(bytes, StandardCharsets.UTF_8), Folder.class);
-		} catch (IOException | RuntimeException e) {
-			return null;
-		}
+		Folder read = unpack(t.substring(EXPORT_PREFIX.length()), Folder.class);
 		if (read == null) return null;
 		tidy(read);
 		Folder[] out = new Folder[1];

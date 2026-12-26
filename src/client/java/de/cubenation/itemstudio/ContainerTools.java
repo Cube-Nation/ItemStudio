@@ -4,7 +4,9 @@ import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.input.CharacterEvent;
 import de.cubenation.itemstudio.mixin.AbstractContainerScreenAccessor;
 import de.cubenation.itemstudio.mixin.SlotWrapperAccessor;
+import de.cubenation.itemstudio.ui.HelpText;
 import de.cubenation.itemstudio.ui.ScrollPane;
+import de.cubenation.itemstudio.ui.PopupMenu;
 import de.cubenation.itemstudio.ui.SlotBoard;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
@@ -58,6 +60,9 @@ public final class ContainerTools {
 	/** The library popup of the screen that is open. */
 	private static LibraryPopup popup;
 	private static Trash can;
+	private static Info info;
+	/** The open right-click menu of one of the buttons, or null. */
+	private static PopupMenu menu;
 	private static int mouseX, mouseY;
 
 	/**
@@ -66,7 +71,16 @@ public final class ContainerTools {
 	 */
 	public static boolean covers(Object screen, double x, double y) {
 		Minecraft mc = Minecraft.getInstance();
-		return popup != null && popup.screen() == screen && (popup.covers(mc, x, y) || can.covers(mc, x, y));
+		return popup != null && popup.screen() == screen && (popup.covers(mc, x, y) || can.covers(mc, x, y) || info.covers(mc, x, y)
+			|| menu != null && menu.contains(x, y));
+	}
+
+	/** True if the mouse is on one of the popups or buttons of the open screen. */
+	public static boolean coversMouse() {
+		Minecraft mc = Minecraft.getInstance();
+		if (popup == null || popup.screen() != mc.gui.screen()) return false;
+		double scale = mc.getWindow().getGuiScale();
+		return covers(popup.screen(), mc.mouseHandler.xpos() / scale, mc.mouseHandler.ypos() / scale);
 	}
 
 	/** Typed characters for the popup's search box (from the KeyboardHandlerMixin). */
@@ -80,15 +94,31 @@ public final class ContainerTools {
 		libraryKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("Save item to library", InputConstants.KEY_K, category));
 		ScreenEvents.AFTER_INIT.register((mc, screen, w, h) -> {
 			if (!(screen instanceof AbstractContainerScreen<?> acs)) return;
+			// in Creative the inventory key opens the survival inventory, whose init() opens the creative one: this event
+			// then comes for the creative screen first and for the already replaced one last
+			if (mc.gui.screen() != screen) return;
 			Held held = new Held(acs);
-			Trash trash = new Trash(acs, held);
 			LibraryPopup library = new LibraryPopup(acs, held);
+			Trash trash = new Trash(acs, held, library);
 			popup = library;
 			can = trash;
-			ScreenKeyboardEvents.allowKeyPress(screen).register((s, e) -> !(library.keyPressed(mc, e) || keyPressed(mc, acs, e)));
+			Info controls = new Info(acs, trash, library);
+			info = controls;
+			menu = null;
+			ScreenKeyboardEvents.allowKeyPress(screen).register((s, e) -> !(closeMenu(e) || library.keyPressed(mc, e) || keyPressed(mc, acs, e)));
 			ScreenMouseEvents.allowMouseClick(screen).register((s, e) -> {
+				if (menu != null) {
+					PopupMenu.Entry entry = menu.click(e.x(), e.y());
+					if (entry == null && menu.contains(e.x(), e.y())) return false;
+					menu = null;
+					if (entry != null) entry.run().run();
+					return false;
+				}
+				if (held.isEmpty() && acs.getMenu().getCarried().isEmpty() && openMenu(mc, acs, trash, library, controls, e)) return false;
 				boolean overUi = library.covers(mc, e.x(), e.y()) || trash.covers(mc, e.x(), e.y());
-				if (!held.isEmpty() && !library.covers(mc, e.x(), e.y())) return !held.click(mc, e, overUi);
+				if (!held.isEmpty() && !library.covers(mc, e.x(), e.y())) {
+					return !(trash.putIn(mc, e) || held.click(mc, e, overUi));
+				}
 				// only one of the two popups at a time
 				boolean wasOpen = library.open;
 				if (library.mouseClicked(mc, e)) {
@@ -103,13 +133,14 @@ public final class ContainerTools {
 			});
 			// releasing a button outside the window would throw the cursor stack out
 			ScreenMouseEvents.allowMouseRelease(screen).register((s, e) -> !(library.mouseReleased(e) || library.covers(mc, e.x(), e.y())
-				|| trash.covers(mc, e.x(), e.y())));
+				|| trash.covers(mc, e.x(), e.y()) || controls.covers(mc, e.x(), e.y()) || menu != null && menu.contains(e.x(), e.y())));
 			ScreenMouseEvents.allowMouseScroll(screen).register((s, mx, my, hx, vy) ->
-				!(library.mouseScrolled(mc, mx, my, vy) || trash.mouseScrolled(mx, my, vy)));
+				!(menu != null || library.mouseScrolled(mc, mx, my, vy) || trash.mouseScrolled(mx, my, vy)));
 			// the buttons go under the slots and the cursor item, popups and tooltips over everything
 			ScreenEvents.afterBackground(screen).register((s, g, mx, my, delta) -> {
 				trash.renderCan(mc, g, mx, my);
 				library.renderButton(mc, g, mx, my);
+				controls.renderButton(mc, g, mx, my);
 			});
 			ScreenEvents.afterExtract(screen).register((s, g, mx, my, delta) -> {
 				mouseX = mx;
@@ -117,15 +148,182 @@ public final class ContainerTools {
 				sweep(mc, acs);
 				trash.render(mc, g, mx, my);
 				library.render(mc, g, mx, my);
+				controls.render(mc, g, mx, my);
+				ItemStack carried = acs.getMenu().getCarried();
+				if (!carried.isEmpty() && (touches(trash::inPopup, mx, my) || touches(library::inPopup, mx, my))) {
+					// the screen drew the cursor stack before the popups: once more on top of them
+					cursorStack(g, mc.font, carried, mx, my);
+				}
 				held.render(mc, g, mx, my);
 				renderMessage(mc, g, acs);
+				if (menu != null) menu.render(g, mx, my);
 			});
 			// nothing taken out of the trash gets lost when the screen closes
 			ScreenEvents.remove(screen).register(s -> held.drop());
 		});
 	}
 
-	/** Top of the hotbar row's slot frames: where the trash can and the library button sit. */
+	// ---------------------------------------------------------------- menus of the buttons
+
+	static boolean menuOpen() {
+		return menu != null;
+	}
+
+	private static boolean closeMenu(KeyEvent event) {
+		if (menu == null || event.key() != InputConstants.KEY_ESCAPE) return false;
+		menu = null;
+		return true;
+	}
+
+	/** Right-click on a button beside the window (the controls button also by a normal click). */
+	private static boolean openMenu(Minecraft mc, AbstractContainerScreen<?> screen, Trash trash, LibraryPopup library, Info controls,
+									MouseButtonEvent event) {
+		boolean right = event.button() == InputConstants.MOUSE_BUTTON_RIGHT;
+		if (!right && event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
+		double mx = event.x();
+		double my = event.y();
+		if (library.inPopup(mx, my) || trash.inPopup(mx, my)) return false;
+		ModConfig cfg = ModConfig.get();
+		List<PopupMenu.Entry> a = new ArrayList<>();
+		String title;
+		String hide;
+		Runnable hidden;
+		if (right && library.atButton(mc, mx, my)) {
+			title = "Item library";
+			a.add(new PopupMenu.Entry("Full screen", PopupMenu.TEXT, false, library.expand()));
+			hide = "Hide the library button";
+			hidden = () -> {
+				cfg.libraryButton = false;
+				library.setOpen(false);
+			};
+		} else if (right && trash.shown(mc) && trash.onTrash(mx, my)) {
+			title = "Trash can";
+			int n = SlotBoard.DESTROYED.size();
+			a.add(new PopupMenu.Entry(trash.open ? "Close the deleted items" : "Show the deleted items", PopupMenu.TEXT, false, () -> {
+				trash.open = !trash.open;
+				if (trash.open) library.setOpen(false);
+			}));
+			if (n > 0) a.add(new PopupMenu.Entry("Clear the deleted items (" + n + ")", PopupMenu.RED, false, () -> {
+				SlotBoard.DESTROYED.clear();
+				say("Cleared the deleted items.", false);
+			}));
+			hide = "Hide the trash can";
+			hidden = () -> {
+				cfg.containerTrash = 2;
+				trash.open = false;
+			};
+		} else if (controls.covers(mc, mx, my)) {
+			title = "Controls";
+			a.add(new PopupMenu.Entry("Change keys…", PopupMenu.TEXT, false,
+				() -> mc.gui.setScreen(new net.minecraft.client.gui.screens.options.controls.KeyBindsScreen(screen, mc.options))));
+			hide = "Hide this button";
+			hidden = () -> cfg.controlsButton = false;
+		} else {
+			return false;
+		}
+		a.add(new PopupMenu.Entry("Settings…", PopupMenu.TEXT, false, () -> mc.gui.setScreen(new ModConfigScreen(screen))));
+		if (!cfg.controlsButton) a.add(new PopupMenu.Entry("Show the controls button", PopupMenu.TEXT, true, () -> {
+			cfg.controlsButton = true;
+			ModConfig.save();
+		}));
+		a.add(new PopupMenu.Entry(hide, PopupMenu.TEXT, cfg.controlsButton, () -> {
+			hidden.run();
+			ModConfig.save();
+			boolean others = cfg.libraryButton || cfg.containerTrash != 2;
+			say(!cfg.controlsButton && others && title.equals("Controls") ? "Hidden. Right-click the " + (cfg.containerTrash != 2 ? "trash can" : "library button") + " to show it again."
+				: "Hidden. Turn it on again in the Item Studio settings.", false);
+		}));
+		menu = new PopupMenu(mc.font, title, a, mx, my, screen.width, screen.height);
+		return true;
+	}
+
+	/** The button above the trash can: lists the extra controls in inventories. */
+	private static final class Info {
+		private final AbstractContainerScreen<?> screen;
+		private final Trash trash;
+		private final LibraryPopup library;
+
+		Info(AbstractContainerScreen<?> screen, Trash trash, LibraryPopup library) {
+			this.screen = screen;
+			this.trash = trash;
+			this.library = library;
+		}
+
+		private boolean shown(Minecraft mc) {
+			ModConfig cfg = ModConfig.get();
+			return cfg.enabled && cfg.controlsButton && mc.player != null && SyncHandler.canWriteInventory(mc)
+				// not half under an open library
+				&& !library.inPopup(x() - FRAME, y() + 9) && !library.inPopup(x() + 18, y() + 9);
+		}
+
+		private int x() {
+			return buttonX(screen);
+		}
+
+		/** Top of the column, above the library button and the trash can. */
+		private int y() {
+			Minecraft mc = Minecraft.getInstance();
+			return hotbarY(screen) - ((library.shown(mc) ? 1 : 0) + (trash.shown(mc) ? 1 : 0)) * STEP;
+		}
+
+		boolean covers(Minecraft mc, double mx, double my) {
+			return shown(mc) && onButton(mx, my, x(), y());
+		}
+
+		void renderButton(Minecraft mc, GuiGraphicsExtractor g, int mx, int my) {
+			if (!shown(mc)) return;
+			boolean hover = covers(mc, mx, my);
+			if (hover || ModConfig.get().containerTrash != 1) button(g, x(), y(), hover, false, 0);
+			g.blitSprite(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, CONTROLS, x() + 1, y() + 1, 16, 16);
+		}
+
+		void render(Minecraft mc, GuiGraphicsExtractor g, int mx, int my) {
+			if (menu != null || !covers(mc, mx, my) || library.inPopup(mx, my) || trash.inPopup(mx, my)
+				|| !screen.getMenu().getCarried().isEmpty() || !trash.held.isEmpty()) return;
+			ModConfig cfg = ModConfig.get();
+			buttonHelp(g, mc.font, screen, "## Items\n"
+				+ keyName(deleteKey) + ": Delete (hold it to sweep)\n"
+				+ (cfg.inventoryMiddleClick ? "Ctrl + Middle-click: Copy one item\n" : "")
+				+ (cfg.inventoryCountWheel ? "Ctrl + Wheel: Change the count\n" : "")
+				+ (saveKeyName() == null ? "" : saveKeyName() + ": Save to the library\n")
+				+ (cfg.inventoryMiddleClick ? "## Between two inventories\n"
+					+ "Shift + Middle-click: Copy a full stack to the other one\n"
+					+ "Ctrl + Shift + Middle-click: Copy one item to the other one" : ""), 340, mx, my);
+		}
+	}
+
+	private interface Area {
+		boolean contains(double x, double y);
+	}
+
+	/** True if a stack at the mouse reaches into the area. */
+	private static boolean touches(Area area, int mx, int my) {
+		return area.contains(mx - 8, my - 8) || area.contains(mx + 7, my - 8) || area.contains(mx - 8, my + 7) || area.contains(mx + 7, my + 7);
+	}
+
+	private static void cursorStack(GuiGraphicsExtractor g, Font font, ItemStack stack, int mx, int my) {
+		g.nextStratum();
+		g.item(stack, mx - 8, my - 8);
+		g.itemDecorations(font, stack, mx - 8, my - 8);
+	}
+
+	/** Distance between two buttons of the column. */
+	static final int STEP = 18 + 2 * 2 + 1;
+
+	/** True if the buttons sit left of the window: status effects are on the right. An open recipe book takes the left side. */
+	static boolean buttonsLeft(AbstractContainerScreen<?> screen) {
+		AbstractContainerScreenAccessor acc = (AbstractContainerScreenAccessor) screen;
+		boolean book = acc.itemstudio$leftPos() > (screen.width - acc.itemstudio$imageWidth()) / 2 + 2;
+		return !book && acc.itemstudio$leftPos() - 18 - GAP >= FRAME;
+	}
+
+	/** Left edge of the column of buttons beside the window: from the hotbar row up library, trash can, controls. */
+	static int buttonX(AbstractContainerScreen<?> screen) {
+		AbstractContainerScreenAccessor acc = (AbstractContainerScreenAccessor) screen;
+		return buttonsLeft(screen) ? acc.itemstudio$leftPos() - 18 - GAP : acc.itemstudio$leftPos() + acc.itemstudio$imageWidth() + GAP;
+	}
+
+	/** Top of the hotbar row's slot frames: where the lowest button sits. */
 	static int hotbarY(AbstractContainerScreen<?> screen) {
 		AbstractContainerScreenAccessor acc = (AbstractContainerScreenAccessor) screen;
 		for (Slot s : screen.getMenu().slots) {
@@ -321,7 +519,7 @@ public final class ContainerTools {
 	}
 
 	private static String keyName(KeyMapping key) {
-		return key == null ? "?" : key.getTranslatedKeyMessage().getString();
+		return key == null ? "?" : HelpText.key(key);
 	}
 
 	// ---------------------------------------------------------------- Ctrl + wheel: count
@@ -405,6 +603,32 @@ public final class ContainerTools {
 	public static void tooltip(GuiGraphicsExtractor g, Font font, List<FormattedCharSequence> lines, int mx, int my) {
 		List<net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent> parts = new ArrayList<>();
 		for (FormattedCharSequence line : lines) parts.add(net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent.create(line));
+		tooltipParts(g, font, parts, mx, my);
+	}
+
+	/** Help in the format of {@link HelpText}. */
+	public static void help(GuiGraphicsExtractor g, Font font, String text, int width, int mx, int my) {
+		tooltipParts(g, font, HelpText.parts(font, text, width), mx, my);
+	}
+
+	/**
+	 * Tooltip of a button beside the window: opens away from the window, so that stays visible, or over it if there is no
+	 * room.
+	 */
+	static void buttonHelp(GuiGraphicsExtractor g, Font font, AbstractContainerScreen<?> screen, String text, int width, int mx, int my) {
+		int x = buttonX(screen);
+		boolean left = buttonsLeft(screen);
+		g.nextStratum();
+		g.tooltip(font, HelpText.parts(font, text, width), mx, my, (sw, sh, tx, ty, tw, th) -> {
+			// 4 px frame around the text
+			int outside = left ? x - GAP - 4 - tw : x + 18 + GAP + 4;
+			boolean fits = left ? outside >= 4 : outside + tw + 4 <= sw;
+			int px = fits ? outside : left ? x + 18 + GAP + 4 : x - GAP - 4 - tw;
+			return new org.joml.Vector2i(Math.max(4, Math.min(px, sw - tw - 4)), Math.max(4, Math.min(ty - 12, sh - th - 4)));
+		}, null, false);
+	}
+
+	public static void tooltipParts(GuiGraphicsExtractor g, Font font, List<net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent> parts, int mx, int my) {
 		g.nextStratum();
 		g.tooltip(font, parts, mx, my, net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPositioner.INSTANCE, null, false);
 	}
@@ -445,6 +669,8 @@ public final class ContainerTools {
 	}
 
 	private static final net.minecraft.resources.Identifier TRASH_CAN = net.minecraft.resources.Identifier.fromNamespaceAndPath("itemstudio", "trash_can");
+
+	private static final net.minecraft.resources.Identifier CONTROLS = net.minecraft.resources.Identifier.fromNamespaceAndPath("itemstudio", "controls");
 
 	/** The 16 px icon of the trash can, in inventories and in the mod's own screens. */
 	public static void trashCan(GuiGraphicsExtractor g, int x, int y) {
@@ -524,6 +750,12 @@ public final class ContainerTools {
 			return true;
 		}
 
+		/** Lets {@code n} items of it go without putting them anywhere. */
+		void shrink(int n) {
+			stack.shrink(n);
+			if (stack.isEmpty()) stack = ItemStack.EMPTY;
+		}
+
 		/** A stack from the trash goes back there; a library copy just disappears. */
 		void drop() {
 			if (stack.isEmpty()) return;
@@ -534,9 +766,7 @@ public final class ContainerTools {
 		void render(Minecraft mc, GuiGraphicsExtractor g, int mx, int my) {
 			if (stack.isEmpty()) return;
 			// follows the mouse like a cursor stack
-			g.nextStratum();
-			g.item(stack, mx - 8, my - 8);
-			g.itemDecorations(mc.font, stack, mx - 8, my - 8);
+			cursorStack(g, mc.font, stack, mx, my);
 		}
 	}
 
@@ -551,8 +781,11 @@ public final class ContainerTools {
 		private final Held held;
 		boolean open;
 		private int scroll;
-		Trash(AbstractContainerScreen<?> screen, Held held) {
+		private final LibraryPopup library;
+
+		Trash(AbstractContainerScreen<?> screen, Held held, LibraryPopup library) {
 			this.held = held;
+			this.library = library;
 			this.screen = screen;
 			this.acc = (AbstractContainerScreenAccessor) screen;
 		}
@@ -562,14 +795,13 @@ public final class ContainerTools {
 			return cfg.enabled && cfg.containerTrash != 2 && mc.player != null && SyncHandler.canWriteInventory(mc);
 		}
 
-		/** Right of the screen's background, at the height of the hotbar; left of it if there is no room. */
 		private int x() {
-			int x = acc.itemstudio$leftPos() + acc.itemstudio$imageWidth() + GAP;
-			return x + CELL + FRAME > screen.width ? acc.itemstudio$leftPos() - CELL - GAP : x;
+			return buttonX(screen);
 		}
 
+		/** Above the library button, if that is shown. */
 		private int y() {
-			return hotbarY(screen);
+			return hotbarY(screen) - (library.shown(Minecraft.getInstance()) ? STEP : 0);
 		}
 
 		/** True if the mouse is on the can or its popup. */
@@ -587,27 +819,29 @@ public final class ContainerTools {
 		private int cols = 9, rows = 3, px, py;
 
 		/**
-		 * The popup opens beside the trash can, outside the screen, as wide as fits there (at least 5 columns, about 27
-		 * slots); left of the screen if the right is too narrow, over the screen only if neither side has room.
+		 * The popup opens beside the trash can, outside the window, as wide as fits there (at least 5 columns, about 27
+		 * slots); on the other side of the window if there is no room, over the window only
+		 * if neither side has room.
 		 */
 		private void layout() {
 			int minW = 5 * CELL + 10;
-			int right = screen.width - (x() + CELL + GAP) - 2;
-			int left = Math.min(x(), acc.itemstudio$leftPos()) - GAP - 2;
-			if (right >= minW) {
-				cols = Math.min(9, (right - 10) / CELL);
-				px = x() + CELL + GAP;
-			} else if (left >= minW) {
-				cols = Math.min(9, (left - 10) / CELL);
-				px = Math.min(x(), acc.itemstudio$leftPos()) - GAP - (cols * CELL + 10);
-			} else {
-				cols = 9;
-				px = Math.max(2, Math.min(screen.width - (cols * CELL + 10) - 2, x() + CELL - (cols * CELL + 10)));
-			}
-			rows = Math.max(1, Math.min((27 + cols - 1) / cols, (screen.height - 4 - 21) / CELL));
-			boolean beside = right >= minW || left >= minW;
-			// beside: bottom in line with the trash can; over the screen: above the can
-			int want = beside ? y() + CELL + FRAME - popH() : y() - GAP - popH();
+			boolean onLeft = buttonsLeft(screen);
+			int windowLeft = acc.itemstudio$leftPos();
+			int windowRight = windowLeft + acc.itemstudio$imageWidth();
+			int left = (onLeft ? x() : windowLeft) - GAP - 2;
+			int right = screen.width - (onLeft ? windowRight : x() + CELL) - GAP - 2;
+			boolean leftFits = left >= minW;
+			boolean rightFits = right >= minW;
+			boolean toLeft = leftFits && (onLeft || !rightFits);
+			boolean beside = leftFits || rightFits;
+			cols = beside ? Math.min(9, ((toLeft ? left : right) - 10) / CELL) : 9;
+			int w = cols * CELL + 10;
+			if (toLeft) px = left + 2 - w;
+			else if (rightFits) px = screen.width - right - 2;
+			else px = Math.max(2, Math.min(screen.width - w - 2, onLeft ? windowLeft : x() - GAP - w));
+			rows = Math.max(1, Math.min((27 + cols - 1) / cols, (screen.height - 4 - 30) / CELL));
+			// beside: bottom in line with the hotbar row; over the window: above that row
+			int want = beside ? hotbarY(screen) + CELL + FRAME - popH() : hotbarY(screen) - GAP - popH();
 			py = Math.max(2, Math.min(screen.height - popH() - 2, want));
 		}
 
@@ -616,7 +850,7 @@ public final class ContainerTools {
 		}
 
 		private int popH() {
-			return 16 + rows * CELL + 5;
+			return 16 + rows * CELL + 14;
 		}
 
 		private int popX() {
@@ -631,13 +865,12 @@ public final class ContainerTools {
 			return open && mx >= popX() && mx < popX() + popW() && my >= popY() && my < popY() + popH();
 		}
 
-		/** Index into {@link SlotBoard#DESTROYED} under the mouse, or -1. */
+		/** Place in {@link SlotBoard#DESTROYED} under the mouse, also past its end, or -1. */
 		private int cellAt(double mx, double my) {
 			int cx = (int) Math.floor((mx - popX() - 5) / CELL);
 			int cy = (int) Math.floor((my - popY() - 15) / CELL);
 			if (cx < 0 || cx >= cols || cy < 0 || cy >= rows) return -1;
-			int i = (scroll + cy) * cols + cx;
-			return i < SlotBoard.DESTROYED.size() ? i : -1;
+			return (scroll + cy) * cols + cx;
 		}
 
 		boolean mouseClicked(Minecraft mc, MouseButtonEvent event) {
@@ -647,8 +880,9 @@ public final class ContainerTools {
 			double my = event.y();
 			boolean right = event.button() == InputConstants.MOUSE_BUTTON_RIGHT;
 			if (inPopup(mx, my)) {
+				if (putIn(mc, event)) return true;
 				int i = cellAt(mx, my);
-				if (i < 0) return true;
+				if (i < 0 || i >= SlotBoard.DESTROYED.size()) return true;
 				ItemStack in = SlotBoard.DESTROYED.get(i);
 				if (event.hasShiftDown()) {
 					// Shift: straight back into your inventory
@@ -681,21 +915,57 @@ public final class ContainerTools {
 				scroll = 0;
 				return true;
 			}
-			int n = right ? 1 : carried.getCount();
+			ItemStack gone = carried.copyWithCount(right ? 1 : carried.getCount());
+			if (takeOff(mc, right)) SlotBoard.remember(gone);
+			return true;
+		}
+
+		/** Deletes the cursor stack, or one item of it. */
+		private boolean takeOff(Minecraft mc, boolean one) {
+			AbstractContainerMenu menu = screen.getMenu();
+			ItemStack carried = menu.getCarried();
 			if (screen instanceof CreativeModeInventoryScreen) {
-				SlotBoard.remember(carried.copyWithCount(n));
-				carried.shrink(n);
+				carried.shrink(one ? 1 : carried.getCount());
 				menu.setCarried(carried.isEmpty() ? ItemStack.EMPTY : carried);
 				return true;
 			}
 			Slot free = freeSlot(menu);
 			if (free == null) {
 				say("Deleting needs one free slot in your inventory.", true);
+				return false;
+			}
+			click(mc, menu, free, one ? 1 : 0, ContainerInput.PICKUP);
+			return put(mc, invIndex(free), ItemStack.EMPTY);
+		}
+
+		/** A click on the list with a stack on the cursor: put it in, fill up or swap. False if there is none or it's elsewhere. */
+		boolean putIn(Minecraft mc, MouseButtonEvent event) {
+			if (!shown(mc)) return false;
+			layout();
+			if (!inPopup(event.x(), event.y())) return false;
+			ItemStack carried = held.isEmpty() ? screen.getMenu().getCarried() : held.stack();
+			if (carried.isEmpty()) return false;
+			int i = cellAt(event.x(), event.y());
+			if (i < 0) return true;
+			boolean right = event.button() == InputConstants.MOUSE_BUTTON_RIGHT;
+			if (!held.isEmpty()) {
+				SlotBoard.PutDeleted put = SlotBoard.putDeleted(i, carried, right);
+				held.shrink(put.moved());
+				if (!put.out().isEmpty()) held.take(put.out(), true);
 				return true;
 			}
-			ItemStack gone = carried.copyWithCount(n);
-			click(mc, menu, free, right ? 1 : 0, ContainerInput.PICKUP);
-			if (put(mc, invIndex(free), ItemStack.EMPTY)) SlotBoard.remember(gone);
+			ItemStack in = i < SlotBoard.DESTROYED.size() ? SlotBoard.DESTROYED.get(i) : ItemStack.EMPTY;
+			boolean same = !in.isEmpty() && ItemStack.isSameItemSameComponents(in, carried);
+			if (same && in.getCount() >= in.getMaxStackSize()) return true;
+			ItemStack stack = carried.copy();
+			// off the real cursor first: only what is gone there may show up here
+			boolean one = right && (in.isEmpty() || same);
+			if (!takeOff(mc, one)) return true;
+			SlotBoard.PutDeleted put = SlotBoard.putDeleted(i, stack, one);
+			ItemStack rest = !put.out().isEmpty() ? put.out() : one ? ItemStack.EMPTY : stack.copyWithCount(stack.getCount() - put.moved());
+			if (rest.isEmpty()) return true;
+			if (screen instanceof CreativeModeInventoryScreen) screen.getMenu().setCarried(rest);
+			else held.take(rest, true);
 			return true;
 		}
 
@@ -712,19 +982,11 @@ public final class ContainerTools {
 			if (!shown(mc)) return;
 			boolean armed = !screen.getMenu().getCarried().isEmpty() || !held.isEmpty();
 			renderPopup(mc, g, font, mx, my);
-			if (onTrash(mx, my) && !armed) {
-				List<FormattedCharSequence> lines = de.cubenation.itemstudio.ui.HelpText.lines(font, "## Trash can\n"
-					+ "Drop an item on it: delete the item (right-click deletes one)\n"
-					+ "Click it with an empty cursor: " + (open ? "close" : "open") + " the list of deleted items\n"
-					+ "In that list: click to take an item out, Shift-click to put it into your inventory\n"
-					+ "## In every inventory (Creative)\n"
-					+ keyName(deleteKey) + ": delete the stack under the mouse (hold it and move over more slots)\n"
-					+ (ModConfig.get().inventoryMiddleClick ? "Ctrl + middle-click: put a copy of one item on the cursor\n"
-						+ "Shift + middle-click: copy the full stack into the other inventory\n"
-						+ "Ctrl + Shift + middle-click: copy one item into the other inventory\n" : "")
-					+ (ModConfig.get().inventoryCountWheel ? "Ctrl + wheel: change the count of a stack in your inventory" : "")
-					+ (saveKeyName() == null ? "" : "\n" + saveKeyName() + ": save the item under the mouse to the library"), 320);
-				tooltip(g, font, lines, mx, my);
+			if (onTrash(mx, my) && !open && !armed && menu == null) {
+				buttonHelp(g, font, screen, "## Trash can\n"
+					+ "Click: Show deleted items\n"
+					+ "Drop: Place to delete\n"
+					+ "Right-click: More options", 240, mx, my);
 			}
 		}
 
@@ -766,7 +1028,8 @@ public final class ContainerTools {
 			}
 			int total = (SlotBoard.DESTROYED.size() + cols - 1) / cols;
 			if (total > rows) ScrollPane.drawRowBar(g, px + popW() - 4, py + 15, py + 15 + rows * CELL, scroll, rows, total);
-			if (hovered >= 0) {
+			SlotBoard.deletedNote(g, font, px + 5, py + 15 + rows * CELL + 4, popW() - 8);
+			if (hovered >= 0 && hovered < SlotBoard.DESTROYED.size() && screen.getMenu().getCarried().isEmpty() && held.isEmpty()) {
 				List<FormattedCharSequence> lines = new ArrayList<>();
 				for (Component c : net.minecraft.client.gui.screens.Screen.getTooltipFromItem(mc, SlotBoard.DESTROYED.get(hovered))) {
 					lines.add(c.getVisualOrderText());

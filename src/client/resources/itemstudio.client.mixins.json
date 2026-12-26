@@ -21,7 +21,8 @@
 		"CreativeModeInventoryScreenAccessor",
 		"TooltipMixin",
 		"MouseHandlerMixin",
-		"GuiTooltipFitMixin"
+		"GuiTooltipFitMixin",
+		"GuiGraphicsExtractorAccessor"
 	],
 	"injectors": {
 		"defaultRequire": 1

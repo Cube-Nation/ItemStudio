@@ -23,8 +23,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * The item library in an inventory screen (Creative or OP, like the trash can): a bookshelf button left of the window,
- * mirroring the can on the right, and a popup with the {@link LibraryPanel}.
+ * The item library in an inventory screen (Creative or OP, like the trash can): a bookshelf button left of the window, at
+ * the bottom of the {@link ContainerTools#buttonX column of buttons}, and a popup with the {@link LibraryPanel}.
  */
 final class LibraryPopup implements LibraryPanel.Host {
 	private static final int CELL = 18;
@@ -53,42 +53,40 @@ final class LibraryPopup implements LibraryPanel.Host {
 		open = stayOpen && !coversWindow() || LibraryPanel.waiting();
 	}
 
-	private boolean shown(Minecraft mc) {
+	boolean shown(Minecraft mc) {
 		ModConfig cfg = ModConfig.get();
 		return cfg.enabled && cfg.libraryButton && mc.player != null && SyncHandler.canWriteInventory(mc);
 	}
 
 	// ---------------------------------------------------------------- places
 
-	/** An open recipe book takes the left side. */
-	private boolean leftTaken() {
-		return acc.itemstudio$leftPos() > (screen.width - acc.itemstudio$imageWidth()) / 2 + 2;
-	}
-
 	private int buttonX() {
-		int x = acc.itemstudio$leftPos() - CELL - ContainerTools.GAP;
-		return leftTaken() || x < ContainerTools.FRAME ? acc.itemstudio$leftPos() + acc.itemstudio$imageWidth() + ContainerTools.GAP : x;
+		return ContainerTools.buttonX(screen);
 	}
 
 	private int buttonY() {
-		int y = ContainerTools.hotbarY(screen);
-		// on the same side as the trash can: above it
-		return buttonX() > acc.itemstudio$leftPos() ? y - CELL - 2 * ContainerTools.FRAME - 1 : y;
+		return ContainerTools.hotbarY(screen);
 	}
 
 	private boolean onButton(double mx, double my) {
 		return ContainerTools.onButton(mx, my, buttonX(), buttonY());
 	}
 
-	/** Left of the window if there is room, else over it, above the hotbar row so that stays free. */
+	/** True if the mouse is on the visible button. */
+	boolean atButton(Minecraft mc, double mx, double my) {
+		return shown(mc) && onButton(mx, my) && !inPopup(mx, my);
+	}
+
+	/** Left of the buttons if there is room, else over the window beside them, above the hotbar row so that stays free. */
 	private void layout() {
 		int room = buttonX() - ContainerTools.GAP;
 		height = Math.min(HEIGHT + (hasContainer() ? LibraryPanel.FOOT : 0), screen.height - 4);
-		if (buttonX() < acc.itemstudio$leftPos() && room >= WIDTH + 2) {
+		boolean left = ContainerTools.buttonsLeft(screen);
+		if (left && room >= WIDTH + 2) {
 			px = room - WIDTH;
 			py = buttonY() + CELL + ContainerTools.FRAME - height;
 		} else {
-			px = Math.max(2, Math.min(screen.width - WIDTH - 2, buttonX()));
+			px = Math.max(2, Math.min(screen.width - WIDTH - 2, left ? buttonX() + CELL + ContainerTools.GAP : room - WIDTH));
 			height = Math.min(height, Math.max(80, buttonY() - ContainerTools.GAP - 2));
 			py = buttonY() - ContainerTools.GAP - height;
 		}
@@ -104,7 +102,7 @@ final class LibraryPopup implements LibraryPanel.Host {
 		return px + WIDTH > acc.itemstudio$leftPos() && px < acc.itemstudio$leftPos() + acc.itemstudio$imageWidth();
 	}
 
-	private boolean inPopup(double mx, double my) {
+	boolean inPopup(double mx, double my) {
 		return open && (mx >= px && mx < px + WIDTH && my >= py && my < py + height || panel.covers(mx, my));
 	}
 
@@ -165,6 +163,30 @@ final class LibraryPopup implements LibraryPanel.Host {
 			if (ContainerTools.invIndex(s) < 0) out.add(s.getItem().copy());
 		}
 		return out.isEmpty() ? null : out;
+	}
+
+	@Override
+	public void previewHotbar(GuiGraphicsExtractor g, List<ItemStack> stacks) {
+		g.nextStratum();
+		for (Slot s : screen.getMenu().slots) {
+			int i = ContainerTools.invIndex(s);
+			if (i < 0 || i >= stacks.size() || !s.isActive() || ItemStack.matches(s.getItem(), stacks.get(i))) continue;
+			int x = acc.itemstudio$leftPos() + s.x;
+			int y = acc.itemstudio$topPos() + s.y;
+			// the color of a vanilla slot over the item that is there now
+			if (!s.getItem().isEmpty()) g.fill(x, y, x + 17, y + 17, 0xFF8B8B8B);
+			g.item(stacks.get(i), x, y);
+			g.itemDecorations(Minecraft.getInstance().font, stacks.get(i), x, y);
+			g.outline(x - 1, y - 1, 18, 18, 0xFF16A34A);
+		}
+	}
+
+	@Override
+	public int[] hotbarArea() {
+		for (Slot s : screen.getMenu().slots) {
+			if (ContainerTools.invIndex(s) == 0 && s.isActive()) return new int[]{acc.itemstudio$leftPos() + s.x - 1, acc.itemstudio$topPos() + s.y - 1, 162, 18};
+		}
+		return null;
 	}
 
 	@Override
@@ -253,18 +275,11 @@ final class LibraryPopup implements LibraryPanel.Host {
 			g.fill(px, py, px + WIDTH, py + height, 0xFF0369A1);
 			g.fill(px + 1, py + 1, px + WIDTH - 1, py + height - 1, 0xF50F172A);
 			panel.render(g, mx, my);
-			ItemStack carried = screen.getMenu().getCarried();
-			if (!carried.isEmpty() && inPopup(mx, my)) {
-				// the cursor stack stays on top of the popup
-				g.nextStratum();
-				g.item(carried, mx - 8, my - 8);
-				g.itemDecorations(mc.font, carried, mx - 8, my - 8);
-			}
-		} else if (onButton(mx, my) && carried().isEmpty()) {
-			ContainerTools.tooltip(g, mc.font, HelpText.lines(mc.font, "## Item library\n"
-				+ "Click: your folders of saved items, hotbars and kits\n"
-				+ "Drop an item on it: save a copy to Unsorted"
-				+ (ContainerTools.saveKeyName() == null ? "" : "\n" + ContainerTools.saveKeyName() + ": save a copy of the item under the mouse"), 260), mx, my);
+		} else if (onButton(mx, my) && carried().isEmpty() && !ContainerTools.menuOpen()) {
+			ContainerTools.buttonHelp(g, mc.font, screen, "## Item library\n"
+				+ "Click: Show saved items\n"
+				+ "Drop: Place to save a copy\n"
+				+ "Right-click: More options", 240, mx, my);
 		}
 	}
 }

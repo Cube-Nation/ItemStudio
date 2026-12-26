@@ -9,7 +9,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -30,7 +29,6 @@ public class ChatStudioButton extends AbstractWidget {
 	private static final String[] STYLE_NAMES = {"Prominent", "Grey frame", "Icon only"};
 	private static final int ITEM_H = 12;
 	private final ChatScreen chat;
-	private final Tooltip tooltip;
 	/** Right-click options menu (drawn above the button; clicks are taken before the chat sees them). */
 	private boolean menuOpen = false;
 
@@ -49,9 +47,6 @@ public class ChatStudioButton extends AbstractWidget {
 	private ChatStudioButton(ChatScreen chat, int x, int y, int w) {
 		super(x, y, w, HEIGHT, subtle() ? LABEL_SUBTLE : LABEL);
 		this.chat = chat;
-		this.tooltip = Tooltip.create(Component.literal("Text Studio\nFormat the chat line (colors, & codes, /tellraw …)")
-			.append(Component.literal("\nRight-click for options").withColor(0x94A3B8)));
-		this.setTooltip(tooltip);
 	}
 
 	// ---------------------------------------------------------------- options menu
@@ -96,7 +91,6 @@ public class ChatStudioButton extends AbstractWidget {
 
 	private void setMenuOpen(boolean open) {
 		this.menuOpen = open;
-		this.setTooltip(open ? null : tooltip);
 	}
 
 	private void pick(int item) {
@@ -218,6 +212,9 @@ public class ChatStudioButton extends AbstractWidget {
 		renderButton(graphics, mouseX, mouseY);
 		if (menuOpen) {
 			renderMenu(graphics, mouseX, mouseY);
+		} else if (this.isHovered()) {
+			HelpText.show(graphics, Minecraft.getInstance().font, java.util.List.of(),
+				"## Text Studio\nClick: Format the chat line (colors, & codes, /tellraw …)\nRight-click: Options", mouseX, mouseY);
 		}
 	}
 

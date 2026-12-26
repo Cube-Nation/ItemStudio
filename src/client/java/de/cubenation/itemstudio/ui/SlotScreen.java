@@ -40,6 +40,16 @@ public abstract class SlotScreen extends Screen {
 		}
 
 		@Override
+		public void previewHotbar(GuiGraphicsExtractor g, java.util.List<ItemStack> stacks) {
+			board.previewHotbar(g, SlotScreen.this.font, stacks);
+		}
+
+		@Override
+		public int[] hotbarArea() {
+			return board.hotbarArea();
+		}
+
+		@Override
 		public void carry(ItemStack copy) {
 			board.carryCopy(copy);
 		}
@@ -131,7 +141,9 @@ public abstract class SlotScreen extends Screen {
 		return Integer.MAX_VALUE / 2;
 	}
 
-	/** Text of the "?" button. */
+	private StyledButton helpButton;
+
+	/** Text of the "?" button, in the format of {@link HelpText}. */
 	protected String help() {
 		return SlotBoard.HELP;
 	}
@@ -176,8 +188,7 @@ public abstract class SlotScreen extends Screen {
 			save();
 			onClose();
 		}, 0xFF22C55E).withTooltipText(hasCancel() ? "Keep the changes" : "Close"));
-		this.addRenderableWidget(new StyledButton(right - saveW - 22, panelY + 7, 18, 18, Component.literal("?"), () -> { })
-			.withTooltipComponent(HelpText.component(help())));
+		helpButton = this.addRenderableWidget(new StyledButton(right - saveW - 22, panelY + 7, 18, 18, Component.literal("?"), () -> { }));
 
 		editX = leftX + 8;
 		editY = colY + 6;
@@ -304,10 +315,11 @@ public abstract class SlotScreen extends Screen {
 		graphics.outline(rightX, colY, rightW, colH, COL_BORDER);
 		if (isLibrary()) {
 			int ty = colY + 6;
-			for (var line : HelpText.lines(this.font, "Click: move or copy it\nRight-click: edit and more\nDrop an item: save a copy", rightW - 12)) {
-				if (ty + 9 > paletteY - 4) break;
-				graphics.text(this.font, line, rightX + 6, ty, COL_MUTED);
-				ty += 11;
+			for (var line : HelpText.parts(this.font, "Click: Move or copy it\nRight-click: Edit and more\nDrop: Place to save a copy", rightW - 12)) {
+				int h = line.getHeight(this.font);
+				if (ty + h > paletteY - 4) break;
+				line.extractImage(this.font, rightX + 6, ty, rightW - 12, h, graphics);
+				ty += h;
 			}
 		} else {
 			graphics.fill(leftX + 4, paletteY - 4, leftX + leftW - 4, paletteY - 3, COL_BORDER);
@@ -321,6 +333,9 @@ public abstract class SlotScreen extends Screen {
 		if (libraryShown()) library.render(graphics, board.inPopup(mouseX, mouseY) ? -1 : mouseX, mouseY);
 		// no tooltip of a slot below a menu of the library
 		if (!overLibrary || board.hasCarried()) board.renderOverlay(graphics, this.font, mouseX, mouseY);
+		if (helpButton != null && helpButton.isHovered() && !board.hasCarried()) {
+			de.cubenation.itemstudio.ContainerTools.help(graphics, this.font, help(), 260, mouseX, mouseY);
+		}
 	}
 
 	@Override

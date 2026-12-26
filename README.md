@@ -1,3 +1,5 @@
+<img src="src/main/resources/assets/itemstudio/icon.png" alt="Item Studio icon" width="96">
+
 # Item Studio
 
 A client-side Fabric mod for Minecraft 26.3 that lets you inspect and edit items and write rich text, all in game. It works on any server and doesn't need a plugin.
@@ -16,7 +18,7 @@ A client-side Fabric mod for Minecraft 26.3 that lets you inspect and edit items
 - **Text Studio:** a WYSIWYG rich-text editor with colors, gradients, shadows and fonts. It also handles hover and click events, sprites, keybinds, scores, selectors, translations and player heads. It exports to `/tellraw`, `/title`, JSON, SNBT, MiniMessage, `&` codes or `§` codes. Book pages, lore and signs show a live preview next to the editor.
 - **Sound Studio:** search every sound, including those from resource packs, and listen before you pick one. It shows the waveform of each variant; click in it to jump, or try another pitch.
 - **Map Marker Studio:** place markers on the real map picture by dragging icons onto it, then move, rotate or duplicate several at once.
-- **Item library:** save items in folders (one per project, event or kit) that stay across sessions and servers. A bookshelf button left of every inventory (Creative or OP; the trash can sits on the right) opens it as a popup, the editors have it as a tab, and there is a full-screen view. Load a whole row into your hotbar, save your hotbar, inventory or a chest as a folder, search everything (name, id, lore, box contents, your own search words, folder), go back to earlier versions of an item, undo, and share folders as text. Minecraft's nine saved hotbars are a folder too: see, edit and rearrange them, copy any row onto one of their numbers. One that gets replaced is kept in the folder "Replaced hotbars".
+- **Item library:** save items in folders (one per project, event or kit) that stay across sessions and servers. A bookshelf button left of every inventory (Creative or OP) opens it as a popup, the editors have it as a tab, and there is a full-screen view. Load a whole row into your hotbar (pointing at the arrow shows it there first), save your hotbar, inventory or a chest as a folder, search everything (name, id, lore, box contents, your own search words, folder), go back to earlier versions of an item, undo, and share folders or single items as text or as a file (the import button also reads `/give` commands). Minecraft's nine saved hotbars are a folder too: see, edit and rearrange them, copy any row onto one of their numbers. One that gets replaced is kept in the folder "Replaced hotbars". New players get a small "Start here" folder that explains the basics.
 - **Inventory tools:** extra controls in every inventory (see [Inventory controls](#inventory-controls)) and a trash can that keeps recently deleted items.
 - **Chat button:** opens Text Studio from the chat and puts the result into the input line.
 - **Copy and paste:** copy `/give` commands, or copy components from one item and paste them onto another.
@@ -47,7 +49,7 @@ A client-side Fabric mod for Minecraft 26.3 that lets you inspect and edit items
 
 ### Inventory controls
 
-These work in every inventory screen (your inventory, the creative inventory, chests and other containers) and in the slots of the mod's own screens. Copying and changing counts needs Creative mode; deleting works in Creative or with OP. The trash can's tooltip lists them in game. The trash can, Ctrl + wheel, the middle click copies and the item id search can each be turned off in the settings (for example if another mod already uses Ctrl + wheel).
+These work in every inventory screen (your inventory, the creative inventory, chests and other containers) and in the slots of the mod's own screens. Copying and changing counts needs Creative mode; deleting works in Creative or with OP. The mouse button next to the inventory lists them in game. Right-click it, the trash can or the bookshelf for settings or to hide that button. The trash can, Ctrl + wheel, the middle click copies and the item id search can each be turned off in the settings (for example if another mod already uses Ctrl + wheel).
 
 | Input | Action |
 | --- | --- |
@@ -57,11 +59,12 @@ These work in every inventory screen (your inventory, the creative inventory, ch
 | Ctrl + Shift + middle click | Copy one item into the other inventory |
 | Ctrl + mouse wheel | Change the count of a stack (up to its stack size; the plain wheel always scrolls) |
 | Item on the trash can | Delete it (right click: one item) |
-| Click the trash can | Show recently deleted items: click one to take it, Shift click to put it into your inventory |
+| Right click the controls, trash can or bookshelf button | Menu: settings, hide the button, clear the deleted items, full-screen library |
+| Click the trash can | Show recently deleted items (kept until you quit the game): click one to take it, click with an item to put it in or swap, Shift click to put one into your inventory |
 | Bookshelf button (Creative or OP) | Open the item library; drop an item on it to save it |
 | `K` over a slot (rebindable) | Save the item under the mouse to the library (open folder, else Unsorted) |
 | Unbound (set it in Controls) | Open the item library |
-| In the library | Click: pick an item up (in the same folder it moves, elsewhere it is copied), **Shift** + click: copy it to where you need it, right-click: edit and more, green arrow: load the row into your hotbar, blue arrow: save your hotbar into the empty row, right-click on an arrow or click on the row number: menu (replace the row with your hotbar, copy it to a vanilla hotbar, …), drag the number: swap rows or move them to a folder, **Ctrl + Z**: undo |
+| In the library | Click: pick an item up (in the same folder and out of Unsorted it moves, elsewhere it is copied), **Shift** + click: copy it to where you need it, right-click: edit and more, green arrow: load the row into your hotbar, blue arrow: save your hotbar into the empty row, right-click on an arrow or click on the row number: menu (replace the row with your hotbar, copy it to a vanilla hotbar, …), drag the number: swap rows or move them to a folder, **Ctrl + Z**: undo |
 
 How changes reach the server:
 - **Creative mode:** the whole item is sent with the creative slot packet.

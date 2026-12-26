@@ -77,8 +77,10 @@ public class ModConfigScreen extends Screen {
 			"Controls…", () -> this.minecraft.gui.setScreen(new net.minecraft.client.gui.screens.options.controls.KeyBindsScreen(this, this.minecraft.options)));
 
 		row.heading("Inventories");
-		row.cycle("Trash can", "Next to every inventory (Creative or OP): drop an item on it to delete it, click it to get deleted items back.",
+		row.cycle("Trash can", "Next to every inventory (Creative or OP): place an item on it to delete it, click it to get deleted items back.",
 			new String[]{"Button", "Icon only", "Off"}, () -> Math.max(0, Math.min(2, cfg.containerTrash)), v -> cfg.containerTrash = v);
+		row.toggle("Controls button", "A \"?\" button next to every inventory (Creative or OP) that lists the extra keys and clicks.",
+			() -> cfg.controlsButton, v -> cfg.controlsButton = v);
 		row.toggle("Ctrl + wheel changes counts", "Ctrl + mouse wheel over a stack in your inventory changes its count (Creative). "
 			+ "Turn it off if another mod uses Ctrl + wheel.", () -> cfg.inventoryCountWheel, v -> cfg.inventoryCountWheel = v);
 		row.toggle("Middle click copies", "Ctrl + middle click puts one item on the cursor, Shift + middle click copies a full stack "

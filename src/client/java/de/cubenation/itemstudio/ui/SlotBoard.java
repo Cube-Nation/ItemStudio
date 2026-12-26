@@ -80,6 +80,40 @@ public final class SlotBoard {
 		while (DESTROYED.size() > DESTROYED_MAX) DESTROYED.removeLast();
 	}
 
+	/** What a click with a stack on a place of the {@link #DESTROYED} list does; see {@link #putDeleted}. */
+	public record PutDeleted(int moved, ItemStack out) {
+	}
+
+	/**
+	 * Puts a stack into the list like into a slot: on nothing it is added, on the same item it fills that stack up
+	 * (right-click: one), on another item they swap. The caller takes {@code moved} items off the cursor; {@code out} is
+	 * the stack swapped out (then the whole stack was moved), else empty.
+	 */
+	public static PutDeleted putDeleted(int index, ItemStack stack, boolean right) {
+		int n = right ? 1 : stack.getCount();
+		ItemStack in = index >= 0 && index < DESTROYED.size() ? DESTROYED.get(index) : ItemStack.EMPTY;
+		if (in.isEmpty()) {
+			remember(stack.copyWithCount(n));
+			return new PutDeleted(n, ItemStack.EMPTY);
+		}
+		if (ItemStack.isSameItemSameComponents(in, stack)) {
+			n = Math.min(n, Math.max(0, in.getMaxStackSize() - in.getCount()));
+			in.grow(n);
+			return new PutDeleted(n, ItemStack.EMPTY);
+		}
+		DESTROYED.set(index, stack.copy());
+		return new PutDeleted(stack.getCount(), in);
+	}
+
+	/** Note at the bottom of the list of deleted items, as long as the popup allows. */
+	public static void deletedNote(GuiGraphicsExtractor g, Font font, int x, int y, int w) {
+		for (String s : new String[]{"Cleared when you quit the game", "Cleared when you quit", "Cleared on quit"}) {
+			if (font.width(s) > w) continue;
+			g.text(font, s, x, y, 0xFF64748B, false);
+			return;
+		}
+	}
+
 	public static final int CELL = 18;
 	private static final int COL_SLOT = 0xFF1E293B;
 	private static final int COL_SLOT_HOVER = 0xFF334155;
@@ -332,7 +366,14 @@ public final class SlotBoard {
 		}
 		if (s.kind == Kind.BIN) {
 			if (!carried.isEmpty()) {
-				destroy(event.button() == InputConstants.MOUSE_BUTTON_RIGHT ? 1 : carried.getCount());
+				PutDeleted put = putDeleted(s.key, carried, event.button() == InputConstants.MOUSE_BUTTON_RIGHT);
+				takeFromOrigin(put.moved);
+				carried.shrink(put.moved);
+				if (!put.out.isEmpty()) {
+					carried = put.out;
+					originKind = Kind.BIN;
+					originKey = -1;
+				}
 			} else if (s.key < DESTROYED.size()) {
 				ItemStack in = DESTROYED.get(s.key);
 				int n = event.button() == InputConstants.MOUSE_BUTTON_RIGHT ? (in.getCount() + 1) / 2 : in.getCount();
@@ -441,7 +482,14 @@ public final class SlotBoard {
 	private void destroy(int n) {
 		n = Math.min(n, carried.getCount());
 		if (n <= 0) return;
-		if (originKind == Kind.INVENTORY) {
+		takeFromOrigin(n);
+		remember(carried.copyWithCount(n));
+		carried.shrink(n);
+	}
+
+	/** Takes {@code n} items of the cursor stack out of the inventory slot that still holds them. */
+	private void takeFromOrigin(int n) {
+		if (originKind == Kind.INVENTORY && n > 0) {
 			Slot origin = find(Kind.INVENTORY, originKey);
 			ItemStack home = origin == null ? ItemStack.EMPTY : origin.get.get();
 			if (origin != null && !home.isEmpty()
@@ -449,8 +497,6 @@ public final class SlotBoard {
 				status("Your inventory can only be changed in Creative or with OP: the item stays there.", true);
 			}
 		}
-		remember(carried.copyWithCount(n));
-		carried.shrink(n);
 	}
 
 	private Slot find(Kind kind, int key) {
@@ -658,6 +704,24 @@ public final class SlotBoard {
 		}
 	}
 
+	/** The hotbar of your inventory (x, y, w, h), or null if it isn't shown. */
+	public int[] hotbarArea() {
+		for (Slot s : slots) if (s.kind == Kind.INVENTORY && s.key == 0) return new int[]{s.x, s.y, 9 * s.size, s.size};
+		return null;
+	}
+
+	/** Draws these stacks over the hotbar slots of your inventory where they differ, marked with a green frame. */
+	public void previewHotbar(GuiGraphicsExtractor g, Font font, List<ItemStack> stacks) {
+		g.nextStratum();
+		for (Slot s : slots) {
+			if (s.kind != Kind.INVENTORY || s.key < 0 || s.key >= stacks.size() || ItemStack.matches(s.get.get(), stacks.get(s.key))) continue;
+			g.fill(s.x + 1, s.y + 1, s.x + s.size - 1, s.y + s.size - 1, COL_SLOT);
+			g.item(stacks.get(s.key), s.x + 1, s.y + 1);
+			g.itemDecorations(font, stacks.get(s.key), s.x + 1, s.y + 1);
+			g.outline(s.x, s.y, s.size, s.size, 0xFF16A34A);
+		}
+	}
+
 	/** Destroy slot: a trash can, red while an item is on the cursor. */
 	private void renderTrash(GuiGraphicsExtractor g, Slot s, boolean hover) {
 		boolean armed = !carried.isEmpty();
@@ -679,6 +743,8 @@ public final class SlotBoard {
 		ItemStack st = s.get.get();
 		if (!st.isEmpty()) {
 			g.setTooltipForNextFrame(font, st, mx, my);
+		} else if (s.emptyTip != null && s.emptyTip.startsWith("## ")) {
+			de.cubenation.itemstudio.ContainerTools.help(g, font, s.emptyTip, 240, mx, my);
 		} else if (s.emptyTip != null) {
 			// wrapped, \n starts a new line
 			java.util.List<net.minecraft.util.FormattedCharSequence> lines = new java.util.ArrayList<>();
@@ -688,18 +754,18 @@ public final class SlotBoard {
 	}
 
 	/** The slot controls, for a help tooltip. */
-	public static final String HELP = "## Slots (like the creative inventory)\n"
-		+ "Click: pick up, put down or swap a stack\n"
-		+ "Right-click: take half, or put down one item\n"
-		+ "Shift+click: move the stack to the other side\n"
-		+ "Middle-click: take a full stack\n"
-		+ "Ctrl + wheel: change the count of a stack\n"
-		+ "Q / Delete: empty the slot under the mouse\n"
+	public static final String HELP = "## Slots\n"
+		+ "Click: Pick up, put down or swap\n"
+		+ "Right-click: Take half, or put down one\n"
+		+ "Shift + Click: Move to the other side\n"
+		+ "Middle-click: Take a full stack\n"
+		+ "Ctrl + Wheel: Change the count\n"
+		+ "Q / Delete: Empty the slot\n"
 		+ "## Items from your inventory\n"
 		+ "Taking an item leaves a shadow in its slot.\n"
-		+ "Drop it on another slot: copy it there (in your inventory: move it)\n"
-		+ "Drop it on the shadow: put it back\n"
+		+ "Drop: Place it on a slot to copy it (in your inventory: move it)\n"
+		+ "Drop: Place it on the shadow to put it back\n"
 		+ "## Trash can\n"
-		+ "Drop an item on it: delete the item\n"
-		+ "Click it with an empty cursor: get deleted items back";
+		+ "Drop: Place to delete\n"
+		+ "Click: Show deleted items";
 }

@@ -12,7 +12,7 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 | `.../editor/` | Inline editor modules per data component (`EditorModules` registry, `*Modules` groups) |
 | `.../ui/` | Screens: `ItemComponentInspectorScreen`, `TextStudioScreen`, all `*StudioScreen`s, shared widgets (`StyledButton`, `FormBuilder`, …) |
 | `.../mixin/` | Accessors and small mixins; methods use the `itemstudio$` prefix (config `src/client/resources/itemstudio.client.mixins.json`) |
-| `src/main/resources/` | `fabric.mod.json`, `assets/itemstudio/`: `lang/en_us.json` (legacy keys only), `textures/gui/sprites/trash_can.png` |
+| `src/main/resources/` | `fabric.mod.json`, `assets/itemstudio/`: `icon.png` (mod icon: a 32×32 pixel drawing scaled to 512×512, also shown in the README), `lang/en_us.json` (legacy keys only), `textures/gui/sprites/` (`trash_can.png`, `controls.png`) |
 | `src/gametest/` | Client game test that takes the screenshots (see below) |
 | `docs/component-audit.md` | Status of every data component editor; keep it in sync when an editor or studio changes |
 | `docs/screenshots/` | README images, generated — don't edit by hand |

@@ -460,11 +460,9 @@ public class MapMarkerStudioScreen extends Screen {
 			int n = selection.size();
 			List<Component> tip = new ArrayList<>();
 			tip.add(Component.literal(Choices.pretty(Choices.shortId(Choices.id(types.get(hover))))));
-			tip.add(Component.literal(n > 1 ? "Click: use for the " + n + " selected markers"
-					: n == 1 ? "Click: use for the selected marker" : "Click: add a marker with this icon")
-				.withStyle(net.minecraft.ChatFormatting.GRAY));
-			tip.add(Component.literal("Drag onto the map: new marker there").withStyle(net.minecraft.ChatFormatting.GRAY));
-			g.setComponentTooltipForNextFrame(this.font, tip, mouseX, mouseY);
+			HelpText.show(g, this.font, tip, (n > 1 ? "Click: Use for the " + n + " selected markers"
+					: n == 1 ? "Click: Use for the selected marker" : "Click: Add a marker with this icon")
+				+ "\nDrag: Drag it onto the map for a new marker there", mouseX, mouseY);
 		}
 	}
 

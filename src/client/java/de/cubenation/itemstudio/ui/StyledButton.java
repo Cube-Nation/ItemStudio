@@ -44,6 +44,14 @@ public class StyledButton extends AbstractButton {
 		return this;
 	}
 
+	private String help;
+
+	/** Tooltip in the format of {@link HelpText}, with drawn keys and mice. */
+	public StyledButton withHelp(String help) {
+		this.help = help;
+		return this;
+	}
+
 	private java.util.function.IntConsumer wheelHandler;
 
 	/** Mouse wheel over the button calls {@code handler} with -1 (wheel up) or +1 (wheel down). */
@@ -190,6 +198,7 @@ public class StyledButton extends AbstractButton {
 			graphics.setTooltipForNextFrame(f, TooltipFit.split(f, tooltipAbove, 220), (screenW, screenH, mx, my, tw, th) ->
 				new org.joml.Vector2i(Math.max(4, Math.min(bx, screenW - tw - 4)), Math.max(4, by - th - 6)), mouseX, mouseY, false);
 		}
+		if (help != null && this.isHovered()) HelpText.show(graphics, Minecraft.getInstance().font, java.util.List.of(), help, mouseX, mouseY);
 		int x = this.getX();
 		int y = this.getY();
 		int w = this.getWidth();

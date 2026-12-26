@@ -103,21 +103,20 @@ public final class ItemPalette {
 			libraryTab = false;
 			rebuildSlots();
 			rebuild.run();
-		}).setHighlighted(!searchTab && !lib).withTooltipText("Your inventory: click takes a copy, putting an item in writes it there (Creative or OP)"));
+		}).setHighlighted(!searchTab && !lib).withHelp("## Your inventory\nClick: Take a copy\nDrop: Place an item to put it in (Creative or OP)"));
 		add.accept(new StyledButton(x + tabW + 2, y, searchW, 15, Component.literal(searchL), () -> {
 			searchTab = true;
 			focusSearch = true;
 			rebuildSlots();
 			rebuild.run();
-		}).setHighlighted(searchTab).withTooltipText("Search: all items, like the creative search tab. Click takes one, middle-click a full stack"));
+		}).setHighlighted(searchTab).withHelp("## Search\nAll items, like the creative search tab\nClick: Take one\nMiddle-click: Take a full stack"));
 		if (!noLibrary) {
 			add.accept(new StyledButton(x + tabW + searchW + 4, y, libW, 15, Component.literal(libL), () -> {
 				searchTab = false;
 				libraryTab = true;
 				rebuildSlots();
 				rebuild.run();
-			}).setHighlighted(lib).withTooltipText("Library: your folders of saved items (kept across sessions and servers). Click picks an item up, "
-				+ "putting an item here saves it"));
+			}).setHighlighted(lib).withHelp("## Library\nYour saved items, kept across sessions and servers\nClick: Pick an item up\nDrop: Place to save a copy"));
 		}
 		board.toggleBin = () -> {
 			binOpen = !binOpen;
@@ -168,8 +167,7 @@ public final class ItemPalette {
 		board.clear(SlotBoard.Kind.BIN);
 		board.popup(0, 0, 0, 0);
 		board.add(SlotBoard.Kind.TRASH, -1, trashX, y - 2, () -> ItemStack.EMPTY, st -> false).emptyTip =
-			"Trash can\nWith an item on the cursor: destroy it (right-click: one). From your inventory it is removed there too.\n"
-				+ "Empty cursor: " + (binOpen ? "close" : "open") + " the recently deleted items, to get one back";
+			binOpen ? null : "## Trash can\nClick: Show deleted items\nDrop: Place to delete";
 		if (binOpen) buildPopup();
 		if (showLibrary()) return;
 		if (searchTab) {
@@ -195,10 +193,10 @@ public final class ItemPalette {
 	/** Popup with the recently deleted items, opening upwards from the trash can (downwards if there is no room). */
 	private void buildPopup() {
 		popCols = Math.max(1, Math.min(9, (w - 10) / SlotBoard.CELL));
-		int room = y - 4 - popupTop - 20;
+		int room = y - 4 - popupTop - 26;
 		popRows = Math.max(1, Math.min(3, room / SlotBoard.CELL));
 		int pw = popCols * SlotBoard.CELL + 10;
-		int ph = 16 + popRows * SlotBoard.CELL + 5;
+		int ph = 16 + popRows * SlotBoard.CELL + 14;
 		popX = Math.max(x, trashX + SlotBoard.CELL - pw);
 		popY = room >= SlotBoard.CELL ? y - 4 - ph : y + 16;
 		board.popup(popX, popY, pw, ph);
@@ -279,6 +277,7 @@ public final class ItemPalette {
 		if (!binOpen) return;
 		int pw = popCols * SlotBoard.CELL + 10;
 		g.text(font, "Recently deleted", popX + 5, popY + 4, 0xFFFCA5A5);
+		SlotBoard.deletedNote(g, font, popX + 5, popY + 15 + popRows * SlotBoard.CELL + 4, pw - 8);
 		int total = (SlotBoard.DESTROYED.size() + popCols - 1) / popCols;
 		if (SlotBoard.DESTROYED.isEmpty()) {
 			g.centeredText(font, "Nothing deleted yet", popX + pw / 2, popY + 15 + popRows * SlotBoard.CELL / 2 - 4, 0xFF94A3B8);

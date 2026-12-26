@@ -592,6 +592,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		return workingStack.has(DataComponents.MAX_DAMAGE);
 	}
 
+	/** Why the count is locked, or null: then the header draws the controls. */
 	private net.minecraft.client.gui.components.Tooltip countTooltip() {
 		if (countLocked()) {
 			return net.minecraft.client.gui.components.Tooltip.create(Component.literal(
@@ -599,11 +600,7 @@ public class ItemComponentInspectorScreen extends Screen {
 					+ "Damageable items can't stack: the max_damage component forces a stack size of 1.\n"
 					+ "Remove max_damage to change the count."));
 		}
-		return net.minecraft.client.gui.components.Tooltip.create(Component.literal(
-			"Stack count (max stack size: " + Math.max(1, workingStack.getMaxStackSize()) + ")\n"
-				+ "Scroll: change the count (scroll again at the max to go above it)\n"
-				+ "Right-click: fill to max stack size\n"
-				+ "Above the max (up to 99): Enter, right-click or Apply raises max_stack_size"));
+		return null;
 	}
 
 	/** Small padlock in the right part of the count box while the count is locked. */
@@ -1236,8 +1233,14 @@ public class ItemComponentInspectorScreen extends Screen {
 		if (iconHovered) {
 			List<Component> tip = new ArrayList<>(TextPreview.tooltip(workingStack));
 			tip.add(Component.empty());
-			tip.add(Component.literal("Click: change how the item looks (item_model)").withStyle(net.minecraft.ChatFormatting.AQUA));
-			graphics.setComponentTooltipForNextFrame(this.font, tip, mouseX, mouseY);
+			HelpText.show(graphics, this.font, tip, "Click: Change how the item looks (item_model)", mouseX, mouseY);
+		}
+
+		if (headerCountBox != null && headerCountBox.isHovered() && !countLocked()) {
+			HelpText.show(graphics, this.font, List.of(), "## Stack count (max stack size " + Math.max(1, workingStack.getMaxStackSize()) + ")\n"
+				+ "Wheel: Change the count (scroll again at the max to go above it)\n"
+				+ "Right-click: Fill to the max stack size\n"
+				+ "Above the max (up to 99) Enter, right-click or Apply raises max_stack_size", mouseX, mouseY);
 		}
 
 		int py = panelY + 13;
@@ -1256,13 +1259,9 @@ public class ItemComponentInspectorScreen extends Screen {
 		String titleStr = trimText(workingStack.getHoverName().getString(), maxTextW);
 		graphics.text(this.font, titleStr, ix + 26, panelY + 10, COL_TEXT_PRIMARY);
 		if (isOverTitle(mouseX, mouseY)) {
-			List<net.minecraft.util.FormattedCharSequence> tip = new ArrayList<>();
-			// the full name (wrapped) when the header cuts it
-			if (this.font.width(workingStack.getHoverName().getString()) > maxTextW) {
-				tip.addAll(this.font.split(workingStack.getHoverName(), Math.min(260, this.width - 40)));
-			}
-			tip.add(Component.literal("Right-click to rename").withStyle(net.minecraft.ChatFormatting.GRAY).getVisualOrderText());
-			graphics.setTooltipForNextFrame(this.font, tip, mouseX, mouseY);
+			// the full name when the header cuts it
+			boolean cut = this.font.width(workingStack.getHoverName().getString()) > maxTextW;
+			HelpText.show(graphics, this.font, cut ? List.of(workingStack.getHoverName()) : List.of(), "Right-click: Rename it", mouseX, mouseY);
 		}
 		String idStr = itemId.toString();
 		graphics.text(this.font, trimText(idStr, maxTextW), ix + 26, panelY + 24, COL_TEXT_MUTED);

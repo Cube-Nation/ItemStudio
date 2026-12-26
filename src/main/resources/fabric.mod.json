@@ -9,6 +9,7 @@
 		"Cube-Nation"
 	],
 	"license": "MIT",
+	"icon": "assets/itemstudio/icon.png",
 	"environment": "client",
 	"entrypoints": {
 		"client": [
