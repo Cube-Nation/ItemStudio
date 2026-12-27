@@ -41,7 +41,7 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 ./gradlew.bat build                 # compile + jar (compiler messages may be German: "Fehler")
 ./gradlew.bat runClient             # dev client
 ./gradlew.bat runClientGameTest     # screenshot test, opens a Minecraft window (~1 min)
-./gradlew.bat runClientGameTest -Pshots=entity,pose -Psizes=427   # only shots whose name contains a word, only these GUI widths (800/480/427)
+./gradlew.bat runClientGameTest -Pshots=entity,pose   # only shots whose name contains a word, in 427×240; other GUI widths with -Psizes=800,427 (800/480/427)
 ./gradlew.bat runClientGameTest -Pshots=fields    # regression check after a Minecraft update (see below)
 ./gradlew.bat runClientGameTest -Pshots=preview   # entity preview: drag to turn, mannequin skin (needs internet)
 ./gradlew.bat runClientGameTest -Pshots=slots     # slot controls (shadow, trash can) and the inventory tools in a chest (Delete key, Ctrl/Shift + middle click)
@@ -57,15 +57,18 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 ## Screenshots
 
 `src/gametest/java/de/cubenation/itemstudio/gametest/ScreenshotTest.java` creates a test world, gives itself a sample item
-and opens the main screens (Map Marker Studio in a second world with real terrain), saving a PNG of each for three GUI sizes (`Profile`):
+and opens the main screens (Map Marker Studio in a second world with real terrain), saving a PNG of each in the wanted GUI sizes (`Profile`):
 
 - 800×450 → `build/run/clientGameTest/screenshots/` (README images)
-- 480×270 (1080p at auto GUI scale) and 427×240 (minimum) → `.../screenshots/layout/<size>/`
+- 427×240 (minimum, where layouts break first) and 480×270 (1080p at auto GUI scale, only with `-Psizes=480`) → `.../screenshots/layout/<size>/`
 
 It is **not** part of `build` and is only run by hand after deliberate UI changes. After a UI change:
-1. Run `runClientGameTest` (tell the user a Minecraft window will open; clicking into it can break the run).
-2. Look at the `layout/` images for overlaps or clipped text and fix them.
-3. Run `updateScreenshots` and commit the changed `docs/screenshots/*.png` together with the UI change.
+1. Take as few images as possible: only the changed screen with `-Pshots=<name>` (427×240). For a change in a shared widget one
+   or two typical screens are enough; for wording or tooltips no image is needed if the text clearly fits. Tell the user a
+   Minecraft window will open; clicking into it can break the run.
+2. Look at the images for overlaps or clipped text and fix them.
+3. If a README image changed visibly, take just that one with `-Psizes=800` (or `800,427` in step 1 right away), run
+   `updateScreenshots` and commit it together with the UI change. A run of everything is only for big redesigns.
 
 To show a new screen in the README, add a `show.take("name", () -> screen)` call in `shootAll` and reference
 `docs/screenshots/name.png` in `README.md`. Private fields can be set by reflection (see `inspector(...)`).

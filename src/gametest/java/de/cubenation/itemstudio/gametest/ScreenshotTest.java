@@ -75,7 +75,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 /**
- * Opens the main screens in a test world and saves a screenshot of each, once per {@link Profile}.
+ * Opens the main screens in a test world and saves a screenshot of each, once per wanted {@link Profile}.
  * The README profile goes to screenshots/ (copied to docs/screenshots by ./gradlew updateScreenshots); the
  * other profiles go to screenshots/layout/&lt;name&gt;/ to check the layout on smaller GUI sizes.
  * Run: ./gradlew runClientGameTest. Opens a Minecraft window for about a minute; don't click into it.
@@ -93,7 +93,8 @@ public class ScreenshotTest implements FabricClientGameTest {
 
 	/**
 	 * Optional filters, set by Gradle: {@code -Pshots=entity,pose} takes only screenshots whose name contains one of
-	 * the words, {@code -Psizes=427} only the matching sizes (800, 480, 427). Without them everything is taken.
+	 * the words, {@code -Psizes=427} only the matching sizes (800, 480, 427). Without sizes, single screenshots are only
+	 * taken in the smallest one (where the layout breaks first), and everything in 800 (README) and 427.
 	 */
 	private static final List<String> SHOTS = filter("itemstudio.shots");
 	private static final List<String> SIZES = filter("itemstudio.sizes");
@@ -113,7 +114,8 @@ public class ScreenshotTest implements FabricClientGameTest {
 	}
 
 	private static List<Profile> profiles() {
-		return PROFILES.stream().filter(p -> SIZES.isEmpty() || SIZES.stream().anyMatch(p.label()::contains)).toList();
+		List<String> sizes = !SIZES.isEmpty() ? SIZES : SHOTS.isEmpty() ? List.of("800x", "427x") : List.of("427x");
+		return PROFILES.stream().filter(p -> sizes.stream().anyMatch(p.label()::contains)).toList();
 	}
 
 	private static final List<Profile> PROFILES = List.of(
@@ -259,6 +261,40 @@ public class ScreenshotTest implements FabricClientGameTest {
 		show.take("inspector_copy", () -> {
 			de.cubenation.itemstudio.ComponentClipboard.copy(sword.getComponentsPatch(), Minecraft.getInstance().level.registryAccess());
 			return inspector(sword, DataComponents.ATTRIBUTE_MODIFIERS);
+		});
+		// ticked components with their footer buttons, every badge of the list
+		show.take("inspector_ticked", () -> {
+			de.cubenation.itemstudio.ComponentClipboard.copy(sword.getComponentsPatch(), Minecraft.getInstance().level.registryAccess());
+			ItemStack stack = sword.copy();
+			stack.remove(DataComponents.BREAK_SOUND);
+			Screen screen = inspector(stack, DataComponents.ATTRIBUTE_MODIFIERS);
+			try {
+				Field f = ItemComponentInspectorScreen.class.getDeclaredField("multiSelectedTypes");
+				f.setAccessible(true);
+				f.set(screen, new java.util.LinkedHashSet<>(java.util.List.of(DataComponents.ATTRIBUTE_MODIFIERS, DataComponents.ENCHANTMENTS, DataComponents.LORE)));
+			} catch (ReflectiveOperationException e) {
+				throw new RuntimeException(e);
+			}
+			return screen;
+		});
+		// tooltip of the first row's badge, with the default value
+		show(context, p, dir, "inspector_badge", () -> inspector(sword, DataComponents.ATTRIBUTE_MODIFIERS), () -> {
+			double[] at = context.computeOnClient(mc -> {
+				try {
+					int[] list = new int[3];
+					String[] names = {"listX", "listW", "listY"};
+					for (int i = 0; i < 3; i++) {
+						Field f = ItemComponentInspectorScreen.class.getDeclaredField(names[i]);
+						f.setAccessible(true);
+						list[i] = f.getInt(mc.gui.screen());
+					}
+					double scale = mc.getWindow().getGuiScale();
+					return new double[]{(list[0] + list[1] - 11) * scale, (list[2] + 8) * scale};
+				} catch (ReflectiveOperationException e) {
+					throw new RuntimeException(e);
+				}
+			});
+			context.getInput().setCursorPos(at[0], at[1]);
 		});
 		show.take("inspector_copy_snbt", () -> {
 			Screen screen = inspector(sword, DataComponents.ATTRIBUTE_MODIFIERS);

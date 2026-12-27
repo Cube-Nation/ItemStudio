@@ -40,7 +40,7 @@
   "ici.button.ui_mode": "UI Mode",
   "ici.button.snbt_mode": "SNBT",
   "ici.button.snbt_toggle.tooltip": "Switch between the modular UI editor and raw SNBT.",
-  "ici.button.reset_all": "Reset",
+  "ici.button.reset_all": "Reset Changes",
   "ici.button.reset_all.tooltip": "Discard all unsaved changes and restore the original item.",
   "ici.button.copy_give": "Copy /give",
   "ici.button.copy_give.tooltip": "Copies the full /give @s command (e.g. for command blocks).",

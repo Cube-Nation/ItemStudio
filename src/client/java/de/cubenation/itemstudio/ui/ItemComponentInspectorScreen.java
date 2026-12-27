@@ -65,6 +65,8 @@ public class ItemComponentInspectorScreen extends Screen {
 
 	private DataComponentType<?> selectedType = null;
 	private Set<DataComponentType<?>> multiSelectedTypes = new LinkedHashSet<>();
+	/** Left part of a list row (the checkbox) where a click ticks the component. */
+	private static final int CHECK_ZONE = 18;
 	private int lastClickedRowIdx = -1;
 	private ComponentEditorModule activeModule = null;
 	private ComponentEditorModule.EditorContext activeModuleCtx = null;
@@ -97,10 +99,30 @@ public class ItemComponentInspectorScreen extends Screen {
 	) {
 	}
 
+	/** How a component differs from the plain item; everything but DEFAULT gets a badge in its row. */
 	private enum RowKind {
-		MODIFIED,
-		REMOVED,
-		DEFAULT
+		ADDED("Added", "+", COL_OK, "Not on the plain item"),
+		CHANGED("Changed", "✎", COL_WARN, "Differs from the plain item"),
+		REMOVED("Removed", "✕", COL_ERROR, "Only the plain item has it"),
+		DEFAULT("", "", 0, "");
+
+		final String label;
+		/** For a narrow list. */
+		final String symbol;
+		final int color;
+		final String tooltip;
+
+		RowKind(String label, String symbol, int color, String tooltip) {
+			this.label = label;
+			this.symbol = symbol;
+			this.color = color;
+			this.tooltip = tooltip;
+		}
+
+		/** Added and changed ones together, then the removed ones, then the rest. */
+		int order() {
+			return this == ADDED ? CHANGED.ordinal() : ordinal();
+		}
 	}
 
 	public ItemComponentInspectorScreen(Screen parent, ItemStack stack, SyncHandler.SlotTarget slotTarget) {
@@ -949,9 +971,13 @@ public class ItemComponentInspectorScreen extends Screen {
 		// the library sits at the right end, the copy buttons share the room up to it
 		int libraryX = panelX + panelW - 8 - 22;
 		boolean tight = panelW < 480;
-		int resetW = tight ? 50 : 80, giveW = tight ? 66 : 80;
-		resetBtn = new StyledButton(bx, fy, resetW, 20, Component.translatable("ici.button.reset_all"), () -> {
+		Component giveLabel = tight ? Component.literal("/give") : Component.translatable("ici.button.copy_give");
+		int giveW = tight ? btnW(giveLabel) : 80;
+		Component resetLabel = Component.translatable("ici.button.reset_all");
+		int resetW = btnW(resetLabel);
+		resetBtn = new StyledButton(bx, fy, resetW, 20, resetLabel, () -> {
 			workingStack = originalStack.copy();
+			multiSelectedTypes.clear();
 			showToast(Component.translatable("ici.toast.reverted").getString(), false);
 			rebuild();
 		}, COL_WARN).withTooltipComponent(Component.translatable("ici.button.reset_all.tooltip"));
@@ -959,41 +985,77 @@ public class ItemComponentInspectorScreen extends Screen {
 		this.addRenderableWidget(resetBtn);
 		bx += resetW + 4;
 
-		this.addRenderableWidget(
-			new StyledButton(bx, fy, giveW, 20, Component.translatable("ici.button.copy_give"), () -> {
+		// a component that is gone from the item has no row any more to untick it
+		DataComponentPatch.SplitResult patch = workingStack.getComponentsPatch().split();
+		multiSelectedTypes.removeIf(type -> !workingStack.has(type) && !patch.removed().contains(type));
+		int multiCount = multiSelectedTypes.size();
+
+		// a narrow window needs the room for the buttons of the ticked components
+		if (!tight || multiCount == 0) {
+			this.addRenderableWidget(new StyledButton(bx, fy, giveW, 20, giveLabel, () -> {
 				HolderLookup.Provider registries = getRegistries();
 				if (registries != null) {
 					String cmd = ComponentCodecHelper.buildGiveCommand(workingStack, registries);
 					this.minecraft.keyboardHandler.setClipboard(cmd);
 					showToast(Component.translatable("ici.toast.copied_give").getString(), false);
 				}
-			}).withTooltipComponent(Component.translatable("ici.button.copy_give.tooltip"))
-		);
-		bx += giveW + 4;
+			}).withTooltipComponent(Component.translatable("ici.button.copy_give.tooltip")));
+			bx += giveW + 4;
+		}
 
-		// Component clipboard: Copy <selected component> or Copy (N selected), Copy All, Paste (M)
+		// Component clipboard: Copy <open component> and Copy All, or the actions for the ticked ones; Paste (M)
 		int pasteW = ComponentClipboard.isEmpty() ? 0 : 66;
-		int multiCount = multiSelectedTypes != null ? multiSelectedTypes.size() : 0;
-		if (multiCount > 1) {
-			Set<DataComponentType<?>> types = multiSelectedTypes;
+		if (multiCount > 0) {
+			Set<DataComponentType<?>> types = Set.copyOf(multiSelectedTypes);
+			// the names, since a filter can hide ticked rows
+			String names = multiSelectedTypes.stream().map(ComponentCodecHelper::getShortComponentId)
+				.collect(java.util.stream.Collectors.joining(", "));
 			bx += copyButton(bx, fy, 56, "Copy (" + multiCount + ")", COL_OK,
-				"Copy the " + multiCount + " selected components, to paste them onto another item", () -> buildPatchForTypes(types)) + 4;
+				"Copy the ticked components, to paste them onto another item:\n" + names, () -> buildPatchForTypes(types)) + 4;
+			Component removeLabel = Component.literal("Remove (" + multiCount + ")");
+			int removeW = btnW(removeLabel);
+			this.addRenderableWidget(new StyledButton(bx, fy, removeW, 20, removeLabel, () -> {
+				types.forEach(workingStack::remove);
+				multiSelectedTypes.clear();
+				showToast("Removed " + types.size() + (types.size() == 1 ? " component." : " components."), false);
+				rebuild();
+			}, COL_ERROR).withTooltipText("Remove the ticked components from the item:\n" + names));
+			bx += removeW + 4;
+
+			// the short label, or no Paste, where the room up to the library is too small
+			Component defaultLabel = Component.literal("Reset Default (" + multiCount + ")");
+			Component defaultShort = Component.literal("Reset (" + multiCount + ")");
+			int room = libraryX - 4 - bx;
+			if (btnW(defaultShort) + pasteW > room) pasteW = 0;
+			if (btnW(defaultLabel) + pasteW > room) defaultLabel = defaultShort;
+			int defaultW = btnW(defaultLabel);
+			StyledButton defaultBtn = new StyledButton(bx, fy, defaultW, 20, defaultLabel, () -> {
+				types.forEach(this::resetComponentToDefault);
+				multiSelectedTypes.clear();
+				showToast(Component.translatable("ici.toast.reset_default").getString(), false);
+				rebuild();
+			}, COL_WARN).withTooltipText("Give the ticked components the values of the plain item; added ones are removed:\n" + names);
+			defaultBtn.active = types.stream().anyMatch(type -> patch.added().has(type) || patch.removed().contains(type));
+			this.addRenderableWidget(defaultBtn);
+			bx += defaultW + 4;
 		} else if (selectedType != null && !addPickerOpen) {
 			DataComponentType<?> type = selectedType;
 			String name = ComponentCodecHelper.getShortComponentId(type);
 			Component label = Component.literal("Copy " + name);
 			int room = libraryX - 4 - bx - 60 - pasteW;
 			bx += copyButton(bx, fy, Math.min(btnW(label), room), label.getString(), COL_OK,
-				"Copy only " + name + ", to paste it onto another item (Ctrl+Click or Shift+Click in the list picks several)",
+				"Copy only " + name + ", to paste it onto another item (tick several in the list to copy them together)",
 				() -> buildPatchForTypes(Set.of(type))) + 4;
 		}
-		bx += copyButton(bx, fy, 56, "Copy All", 0, "Copy all custom components, to paste them onto another item "
-			+ "(Ctrl+Click or Shift+Click in the list picks some)", () -> workingStack.getComponentsPatch()) + 4;
+		if (multiCount == 0) {
+			bx += copyButton(bx, fy, 56, "Copy All", 0, "Copy all custom components, to paste them onto another item "
+				+ "(tick some in the list to copy only those)", () -> workingStack.getComponentsPatch()) + 4;
+		}
 
 		if (pasteW > 0) {
 			int n = ComponentClipboard.size();
 			this.addRenderableWidget(
-				new StyledButton(bx, fy, 62, 20, Component.literal("Paste (" + n + ")"), () -> {
+				new StyledButton(bx, fy, Math.min(62, libraryX - 4 - bx), 20, Component.literal("Paste (" + n + ")"), () -> {
 					// rebuilt from data against the current server's registries (see ComponentClipboard)
 					java.util.List<String> failed = new java.util.ArrayList<>();
 					workingStack.applyComponents(ComponentClipboard.toPatch(getRegistries(), failed));
@@ -1125,7 +1187,8 @@ public class ItemComponentInspectorScreen extends Screen {
 				kind = RowKind.REMOVED;
 				preview = "(removed)";
 			} else {
-				kind = split.added().has(type) ? RowKind.MODIFIED : RowKind.DEFAULT;
+				kind = !split.added().has(type) ? RowKind.DEFAULT
+					: workingStack.getPrototype().has(type) ? RowKind.CHANGED : RowKind.ADDED;
 				Object val = workingStack.get(type);
 				if (val != null && registries != null && type.codec() != null) {
 					preview = ComponentCodecHelper.encodeToSnbt(type, val, registries);
@@ -1136,7 +1199,7 @@ public class ItemComponentInspectorScreen extends Screen {
 			rows.add(new ComponentRow(type, shortId, preview, kind));
 		}
 
-		rows.sort(Comparator.comparingInt((ComponentRow r) -> r.kind().ordinal()).thenComparing(ComponentRow::shortId));
+		rows.sort(Comparator.comparingInt((ComponentRow r) -> r.kind().order()).thenComparing(ComponentRow::shortId));
 		visibleRows = rows;
 	}
 
@@ -1305,25 +1368,59 @@ public class ItemComponentInspectorScreen extends Screen {
 					} else if (hovered) {
 						graphics.fill(listX, y, listX + listW, y + LIST_ROW_H - 1, COL_BG_ROW_HOVER);
 					}
-					if (multiSel) {
-						graphics.text(this.font, "✓", listX + listW - 14, y + 9, COL_ACCENT);
-					}
+					drawCheckbox(graphics, listX + 5, y + 9, multiSel, hovered && mouseX < listX + CHECK_ZONE);
 
-					int dotColor = switch (row.kind()) {
-						case MODIFIED -> COL_OK;
-						case REMOVED -> COL_ERROR;
-						case DEFAULT -> COL_MUTED;
-					};
-					String prefix = row.kind() == RowKind.REMOVED ? "!" : "";
-					graphics.fill(listX + 4, y + 6, listX + 7, y + 14, dotColor);
-					graphics.text(this.font, trimText(prefix + row.shortId(), listW - 16), listX + 11, y + 4, COL_TEXT_PRIMARY);
-					graphics.text(this.font, trimText(row.preview(), listW - 16), listX + 11, y + 15, COL_MUTED);
+					int nameW = listW - CHECK_ZONE - 6;
+					if (row.kind() != RowKind.DEFAULT) {
+						nameW -= drawBadge(graphics, row, listX + listW - 6, y + 2, hovered, mouseX, mouseY) + 4;
+					}
+					graphics.text(this.font, trimText(row.shortId(), nameW), listX + CHECK_ZONE + 1, y + 4, COL_TEXT_PRIMARY);
+					graphics.text(this.font, trimText(row.preview(), listW - CHECK_ZONE - 6), listX + CHECK_ZONE + 1, y + 15, COL_MUTED);
 				}
 				y += LIST_ROW_H;
 			}
 		}
 		graphics.disableScissor();
 		drawScrollbar(graphics, listX + listW - 3, listY + 2, listH - 4, listScroll, maxScroll);
+	}
+
+	/** The badge of a row, ending at right; returns its width. */
+	private int drawBadge(GuiGraphicsExtractor g, ComponentRow row, int right, int y, boolean rowHovered, int mouseX, int mouseY) {
+		RowKind kind = row.kind();
+		String text = listW < 200 ? kind.symbol : kind.label;
+		int w = this.font.width(text) + 6;
+		int x = right - w;
+		StudioScreen.drawPanel(g, x, y, w, 12, (kind.color & 0xFFFFFF) | 0x33000000, (kind.color & 0xFFFFFF) | 0x88000000);
+		g.text(this.font, text, x + 3, y + 2, kind.color);
+		if (rowHovered && mouseX >= x && mouseX < right && mouseY >= y && mouseY < y + 12) {
+			HelpText.show(g, this.font, List.of(), badgeTooltip(row), mouseX, mouseY);
+		}
+		return w;
+	}
+
+	/** What the badge means: the value of the plain item, which Reset Default brings back. */
+	private String badgeTooltip(ComponentRow row) {
+		String heading = "## " + row.kind().label + "\n";
+		Object plain = workingStack.getPrototype().get(row.type());
+		HolderLookup.Provider registries = getRegistries();
+		if (plain == null || registries == null) return heading + row.kind().tooltip;
+		String value = row.type().codec() == null ? String.valueOf(plain) : ComponentCodecHelper.encodeToSnbt(row.type(), plain, registries);
+		value = switch (value) {
+			case "{}", "[]", "\"\"" -> "(empty)";
+			// about three lines
+			default -> trimText(value.replace('\n', ' ').replace("\"minecraft:", "\""), 540);
+		};
+		return heading + "*Default: " + value;
+	}
+
+	/** A 9x9 checkbox; the check mark is drawn in pixels because the font's one looks thin. */
+	private static void drawCheckbox(GuiGraphicsExtractor g, int x, int y, boolean checked, boolean hovered) {
+		StudioScreen.drawPanel(g, x, y, 9, 9, checked ? COL_BLUE : 0xFF0B1120, hovered ? COL_TEXT_PRIMARY : checked ? COL_HEADING : COL_MUTED);
+		if (!checked) return;
+		int[] top = {4, 5, 4, 3, 2};
+		for (int i = 0; i < top.length; i++) {
+			g.fill(x + 2 + i, y + top[i], x + 3 + i, y + top[i] + 2, 0xFFFFFFFF);
+		}
 	}
 
 	private void renderEditorHeader(GuiGraphicsExtractor graphics) {
@@ -1445,6 +1542,16 @@ public class ItemComponentInspectorScreen extends Screen {
 				if (idx >= 0 && idx < visibleRows.size()) {
 					this.setFocused(null);
 					DataComponentType<?> clickedType = visibleRows.get(idx).type();
+					boolean onCheckbox = mouseX < listX + CHECK_ZONE;
+					if (onCheckbox && !event.hasShiftDown()) {
+						// ticking only collects components, the open editor stays
+						if (!multiSelectedTypes.remove(clickedType)) {
+							multiSelectedTypes.add(clickedType);
+						}
+						lastClickedRowIdx = idx;
+						rebuild();
+						return true;
+					}
 					if (event.hasControlDownWithQuirk()) {
 						if (multiSelectedTypes.isEmpty() && selectedType != null) {
 							multiSelectedTypes.add(selectedType);
