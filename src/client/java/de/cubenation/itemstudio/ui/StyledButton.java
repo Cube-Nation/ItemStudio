@@ -52,6 +52,29 @@ public class StyledButton extends AbstractButton {
 		return this;
 	}
 
+	/** Under the mouse, or reached with the keyboard: a click with the mouse alone doesn't leave a widget lit. */
+	static boolean lit(net.minecraft.client.gui.components.AbstractWidget widget) {
+		return widget.isHovered() || widget.isFocused() && Minecraft.getInstance().getLastInputType().isKeyboard();
+	}
+
+	private boolean controlsIcon;
+
+	/** The mouse icon that lists the controls while hovered, as next to inventories: there is nothing to click. */
+	public StyledButton asControlsIcon() {
+		this.controlsIcon = true;
+		return this;
+	}
+
+	@Override
+	public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
+		return !controlsIcon && super.mouseClicked(event, doubleClick);
+	}
+
+	@Override
+	public net.minecraft.client.gui.ComponentPath nextFocusPath(net.minecraft.client.gui.navigation.FocusNavigationEvent event) {
+		return controlsIcon ? null : super.nextFocusPath(event);
+	}
+
 	private java.util.function.IntConsumer wheelHandler;
 
 	/** Mouse wheel over the button calls {@code handler} with -1 (wheel up) or +1 (wheel down). */
@@ -212,7 +235,7 @@ public class StyledButton extends AbstractButton {
 		} else if (highlighted) {
 			bg = 0x553B82F6;
 			border = accentColor != 0 ? accentColor : BORDER_HOVER;
-		} else if (this.isHoveredOrFocused()) {
+		} else if (lit(this)) {
 			bg = BG_HOVER;
 			border = accentColor != 0 ? accentColor : BORDER_HOVER;
 		} else {
@@ -229,14 +252,14 @@ public class StyledButton extends AbstractButton {
 		Font font = Minecraft.getInstance().font;
 		int textColor = this.active ? 0xFFF8FAFC : 0xFF64748B;
 		int textY = y + (h - 8) / 2;
-		int iconColor = this.active ? (this.isHoveredOrFocused() ? 0xFFFFFFFF : 0xFFCBD5E1) : 0xFF64748B;
+		int iconColor = this.active ? (lit(this) ? 0xFFFFFFFF : 0xFFCBD5E1) : 0xFF64748B;
 		if (dropdownArrow) {
 			// label area ends before the divider; chevron centered in the 14 px on the right
 			int divX = x + w - 15;
 			graphics.fill(divX, y + 4, divX + 1, y + h - 4, 0x40FFFFFF);
 			int cw = ICON_CHEVRON[0].length();
 			drawPixels(graphics, ICON_CHEVRON, divX + 1 + (14 - cw) / 2, y + (h - ICON_CHEVRON.length) / 2,
-				this.active ? (this.isHoveredOrFocused() ? 0xFFFFFFFF : 0xFF94A3B8) : 0xFF64748B);
+				this.active ? (lit(this) ? 0xFFFFFFFF : 0xFF94A3B8) : 0xFF64748B);
 			w -= 15;
 		}
 		if (itemIcon != null) {
@@ -249,7 +272,9 @@ public class StyledButton extends AbstractButton {
 			x += 18;
 			w -= 18;
 		}
-		if (pixelIcon != null) {
+		if (controlsIcon) {
+			de.cubenation.itemstudio.ContainerTools.controlsIcon(graphics, x + (w - 16) / 2, y + (h - 16) / 2);
+		} else if (pixelIcon != null) {
 			drawPixels(graphics, pixelIcon, x + (w - pixelIcon[0].length()) / 2, y + (h - pixelIcon.length) / 2, iconColor);
 		} else if (rawLabel != null) {
 			net.minecraft.util.FormattedCharSequence seq = net.minecraft.util.FormattedCharSequence.forward(rawLabel, net.minecraft.network.chat.Style.EMPTY);

@@ -1448,7 +1448,7 @@ public final class LibraryPanel {
 				help(g, mx, my, "## Import\nAdd an exported folder or item, or a /give command, from the clipboard or a text file");
 				return;
 			}
-			help(g, mx, my, s == folders.size() ? "## New folder\nEmpty or from your inventory" : "## " + folders.get(s).name + "\nClick: Open this folder\n"
+			help(g, mx, my, s == folders.size() ? "## New folder\nEmpty or from your inventory" : "## " + folders.get(s).name + "\n"
 				+ (Library.isVanilla(folders.get(s)) ? "Minecraft's own saved hotbars. Changes here change them too." : "Drop: Place to save a copy here\nRight-click: More options"));
 			return;
 		}
@@ -1504,7 +1504,7 @@ public final class LibraryPanel {
 		}
 		List<ClientTooltipComponent> parts = new ArrayList<>();
 		for (FormattedCharSequence line : lines) parts.add(ClientTooltipComponent.create(line));
-		parts.addAll(HelpText.parts(font(), (st.isEmpty() ? "" : "Click: Pick it up\n") + "Right-click: Edit and more", 240));
+		parts.addAll(HelpText.parts(font(), "Right-click: Edit and more", 240));
 		ContainerTools.tooltipParts(g, font(), parts, mx, my);
 	}
 
@@ -1515,7 +1515,6 @@ public final class LibraryPanel {
 	/** The controls, for help tooltips. */
 	public static final String HELP = "## Item library\n"
 		+ "Drop: Place to save a copy\n"
-		+ "Click: Move or copy it\n"
 		+ "Shift + Click: Copy to inventory\n"
 		+ "Right-click: Edit and more\n"
 		+ "Q / Delete: Delete it\n"

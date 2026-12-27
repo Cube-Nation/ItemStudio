@@ -297,7 +297,7 @@ public final class ContainerTools {
 			if (!shown(mc)) return;
 			boolean hover = covers(mc, mx, my);
 			if (hover || ModConfig.get().containerTrash != 1) button(g, x(), y(), hover, false, 0);
-			g.blitSprite(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, CONTROLS, x() + 1, y() + 1, 16, 16);
+			controlsIcon(g, x() + 1, y() + 1);
 		}
 
 		void render(Minecraft mc, GuiGraphicsExtractor g, int mx, int my) {
@@ -804,6 +804,11 @@ public final class ContainerTools {
 	private static final net.minecraft.resources.Identifier TRASH_CAN = net.minecraft.resources.Identifier.fromNamespaceAndPath("itemstudio", "trash_can");
 
 	private static final net.minecraft.resources.Identifier CONTROLS = net.minecraft.resources.Identifier.fromNamespaceAndPath("itemstudio", "controls");
+
+	/** The 16 px mouse icon of the controls button, in inventories and in the mod's own screens. */
+	public static void controlsIcon(GuiGraphicsExtractor g, int x, int y) {
+		g.blitSprite(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, CONTROLS, x, y, 16, 16);
+	}
 
 	/** The 16 px icon of the trash can, in inventories and in the mod's own screens. */
 	public static void trashCan(GuiGraphicsExtractor g, int x, int y) {

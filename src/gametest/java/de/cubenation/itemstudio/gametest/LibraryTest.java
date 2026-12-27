@@ -236,6 +236,14 @@ final class LibraryTest {
 		context.waitTicks(2);
 	}
 
+	/** Moves the mouse onto the controls icon of a slot screen. */
+	private void moveToHelp() {
+		moveTo(context.computeOnClient(mc -> {
+			var button = (net.minecraft.client.gui.components.AbstractWidget) PreviewInteractionTest.field(mc.gui.screen(), de.cubenation.itemstudio.ui.SlotScreen.class, "helpButton");
+			return PreviewInteractionTest.gui(mc, button.getX() + 9, button.getY() + 9);
+		}));
+	}
+
 	/** Opens the screen (null: stays), puts the mouse on the first matching widget and takes a picture of its tooltip. */
 	private void hoverShot(String name, java.util.function.Supplier<net.minecraft.client.gui.screens.Screen> screen,
 		java.util.function.Predicate<net.minecraft.client.gui.components.AbstractWidget> which) {
@@ -723,24 +731,13 @@ final class LibraryTest {
 		context.runOnClient(mc -> Library.activate(Library.vanilla().id));
 		context.waitTicks(3);
 		context.takeScreenshot("library_vanilla_full");
-		double[] help = context.computeOnClient(mc -> {
-			for (var child : mc.gui.screen().children()) {
-				if (child instanceof net.minecraft.client.gui.components.AbstractWidget w && w.getMessage().getString().equals("?")) {
-					return PreviewInteractionTest.gui(mc, w.getX() + w.getWidth() / 2.0, w.getY() + w.getHeight() / 2.0);
-				}
-			}
-			throw new IllegalStateException("no ? button");
-		});
-		moveTo(help);
+		moveToHelp();
 		context.waitTicks(30);
 		context.takeScreenshot("library_help_tooltip");
 		context.runOnClient(mc -> mc.gui.setScreen(new de.cubenation.itemstudio.ui.ItemSlotScreen(null, "Remainder item",
 			"", new ItemStack(Items.BUCKET), 99, false, null, st -> { })));
 		context.waitTicks(3);
-		moveTo(context.computeOnClient(mc -> {
-			var button = (net.minecraft.client.gui.components.AbstractWidget) PreviewInteractionTest.field(mc.gui.screen(), de.cubenation.itemstudio.ui.SlotScreen.class, "helpButton");
-			return PreviewInteractionTest.gui(mc, button.getX() + 9, button.getY() + 9);
-		}));
+		moveToHelp();
 		context.waitTicks(3);
 		context.takeScreenshot("slots_help_tooltip");
 		hoverShot("tab_help_tooltip", null, w -> w.getMessage().getString().startsWith("Lib"));

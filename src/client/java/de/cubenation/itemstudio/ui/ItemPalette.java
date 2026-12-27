@@ -116,7 +116,7 @@ public final class ItemPalette {
 				libraryTab = true;
 				rebuildSlots();
 				rebuild.run();
-			}).setHighlighted(lib).withHelp("## Library\nYour saved items, kept across sessions and servers\nClick: Pick an item up\nDrop: Place to save a copy"));
+			}).setHighlighted(lib).withHelp("## Library\nYour saved items, kept across sessions and servers\nDrop: Place to save a copy"));
 		}
 		board.toggleBin = () -> {
 			binOpen = !binOpen;

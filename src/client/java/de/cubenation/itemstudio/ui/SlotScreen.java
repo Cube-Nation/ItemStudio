@@ -140,7 +140,7 @@ public abstract class SlotScreen extends Screen {
 
 	private StyledButton helpButton;
 
-	/** Text of the "?" button, in the format of {@link HelpText}. */
+	/** Text of the controls button (mouse icon), in the format of {@link HelpText}. */
 	protected String help() {
 		return SlotBoard.HELP;
 	}
@@ -185,7 +185,7 @@ public abstract class SlotScreen extends Screen {
 			save();
 			onClose();
 		}, 0xFF22C55E).withTooltipText(hasCancel() ? "Keep the changes" : "Close"));
-		helpButton = this.addRenderableWidget(new StyledButton(right - saveW - 22, panelY + 7, 18, 18, Component.literal("?"), () -> { }));
+		helpButton = this.addRenderableWidget(new StyledButton(right - saveW - 22, panelY + 7, 18, 18, Component.literal("Controls"), () -> { }).asControlsIcon());
 
 		editX = leftX + 8;
 		editY = colY + 6;
@@ -215,14 +215,14 @@ public abstract class SlotScreen extends Screen {
 		}
 	}
 
-	/** Library screen: the panel left, notes and the palette right. */
+	/** Library screen: the panel left, the palette right. */
 	private void buildLibrary() {
 		editX = leftX + 4;
 		editY = colY + 5;
 		editW = leftW - 7;
 		editH = colH - 9;
 		buildSlots();
-		paletteY = colY + Math.max(6, Math.min(80, colH - 6 - ItemPalette.HEIGHT));
+		paletteY = colY + 6;
 		rightPane = null;
 		palette.popupTop(colY + 4);
 		palette.build(this.font, this::addRenderableWidget, rightX + 4, paletteY, rightW - 8, colY + colH - 4 - paletteY, this::rebuild);
@@ -307,15 +307,7 @@ public abstract class SlotScreen extends Screen {
 		graphics.fill(panelX + 1, panelY + 28, panelX + panelW - 1, panelY + 29, COL_BORDER);
 		StudioScreen.drawPanel(graphics, leftX, colY, leftW, colH, COL_BG_PANE);
 		StudioScreen.drawPanel(graphics, rightX, colY, rightW, colH, COL_BG_PANE);
-		if (isLibrary()) {
-			int ty = colY + 6;
-			for (var line : HelpText.parts(this.font, "Click: Move or copy it\nRight-click: Edit and more\nDrop: Place to save a copy", rightW - 12)) {
-				int h = line.getHeight(this.font);
-				if (ty + h > paletteY - 4) break;
-				line.extractImage(this.font, rightX + 6, ty, rightW - 12, h, graphics);
-				ty += h;
-			}
-		} else {
+		if (!isLibrary()) {
 			graphics.fill(leftX + 4, paletteY - 4, leftX + leftW - 4, paletteY - 3, COL_BORDER);
 		}
 		renderEdit(graphics, mouseX, mouseY);

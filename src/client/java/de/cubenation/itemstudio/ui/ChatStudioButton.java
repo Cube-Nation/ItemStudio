@@ -242,7 +242,7 @@ public class ChatStudioButton extends AbstractWidget {
 	}
 
 	private void renderButton(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-		boolean hover = this.isHoveredOrFocused() || menuOpen;
+		boolean hover = StyledButton.lit(this) || menuOpen;
 		int x = getX();
 		int y = getY();
 		int w = getWidth();

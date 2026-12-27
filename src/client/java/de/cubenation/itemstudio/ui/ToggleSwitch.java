@@ -36,7 +36,7 @@ public class ToggleSwitch extends AbstractWidget {
 	protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
 		int x = getX(), y = getY(), w = getWidth(), h = getHeight();
 		int track = value ? 0xFF16A34A : 0xFF475569;
-		int border = isHoveredOrFocused() ? 0xFFE2E8F0 : value ? 0xFF22C55E : 0xFF64748B;
+		int border = StyledButton.lit(this) ? 0xFFE2E8F0 : value ? 0xFF22C55E : 0xFF64748B;
 		g.fill(x, y, x + w, y + h, track);
 		g.outline(x, y, w, h, border);
 		int knob = h - 4;
