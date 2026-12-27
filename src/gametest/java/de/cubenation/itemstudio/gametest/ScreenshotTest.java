@@ -252,8 +252,8 @@ public class ScreenshotTest implements FabricClientGameTest {
 		show.take("durability_attributes", () -> new AttributeStudioScreen(null, worn(1200).get(DataComponents.ATTRIBUTE_MODIFIERS), m -> { }).withPreviewBase(worn(1200)));
 		show.take("durability_button", () -> inspector(remainder(worn(1200)), DataComponents.USE_REMAINDER));
 		show.take("durability_popup", () -> new de.cubenation.itemstudio.ui.DurabilityScreen(inspector(worn(400), null), worn(400), st -> { }));
-		for (String setup : java.util.List.of("Custom Look", "Durability & Stacking")) {
-			show.take("durability_" + (setup.startsWith("Custom") ? "look" : "setup"), () -> new ItemSetupScreen(null, null,
+		for (String setup : java.util.List.of("Custom Look", "Durability & Stacking", "Tool")) {
+			show.take("durability_" + (setup.startsWith("Custom") ? "look" : setup.equals("Tool") ? "tool" : "setup"), () -> new ItemSetupScreen(null, null,
 				ItemSetups.all().stream().filter(st -> st.name.equals(setup)).findFirst().orElseThrow(), worn(400),
 				Minecraft.getInstance().level.registryAccess(), st -> { }));
 		}
@@ -339,6 +339,8 @@ public class ScreenshotTest implements FabricClientGameTest {
 			.withPreviewBase(sword));
 
 		// Slot picker (multi mode) as used by the Attribute Studio
+		show.take("slot_picker_armor", () -> new SlotPickerScreen(null, "Select slot", java.util.Set.of("head"), false,
+			java.util.Set.of("head", "chest", "legs", "feet"), s -> { }));
 		show.take("slot_picker", () -> new SlotPickerScreen(null, "Select slot", java.util.Set.of("mainhand", "head"), true, null, set -> { }));
 
 		// Entity Studio: a zombie egg (general fields), an armor stand and a mannequin (their own tab)

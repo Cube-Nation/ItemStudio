@@ -10,6 +10,7 @@ import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
 import net.minecraft.world.item.ItemStack;
 
@@ -24,7 +25,7 @@ import static de.cubenation.itemstudio.ui.StudioColors.*;
  */
 public final class DurabilityForm {
 	/** Pixels {@link #build} takes. */
-	public static final int HEIGHT = 56;
+	public static final int HEIGHT = 44;
 	private static final int COL_TEXT = 0xFFE0E0E0;
 
 	private int max;
@@ -36,6 +37,8 @@ public final class DurabilityForm {
 	/** The damage box follows the maximum; what was typed stays in {@link #damage} until the maximum is typed out. */
 	private boolean syncing;
 	private boolean invalid;
+	/** What is wrong with the numbers, or null; the bar shows it instead of what is left. */
+	private String problem;
 
 	public void load(ItemStack s, int fallbackMax) {
 		max = Math.max(1, s.getOrDefault(DataComponents.MAX_DAMAGE, fallbackMax));
@@ -83,30 +86,32 @@ public final class DurabilityForm {
 	public void build(FormBuilder form, Runnable changed) {
 		Font font = form.font();
 		int x = form.x(), y = form.y();
-		form.adder().accept(new Bar(x, y, form.width(), 18, v -> damageBox.setValue(Integer.toString(v))));
+		// in line with the other fields if both boxes fit there
+		int labelW = font.width("Remaining") + 6, ofW = font.width("of max") + 14;
+		int column = form.controlX() - x;
+		if (column > labelW && form.width() - column - ofW >= 2 * 44) labelW = column;
+		int boxW = Mth.clamp((form.width() - labelW - ofW) / 2, 40, 72);
+		form.adder().accept(new TextLabel(x, y, labelW, 18, Component.literal("Remaining"), COL_LABEL));
+		form.adder().accept(new Bar(x + labelW, y, boxW * 2 + ofW, 18, v -> damageBox.setValue(Integer.toString(v))));
 		y += 22;
 
-		int labelW = font.width("Damage") + 6, ofW = font.width("of max") + 10;
-		int boxW = Mth.clamp((form.width() - labelW - ofW) / 2, 40, 80);
 		form.adder().accept(new TextLabel(x, y, labelW, 18, Component.literal("Damage"), COL_LABEL));
 		damageBox = numberBox(font, x + labelW, y, boxW, "Damage", keepOneUse ? counted() : damage,
 			"Durability already used. The item breaks at the max.");
 		form.adder().accept(damageBox);
-		form.adder().accept(new TextLabel(x + labelW + boxW + 5, y, ofW - 5, 18, Component.literal("of max"), COL_LABEL));
+		form.adder().accept(new TextLabel(x + labelW + boxW + 7, y, ofW - 7, 18, Component.literal("of max"), COL_LABEL));
 		EditBox maxBox = numberBox(font, x + labelW + boxW + ofW, y, boxW, "Max durability", max,
 			"Uses until it breaks. Iron sword: 250, diamond: 1561, netherite: 2031.");
 		form.adder().accept(maxBox);
-		y += 22;
 
-		String[] problem = {null};
 		Runnable check = () -> {
 			Integer d = parse(damageBox.getValue()), m = parse(maxBox.getValue());
 			boolean maxOk = m != null && m >= 1;
 			boolean damageOk = d != null && d <= max;
 			maxBox.setTextColor(maxOk ? COL_TEXT : COL_ERROR);
 			damageBox.setTextColor(damageOk ? COL_TEXT : COL_ERROR);
-			problem[0] = !maxOk ? "Max durability must be 1 or more" : damageOk ? null
-				: d == null ? "Damage must be a number" : "Above max counts as 0 left";
+			problem = !maxOk ? "Max must be 1 or more" : damageOk ? null
+				: d == null ? "Damage: not a number" : "Above max: 0 left";
 			invalid = !maxOk || !damageOk;
 		};
 		damageBox.setResponder(t -> {
@@ -129,9 +134,6 @@ public final class DurabilityForm {
 			check.run();
 		});
 		check.run();
-		form.adder().accept(new TextLabel(x, y, form.width(), 10, () -> problem[0] != null
-			? Component.literal(problem[0]).withColor(COL_ERROR)
-			: unbreakable ? Component.literal("Unbreakable: doesn't wear out, shows no bar") : null, COL_MUTED));
 		form.gap(HEIGHT);
 	}
 
@@ -195,15 +197,19 @@ public final class DurabilityForm {
 			int x = getX(), y = getY(), w = getWidth(), h = getHeight();
 			int left = max - counted();
 			float part = (float) left / max;
-			g.fill(x, y, x + w, y + h, isHovered() ? 0xFF64748B : 0xFF334155);
-			g.fill(x + 1, y + 1, x + w - 1, y + h - 1, 0xFF0B1120);
-			// same colors as the bar on the item, green to red
-			int end = x + 2 + Math.round(part * (w - 4));
-			g.fill(x + 2, y + h - 5, end, y + h - 2, 0xFF000000 | Mth.hsvToRgb(part / 3f, 1f, 1f));
-			g.fill(end - 1, y + h - 7, end + 1, y + h - 1, 0xFFE2E8F0);
-			String text = left + " of " + max + " left (" + (left == 0 ? 0 : Math.max(1, (int) (part * 100))) + "%)";
+			// a field like the buttons around it, filled as far as the item lasts
+			g.fill(x, y, x + w, y + h, 0xFF1E293B);
+			int end = x + 1 + Math.round(part * (w - 2));
+			int color = part > 0.5f ? ARGB.srgbLerp((part - 0.5f) * 2, COL_WARN, COL_GREEN) : ARGB.srgbLerp(part * 2, COL_RED, COL_WARN);
+			g.fill(x + 1, y + 1, end, y + h - 1, 0x55000000 | color & 0xFFFFFF);
+			int handle = Mth.clamp(end, x + 3, x + w - 1);
+			g.fill(handle - 2, y + 1, handle, y + h - 1, color);
+			g.outline(x, y, w, h, isHovered() ? 0xFF60A5FA : 0xFF475569);
+			String text = left + " of " + max + " (" + (left == 0 ? 0 : Math.max(1, (int) (part * 100))) + "%)";
+			if (problem != null) text = problem;
+			else if (unbreakable) text = "Never wears out";
 			Font font = Minecraft.getInstance().font;
-			g.centeredText(font, FormBuilder.cut(font, text, w - 6), x + w / 2, y + 2, 0xFFF1F5F9);
+			g.centeredText(font, FormBuilder.cut(font, text, w - 8), x + w / 2, y + 5, problem != null ? COL_ERROR : 0xFFF8FAFC);
 		}
 
 		@Override

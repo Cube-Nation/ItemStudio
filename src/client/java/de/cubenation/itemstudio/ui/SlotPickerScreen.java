@@ -113,6 +113,17 @@ public class SlotPickerScreen extends PopupScreen {
 		return parts.isEmpty() ? "— choose —" : String.join(", ", parts);
 	}
 
+	/** Why a slot can't be chosen: a limited choice is always the armor of a player. */
+	private static String whyNot(String id) {
+		return switch (id) {
+			case "mainhand" -> "Every item can be held here anyway.";
+			case "offhand" -> "Every item can be held here anyway. To equip it here with a right-click, like a shield, use the Equippable Studio.";
+			case "body" -> "Only for animals, such as horse armor. Use the Equippable Studio for it.";
+			case "saddle" -> "Only for animals you can ride. Use the Equippable Studio for it.";
+			default -> "Not possible here.";
+		};
+	}
+
 	// ---------------------------------------------------------------- layout
 
 	@Override
@@ -148,8 +159,8 @@ public class SlotPickerScreen extends PopupScreen {
 				if (id == null) continue;
 				StyledButton b = new StyledButton(gridX + c * (tileW + gap), cy + r * (tileH + gap), tileW, tileH,
 					Component.literal(label(id)), () -> pick(id)).setHighlighted(selected.contains(id));
-				b.withTooltipText(id);
 				b.active = allowed.contains(id);
+				b.withTooltipText(b.active ? id : id + "\n" + whyNot(id));
 				this.addRenderableWidget(b);
 			}
 		}
@@ -184,6 +195,7 @@ public class SlotPickerScreen extends PopupScreen {
 
 	@Override
 	protected void renderPanel(GuiGraphicsExtractor graphics) {
+		if (!multi) graphics.text(this.font, FormBuilder.cut(this.font, "One slot per item", pw - 98), px + 10, py + ph - 19, COL_MUTED);
 		if (multi) {
 			List<String> g = groups(selected);
 			String text = g.isEmpty() ? "Nothing selected" : "Saved as: " + String.join(" · ", g);

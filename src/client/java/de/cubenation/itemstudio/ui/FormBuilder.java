@@ -79,7 +79,8 @@ public class FormBuilder {
 		return this;
 	}
 
-	private int controlX() {
+	/** Left edge of the controls beside the labels. */
+	int controlX() {
 		return stacked ? x : x + labelW + 6;
 	}
 
