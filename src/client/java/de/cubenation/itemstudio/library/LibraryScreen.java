@@ -43,7 +43,7 @@ public final class LibraryScreen extends SlotScreen {
 
 	@Override
 	protected String help() {
-		return LibraryPanel.HELP + "\n## Your inventory\nShift + Click: Save to this folder";
+		return LibraryPanel.controls() + "\n## Your inventory\nShift + Click: Save to this folder";
 	}
 
 	@Override

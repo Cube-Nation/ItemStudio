@@ -86,6 +86,23 @@ tasks.named("runClientGameTest") {
 	if (project.hasProperty("mods")) jvmArgs "-Dfabric.addMods=" + project.property("mods")
 }
 
+// KeyEvent.key() is the place of a key on a US keyboard, so comparing it with a letter breaks other layouts (German Y and Z)
+def checkKeys = tasks.register("checkKeys") {
+	description = "Fails when a shortcut compares the place of a key instead of its letter."
+	def sources = fileTree("src/client/java") { include "**/*.java" }
+	inputs.files(sources)
+	doLast {
+		def bad = []
+		sources.each { file ->
+			file.eachLine("UTF-8") { line, number ->
+				if (line =~ /\.key\(\)\s*[!=]=\s*InputConstants\.KEY_[A-Z]\b/ || line =~ /case\s+InputConstants\.KEY_[A-Z]\b/) bad << "${file.name}:${number}"
+			}
+		}
+		if (bad) throw new GradleException("Use shortcutKey() with InputConstants.KEYCODE_* for letters: " + bad.join(", "))
+	}
+}
+tasks.named("check") { dependsOn checkKeys }
+
 tasks.register("updateScreenshots", Copy) {
 	description = "Copies the screenshots of the last runClientGameTest into docs/screenshots."
 	from(layout.buildDirectory.dir("run/clientGameTest/screenshots")) {

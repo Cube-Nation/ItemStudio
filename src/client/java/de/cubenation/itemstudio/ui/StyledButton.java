@@ -173,15 +173,6 @@ public class StyledButton extends AbstractButton {
 	}
 
 	private net.minecraft.world.item.ItemStack itemIcon;
-	/** The item is only an icon: no item tooltip, and centered when the button has no label. */
-	private boolean iconOnly;
-
-	/** Draws the item as the button's icon (centered without a label), keeping the button's own tooltip. */
-	public StyledButton withItemIcon(net.minecraft.world.item.ItemStack stack) {
-		withItem(stack);
-		this.iconOnly = true;
-		return this;
-	}
 
 	/** Draws the item at the left edge (label moves right) and shows its tooltip while hovered. */
 	public StyledButton withItem(net.minecraft.world.item.ItemStack stack) {
@@ -263,12 +254,11 @@ public class StyledButton extends AbstractButton {
 			w -= 15;
 		}
 		if (itemIcon != null) {
-			boolean centered = iconOnly && this.getMessage().getString().isEmpty();
-			int iconX = centered ? x + (w - 16) / 2 : x + 2, iconY = y + (h - 16) / 2;
+			int iconX = x + 2, iconY = y + (h - 16) / 2;
 			graphics.item(itemIcon, iconX, iconY);
 			// the durability bar, but no count: the form has its own field for it
 			graphics.itemDecorations(font, itemIcon, iconX, iconY, "");
-			if (this.isHovered() && !iconOnly) graphics.setTooltipForNextFrame(font, itemIcon, mouseX, mouseY);
+			if (this.isHovered()) graphics.setTooltipForNextFrame(font, itemIcon, mouseX, mouseY);
 			x += 18;
 			w -= 18;
 		}

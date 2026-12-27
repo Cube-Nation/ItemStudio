@@ -32,8 +32,10 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
@@ -138,6 +140,10 @@ public class NbtStudioScreen extends StudioScreen {
 	private String statusMsg = null;
 	private long statusUntilMs = 0;
 
+	/** Says what is wrong with the data as a whole, or null: then nothing is marked. */
+	private Function<CompoundTag, String> check;
+	private Map<String, String> faults = Map.of();
+
 	private int treeY, treeH;
 	private final Column editor = new Column();
 
@@ -148,6 +154,42 @@ public class NbtStudioScreen extends StudioScreen {
 		this.expandedPaths.add("root");
 	}
 
+	/** Opens every branch of the tree, for small data. */
+	public NbtStudioScreen expandAll() {
+		expandAll("root", rootTag);
+		return this;
+	}
+
+	/** Marks the entries that are wrong. check: the error of the data, or null if it can be read. */
+	public NbtStudioScreen markFaults(Function<CompoundTag, String> check) {
+		this.check = check;
+		faults = NbtFaults.find(rootTag, check);
+		if (!faults.isEmpty()) selectedPath = faults.keySet().iterator().next();
+		return this;
+	}
+
+	/** Path → what is wrong there; for reading out in tests. */
+	public Map<String, String> faults() {
+		return faults;
+	}
+
+	/** Also true for the entries around a wrong one. */
+	private boolean faulty(String path) {
+		for (String f : faults.keySet()) {
+			if (f.equals(path) || f.startsWith(path + ".") || f.startsWith(path + "[")) return true;
+		}
+		return false;
+	}
+
+	private void expandAll(String path, Tag tag) {
+		if (tag instanceof CompoundTag c) {
+			for (String k : c.keySet()) expandAll(childPath(path, k), c.get(k));
+		} else if (tag instanceof ListTag list) {
+			for (int i = 0; i < list.size(); i++) expandAll(path + "[" + i + "]", list.get(i));
+		} else return;
+		expandedPaths.add(path);
+	}
+
 	private void showStatus(String msg) {
 		this.statusMsg = msg;
 		this.statusUntilMs = System.currentTimeMillis() + 3000L;
@@ -155,12 +197,17 @@ public class NbtStudioScreen extends StudioScreen {
 
 	// ---------------------------------------------------------------- tree model
 
-	private static String childPath(String parentPath, String key) {
+	static String childPath(String parentPath, String key) {
 		return parentPath + (SIMPLE_KEY.matcher(key).matches() ? "." + key : ".\"" + key.replace("\"", "\\\"") + "\"");
 	}
 
 	private void rebuildTree() {
 		visibleNodes.clear();
+		if (check != null) {
+			boolean before = !faults.isEmpty();
+			faults = NbtFaults.find(rootTag, check);
+			if (before && faults.isEmpty()) showStatus("Nothing wrong any more");
+		}
 		String q = searchQuery == null ? "" : searchQuery.trim().toLowerCase(Locale.ROOT);
 		collectNodes("root", null, "root", rootTag, null, -1, 0, q);
 	}
@@ -272,6 +319,12 @@ public class NbtStudioScreen extends StudioScreen {
 		Kind kind = Kind.of(sel.tag());
 		form.heading(sel.path());
 		form.note("Type: " + (kind == null ? sel.tag().getType().getPrettyName() : kind.label + " — " + kind.description));
+
+		if (check != null) {
+			form.adder().accept(new TextLabel(form.x(), form.y() - 1, form.width(), 10,
+				() -> faults.containsKey(sel.path()) ? Component.literal("✗ " + faults.get(sel.path())) : null, COL_ERROR));
+			form.gap(11);
+		}
 
 		// Rename (only children of a compound have a key)
 		if (sel.parentTag() instanceof CompoundTag parentComp) {
@@ -725,7 +778,13 @@ public class NbtStudioScreen extends StudioScreen {
 			graphics.text(this.font, badge, bx, ry + 4, k == null ? COL_MUTED : k.color);
 			int kx = bx + Math.max(this.font.width(badge), this.font.width("short")) + 4;
 			String label = n.key() + ": " + preview(n.tag());
-			graphics.text(this.font, this.font.plainSubstrByWidth(label, Math.max(20, (lx + lw - 4) - kx)), kx, ry + 4, COL_TEXT);
+			String fault = faults.get(n.path());
+			if (fault != null) graphics.outline(lx, ry, lw, ROW_H - 1, COL_ERROR);
+			graphics.text(this.font, this.font.plainSubstrByWidth(label, Math.max(20, (lx + lw - 4) - kx)), kx, ry + 4,
+				fault != null || (n.expandable() && !n.expanded() && faulty(n.path())) ? COL_ERROR : COL_TEXT);
+			if (fault != null && hov) {
+				graphics.setTooltipForNextFrame(this.font, this.font.split(Component.literal(fault), 220), mouseX, mouseY);
+			}
 		}
 		graphics.disableScissor();
 	}

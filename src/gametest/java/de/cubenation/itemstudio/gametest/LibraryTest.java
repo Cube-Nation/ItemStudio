@@ -33,6 +33,9 @@ final class LibraryTest {
 	private static final int LEFT = InputConstants.MOUSE_BUTTON_LEFT;
 	private static final int RIGHT = InputConstants.MOUSE_BUTTON_RIGHT;
 
+	/** A folder with an unknown enchantment, an unknown item and 3 apples. */
+	private static final String UNKNOWN = "itemstudio-folder:1:H4sIAAAAAAAACpWQwWoDMQxEf6XM2YekoRf9R0/dUhxb25jaUrCVLGXxvxd3WyjNKRchMeIxMytSBO0cxBcG4Vk+RBd5SMalwSEFFRDgEDRr3dbMZlzbdvgaTunKETT73NghcM4NtGI3xgCBsAa9iNHepUgTShIO1c9GMfmiEt/aojVOcEHLWYXFGq1//1jCyYuVoUwYmnGzxvXKleaqzSbQofcOh4H6NWff4bSm9/STQ3MEvbx2h/2tv6fN32AXjVQvx88J9zAfb5mH/5n9+Zz5Hmx3qLqMTnv/Aun1ueCxAQAA";
+
 	private final ClientGameTestContext context;
 	private final TestSingleplayerContext world;
 	private final List<String> got = new ArrayList<>();
@@ -47,10 +50,12 @@ final class LibraryTest {
 		LibraryTest t = new LibraryTest(context, world);
 		t.start();
 		t.data();
+		t.unknownItems();
 		t.earlierFormat();
 		t.creativePopup();
 		t.chestPopup();
 		t.screen();
+		t.savePopup();
 		if (!t.got.equals(t.want)) {
 			StringBuilder sb = new StringBuilder("Item library:");
 			for (int i = 0; i < t.got.size(); i++) {
@@ -283,6 +288,64 @@ final class LibraryTest {
 	}
 
 	/** The folder of the vanilla hotbars shows and changes vanilla's own data. */
+	/** Items of another server: shown as "?", but kept as they are when they are imported, moved, loaded and exported. */
+	private void unknownItems() {
+		String text = UNKNOWN;
+		check("unknown items", "plain 3, quoted 3, broken 3, stacks -,-,3 apple, loaded 3 apple, moved testmod:ruby, exported testserver:frost true, repaired diamond_sword, 5 redstone", mc -> {
+			String out = "";
+			Library.Folder last = null;
+			for (String t : List.of(text, "Set-Clipboard \"" + text + "\"", "<Steve> " + text.replaceAll("(.{80})", "$1\n"))) {
+				last = Library.importAny(t, Library.unsorted()).folder();
+				out += (out.isEmpty() ? "plain " : out.contains("quoted") ? ", broken " : ", quoted ") + (last == null ? "failed" : last.size());
+			}
+			if (last == null) return out;
+			out += ", stacks " + row(last, 0) + ", loaded " + s(Library.loaded(last, 0).get(2));
+			Library.Folder to = Library.newFolder("Elsewhere", List.of());
+			Library.moveTo(new Library.Ref(last.id, 1), to);
+			out += ", moved " + Library.itemId(to.get(0));
+			Library.Folder again = Library.importText(Library.export(last));
+			out += ", exported testserver:frost " + Library.export(again.get(0)).equals(Library.export(last.get(0)));
+			var data = Library.data(last.get(0));
+			data.getCompoundOrEmpty("components").getCompoundOrEmpty("minecraft:enchantments").remove("testserver:frost");
+			boolean error = Library.repair(new Library.Ref(last.id, 0), data).error();
+			out += ", repaired " + s(Library.stack(last.get(0))).replace("1 ", error ? "error " : "");
+			// an unknown item id can be changed
+			var ruby = Library.data(to.get(0));
+			ruby.putString("id", "minecraft:redstone");
+			Library.repair(new Library.Ref(to.id, 0), ruby);
+			out += ", " + s(Library.stack(to.get(0)));
+			de.cubenation.itemstudio.ItemStudio.LOGGER.info("Unknown item: {}", Library.error(Library.byId(again.id).get(0)));
+			for (int i = 0; i < 8; i++) Library.undo();
+			return out;
+		});
+		check("wrong entries", "[root.id] / [root.components.\"minecraft:enchantments\".\"testserver:frost\"]"
+			+ " / [root.components.\"minecraft:enchantments\".\"a:b\", root.components.\"minecraft:enchantments\".\"a:c\", root.components.\"testmod:x\", root.id]"
+			+ " / [root.components.\"minecraft:lore\"[1].color] / []", mc -> faults("{id:'testmod:ruby',count:5}")
+			+ " / " + faults("{id:'minecraft:diamond_sword',components:{'minecraft:enchantments':{'testserver:frost':3,'minecraft:sharpness':2},'minecraft:damage':3}}")
+			+ " / " + faults("{id:'testmod:ruby',components:{'testmod:x':1,'minecraft:enchantments':{'a:b':3,'minecraft:sharpness':2,'a:c':1}}}")
+			+ " / " + faults("{id:'minecraft:stick',components:{'minecraft:lore':['a',{color:'nope',text:'b'},'c']}}")
+			+ " / " + faults("{id:'minecraft:stick',count:2}"));
+		context.runOnClient(mc -> mc.gui.setScreen(repair("{id:'minecraft:diamond_sword',count:1,components:{'minecraft:enchantments':{'testserver:frost':3,'minecraft:sharpness':2}}}")));
+		context.waitTicks(3);
+		context.takeScreenshot("library_repair");
+		context.runOnClient(mc -> mc.gui.setScreen(null));
+	}
+
+	private static de.cubenation.itemstudio.ui.NbtStudioScreen repair(String snbt) {
+		try {
+			var data = net.minecraft.nbt.TagParser.parseCompoundFully(snbt);
+			return new de.cubenation.itemstudio.ui.NbtStudioScreen(null, "Item", data, d -> { }).expandAll().markFaults(Library::problem);
+		} catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+			throw new AssertionError(e);
+		}
+	}
+
+	private static String faults(String snbt) {
+		var found = repair(snbt).faults();
+		found.forEach((path, why) -> de.cubenation.itemstudio.ItemStudio.LOGGER.info("Wrong entry {}: {}", path, why));
+		return found.keySet().stream().sorted().toList().toString();
+	}
+
 	private void vanillaFolder() {
 		check("vanilla folder", "9 rows, 5: 1 diamond_sword,-,16 torch", mc -> Library.vanilla().rowCount() + " rows, 5: " + row(Library.vanilla(), 4));
 		check("vanilla edit", "3 apple,1 diamond_sword,- undone 1 diamond_sword,-,16 torch", mc -> {
@@ -317,21 +380,71 @@ final class LibraryTest {
 				throw new IllegalStateException(e);
 			}
 		});
+		check("vanilla redo", "1 diamond_sword,1 apple,16 torch / 1 diamond_sword,-,16 torch / 1 diamond_sword,1 apple,16 torch / 1 diamond_sword,-,16 torch", mc -> {
+			Library.addAt(Library.vanilla(), 37, new ItemStack(Items.APPLE));
+			String out = bar(mc, 4);
+			Library.undo();
+			out += " / " + bar(mc, 4);
+			Library.redo();
+			out += " / " + bar(mc, 4);
+			Library.undo();
+			return out + " / " + bar(mc, 4);
+		});
 		check("vanilla replaced", "1 apple,-,- old 1 diamond_sword,-,16 torch, again 1 rows, undone 1 diamond_sword,-,16 torch folders=2", mc -> {
 			Library.Folder kit = Library.newFolder("Kit", List.of(new ItemStack(Items.APPLE)));
 			Library.copyRow(kit, 0, Library.vanilla(), 4);
-			Library.Folder old = Library.folders().getLast();
+			Library.Folder old = Library.byId(-2);
 			String out = bar(mc, 4) + " old " + row(old, 0);
 			// already kept: not a second time
 			Library.copyRow(old, 0, Library.vanilla(), 4);
 			Library.copyRow(kit, 0, Library.vanilla(), 4);
-			out += ", again " + Library.folders().getLast().rowCount() + " rows";
+			out += ", again " + old.rowCount() + " rows";
 			for (int i = 0; i < 4; i++) Library.undo();
 			return out + ", undone " + bar(mc, 4) + " folders=" + Library.folders().size();
 		});
+		check("replaced hotbars folder", "Unsorted, Vanilla Hotbars, Replaced hotbars, Mine; renamed no, restored 1 apple,1 stick,- / 1 apple,-,-, emptied 0 rows, undone 1 rows", mc -> {
+			long before = Library.active().id;
+			Library.Folder mine = Library.newFolder("Mine", List.of(new ItemStack(Items.APPLE)));
+			Library.addAt(Library.vanilla(), 45, new ItemStack(Items.APPLE));
+			Library.copyRow(mine, 0, Library.vanilla(), 8);
+			Library.addAt(Library.vanilla(), 73, new ItemStack(Items.STICK));
+			Library.copyRow(mine, 0, Library.vanilla(), 8);
+			String out = String.join(", ", Library.folders().stream().filter(f -> Library.fixed(f) || f.name.equals("Mine")).map(f -> f.name).toList());
+			Library.rename(Library.byId(-2), "Other");
+			out += "; renamed " + (Library.byId(-2).name.equals("Other") ? "yes" : "no");
+			// back to where it was, in exchange for the one there now
+			Library.deleteFolder(mine);
+			int target = Library.replacedFrom(Library.byId(-2), 0);
+			Library.restore(0, target);
+			out += ", restored " + row(Library.vanilla(), target) + " / " + row(Library.byId(-2), 0);
+			Library.emptyReplaced();
+			out += ", emptied " + Library.byId(-2).rowCount() + " rows";
+			Library.undo();
+			out += ", undone " + Library.byId(-2).rowCount() + " rows";
+			Library.emptyReplaced();
+			Library.clearRow(Library.vanilla(), 8);
+			Library.activate(before);
+			return out;
+		});
+		check("old replaced hotbars", "2 rows, 30 and 40 days left, after 29 days 2, after 31 days 1: 1 stick,-,- Hotbar 2", mc -> {
+			Library.Folder s = Library.newFolder("Expire", List.of(new ItemStack(Items.APPLE)));
+			Library.addAt(s, 9, new ItemStack(Items.STICK));
+			Library.nameRow(s, 0, "Hotbar 1");
+			Library.nameRow(s, 1, "Hotbar 2");
+			long now = s.get(0).at;
+			long day = 86_400_000L;
+			s.get(9).at = now + 10 * day;
+			String out = s.rowCount() + " rows, " + Library.daysLeft(s, 0, now) + " and " + Library.daysLeft(s, 1, now) + " days left, after 29 days ";
+			Library.expire(s, now + 29 * day);
+			out += s.rowCount() + ", after 31 days ";
+			Library.expire(s, now + 31 * day);
+			out += s.rowCount() + ": " + row(s, 0) + " " + s.rowName(0);
+			Library.deleteFolder(s);
+			return out;
+		});
 		check("vanilla key keeps the old one", "Replaced hotbars 2 egg,-,-", mc -> {
 			CreativeModeInventoryScreen.handleHotbarLoadOrSave(mc, 6, false, true);
-			Library.Folder old = Library.folders().getLast();
+			Library.Folder old = Library.byId(-2);
 			return old.name + " " + row(old, 0);
 		});
 		check("unsorted", "1 sorted, left -,2 nautilus_shell,-, after move -,-,- / 1 apple,2 nautilus_shell,-", mc -> {
@@ -346,6 +459,10 @@ final class LibraryTest {
 			Library.moveTo(new Library.Ref(Library.unsorted().id, 1), a, 0);
 			return out + ", after move " + row(Library.unsorted(), 0) + " / " + row(a, 0);
 		});
+		// the default name of a new server, as older and newer versions write it in German
+		for (String name : List.of("Minecraft-Server", "Minecraft\u2010Server")) {
+			check("origin " + name, "play.example.net", mc -> Library.serverLabel(name, "play.example.net:25565"));
+		}
 		check("origin", "play.example.net|play.example.net:25570|Build|true", mc -> Library.serverLabel("Minecraft Server", "play.example.net:25565")
 			+ "|" + Library.serverLabel(net.minecraft.network.chat.Component.translatable("selectServer.defaultName").getString(), "play.example.net:25570")
 			+ "|" + Library.serverLabel("Build", "play.example.net") + "|" + Library.isDefaultName(""));
@@ -457,6 +574,16 @@ final class LibraryTest {
 
 	// ---------------------------------------------------------------- popup
 
+	private static void setOpen(boolean open) {
+		try {
+			var m = popup().getClass().getDeclaredMethod("setOpen", boolean.class);
+			m.setAccessible(true);
+			m.invoke(popup(), open);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
 	private static Object popup() {
 		return PreviewInteractionTest.field(null, ContainerTools.class, "popup");
 	}
@@ -486,6 +613,15 @@ final class LibraryTest {
 	}
 
 	/** Center of a cell of the open folder, column 9 the row's button, 10 its number. */
+	/** The Restore button of the first replaced hotbar, or the one that deletes it. */
+	private double[] caption(boolean restore) {
+		return context.computeOnClient(mc -> {
+			Object panel = PreviewInteractionTest.field(popup(), null, "panel");
+			return PreviewInteractionTest.gui(mc, PreviewInteractionTest.call(panel, restore ? "restoreX" : "captionRight") + (restore ? 6 : -6),
+				(int) PreviewInteractionTest.field(panel, null, "gridY") + 7);
+		});
+	}
+
 	private double[] cell(int row, int col) {
 		return context.computeOnClient(mc -> {
 			Object panel = PreviewInteractionTest.field(popup(), null, "panel");
@@ -542,6 +678,76 @@ final class LibraryTest {
 		click(cell(1, 1), LEFT);
 		check("click moves", "1 diamond_sword,-,3 apple / -,16 torch,- cursor=-", mc -> row(Library.active(), 0) + " / " + row(Library.active(), 1) + " cursor=" + s(carried(mc)));
 		context.runOnClient(mc -> Library.undo());
+		// deleted with the key: a bar at the bottom offers to undo it, by clicking it too
+		moveTo(cell(0, 1));
+		context.getInput().pressKey(InputConstants.KEY_DELETE);
+		context.waitTicks(2);
+		moveTo(cell(1, 6));
+		context.takeScreenshot("library_undo_bar");
+		String deleted = context.computeOnClient(mc -> row(Library.active(), 0));
+		click(context.computeOnClient(mc -> {
+			Object panel = PreviewInteractionTest.field(popup(), null, "panel");
+			int bottom = (int) PreviewInteractionTest.field(panel, null, "y") + (int) PreviewInteractionTest.field(panel, null, "h")
+				- (int) PreviewInteractionTest.field(panel, null, "foot");
+			return PreviewInteractionTest.gui(mc, (int) PreviewInteractionTest.field(panel, null, "gx") + 40, bottom - 9);
+		}), LEFT);
+		check("undo bar", "1 diamond_sword,-,3 apple then 1 diamond_sword,16 torch,3 apple", mc -> deleted + " then " + row(Library.active(), 0));
+		// two full hotbars swapped with the creative screen open: at once, and it can be undone
+		check("swap hotbars", "CreativeModeInventoryScreen 64 cobblestone / 64 stone, undone 64 stone, fast", mc -> {
+			List<Integer> rows = List.of(7, 8);
+			var items = List.of(Items.STONE, Items.COBBLESTONE);
+			for (int r = 0; r < 2; r++) for (int i = 0; i < 9; i++) Library.addAt(Library.vanilla(), rows.get(r) * 9 + i, new ItemStack(items.get(r), 64));
+			long worst = 0;
+			String out = "";
+			for (int n = 0; n < 5; n++) {
+				long from = System.nanoTime();
+				Library.swapRows(Library.vanilla(), 7, 8);
+				worst = Math.max(worst, System.nanoTime() - from);
+				if (n == 0) out = s(Library.stack(Library.vanilla().get(63))) + " / " + s(Library.stack(Library.vanilla().get(72)));
+			}
+			Library.undo();
+			Library.undo();
+			Library.undo();
+			Library.undo();
+			Library.undo();
+			String undone = s(Library.stack(Library.vanilla().get(63)));
+			long ms = worst / 1_000_000;
+			de.cubenation.itemstudio.ItemStudio.LOGGER.info("Swapping hotbars took at most {} ms", ms);
+			for (int r : rows) Library.clearRow(Library.vanilla(), r);
+			return mc.gui.screen().getClass().getSimpleName() + " " + out + ", undone " + undone + (ms < 100 ? ", fast" : ", " + ms + " ms");
+		});
+		// archived folders are behind an entry below Import that is only there if there are any
+		long shown = context.computeOnClient(mc -> Library.active().id);
+		long kept = context.computeOnClient(mc -> {
+			Library.Folder old = Library.newFolder("Old", List.of(new ItemStack(Items.APPLE)));
+			Library.setArchived(old, true);
+			Library.activate(shown);
+			return old.id;
+		});
+		context.waitTicks(3);
+		double[] archive = context.computeOnClient(mc -> {
+			Object panel = PreviewInteractionTest.field(popup(), null, "panel");
+			int last = (int) Library.folders().stream().filter(f -> !f.archived).count() + 2;
+			// 19 px each, the line below the two fixed folders takes 5
+			return PreviewInteractionTest.gui(mc, (int) PreviewInteractionTest.field(panel, null, "x") + 9,
+				(int) PreviewInteractionTest.field(panel, null, "y") + last * 19 + 5 + 9);
+		});
+		moveTo(archive);
+		context.waitTicks(3);
+		context.takeScreenshot("library_archive");
+		click(archive, LEFT);
+		context.takeScreenshot("library_archive_menu");
+		click(context.computeOnClient(mc -> {
+			Object panel = PreviewInteractionTest.field(popup(), null, "panel");
+			return PreviewInteractionTest.gui(mc, (int) PreviewInteractionTest.field(panel, null, "menuX") + 12,
+				(int) PreviewInteractionTest.field(panel, null, "menuY") + 13 + 3 + 6);
+		}), LEFT);
+		check("archive entry", "opens Old", mc -> Library.active().id == kept ? "opens Old" : "still " + Library.active().name);
+		context.runOnClient(mc -> {
+			Library.deleteFolder(Library.byId(kept));
+			Library.activate(shown);
+		});
+		context.waitTicks(2);
 		moveTo(cell(0, 2));
 		context.getInput().holdMouse(LEFT);
 		context.waitTicks(2);
@@ -649,6 +855,80 @@ final class LibraryTest {
 		});
 		moveTo(cell(3, 10));
 		context.takeScreenshot("library_vanilla");
+		// Ctrl + wheel over an item: one change, also with a pause in between
+		context.runOnClient(mc -> Library.addAt(Library.vanilla(), 45, new ItemStack(Items.STICK, 5)));
+		moveTo(cell(5, 0));
+		List<Integer> counts = new ArrayList<>();
+		for (int turn = 0; turn < 2; turn++) {
+			context.getInput().holdControl();
+			context.waitTick();
+			for (int n = 0; n < 3; n++) {
+				context.getInput().scroll(1);
+				context.waitTick();
+			}
+			context.getInput().releaseControl();
+			context.waitTicks(15);
+			counts.add(context.computeOnClient(mc -> Library.stack(Library.vanilla().get(45)).getCount()));
+		}
+		check("count wheel", "more true, undone 5 stick, empty true", mc -> {
+			boolean more = counts.get(0) > 6 && counts.get(1) > counts.get(0);
+			Library.undo();
+			String undone = s(Library.stack(Library.vanilla().get(45)));
+			Library.undo();
+			return "more " + more + ", undone " + undone + ", empty " + (Library.vanilla().get(45) == null);
+		});
+		// another screen opened from here and closed again: the popup is open as before, a closed one stays closed
+		check("popup after another screen", "true true, closed false", mc -> {
+			var inventory = mc.gui.screen();
+			boolean before = (boolean) PreviewInteractionTest.field(popup(), null, "open");
+			// as if it covered the window: then a new inventory opens without it
+			PreviewInteractionTest.setStatic(popup().getClass().getClassLoader(), popup().getClass().getName(), "stayOpen", false);
+			mc.gui.setScreen(new de.cubenation.itemstudio.ui.NbtStudioScreen(inventory, "Item", null, d -> { }));
+			mc.gui.screen().onClose();
+			String out = before + " " + PreviewInteractionTest.field(popup(), null, "open");
+			setOpen(false);
+			mc.gui.setScreen(new de.cubenation.itemstudio.ui.NbtStudioScreen(inventory, "Item", null, d -> { }));
+			mc.gui.screen().onClose();
+			out += ", closed " + PreviewInteractionTest.field(popup(), null, "open");
+			setOpen(true);
+			return out;
+		});
+		// an item this server doesn't know, picked up and put down with clicks, then dropped on its own place
+		context.runOnClient(mc -> Library.importText(UNKNOWN));
+		context.waitTicks(3);
+		click(cell(0, 1), LEFT);
+		click(cell(1, 4), LEFT);
+		check("move unknown item", "testmod:ruby, old place empty true, nothing on the cursor -", mc -> Library.itemId(Library.active().get(13))
+			+ ", old place empty " + (Library.active().get(1) == null) + ", nothing on the cursor " + s(carried(mc)));
+		click(cell(1, 4), LEFT);
+		click(cell(1, 4), LEFT);
+		click(cell(1, 5), LEFT);
+		check("put unknown item back", "testmod:ruby", mc -> Library.itemId(Library.active().get(13)));
+		context.runOnClient(mc -> {
+			Library.undo();
+			Library.undo();
+			Library.activate(Library.vanilla().id);
+		});
+		// the replaced hotbars with their own buttons
+		String was = context.computeOnClient(mc -> {
+			Library.Folder kits = Library.folders().getLast();
+			Library.copyRow(kits, 0, Library.vanilla(), 3);
+			for (int n = 63; n <= 64; n++) {
+				Library.addAt(Library.vanilla(), 30, new ItemStack(Items.STICK, n));
+				Library.copyRow(kits, 0, Library.vanilla(), 3);
+			}
+			Library.activate(-2);
+			return row(Library.byId(-2), 0);
+		});
+		context.waitTicks(3);
+		int rows = context.computeOnClient(mc -> Library.byId(-2).rowCount());
+		moveTo(caption(true));
+		context.takeScreenshot("library_replaced");
+		click(caption(true), LEFT);
+		check("restore button", was + " " + (rows - 1), mc -> row(Library.vanilla(), 3) + " " + Library.byId(-2).rowCount());
+		click(caption(false), LEFT);
+		check("delete button", "" + (rows - 2), mc -> "" + Library.byId(-2).rowCount());
+		context.runOnClient(mc -> Library.emptyReplaced());
 		context.runOnClient(mc -> Library.activate(Library.folders().getLast().id));
 		click(context.computeOnClient(mc -> {
 			Object panel = PreviewInteractionTest.field(popup(), null, "panel");
@@ -659,6 +939,43 @@ final class LibraryTest {
 		click(cell(0, 0), RIGHT);
 		check("item menu", "open", mc -> PreviewInteractionTest.field(PreviewInteractionTest.field(popup(), null, "panel"), null, "menu") == null ? "closed" : "open");
 		context.runOnClient(mc -> mc.gui.setScreen(null));
+	}
+
+	/** "Save to Library" in the inspector: a click on a folder, or a new one. */
+	private void savePopup() {
+		ItemStack stack = new ItemStack(Items.GOLDEN_APPLE, 3);
+		String[] said = new String[1];
+		context.runOnClient(mc -> {
+			Library.newFolder("Save here", List.of());
+			mc.gui.setScreen(new de.cubenation.itemstudio.ui.SaveToLibraryScreen(null, stack, saved -> said[0] = saved.message()));
+		});
+		context.waitTicks(3);
+		double[] row = context.computeOnClient(mc -> {
+			Object screen = mc.gui.screen();
+			var list = (de.cubenation.itemstudio.ui.RowList) PreviewInteractionTest.field(screen, null, "list");
+			int index = ((List<?>) PreviewInteractionTest.field(screen, null, "folders")).size() - 1;
+			return PreviewInteractionTest.gui(mc, list.x() + 40, list.y() + 1 + index * 18 + 9);
+		});
+		moveTo(row);
+		context.takeScreenshot("library_save");
+		click(row, LEFT);
+		check("save popup", "closed true, 3 golden_apple", mc -> "closed " + (mc.gui.screen() == null) + ", " + s(Library.stack(Library.folders().getLast().get(0))));
+		context.runOnClient(mc -> mc.gui.setScreen(new de.cubenation.itemstudio.ui.SaveToLibraryScreen(null, stack, saved -> said[0] = saved.message())));
+		context.waitTicks(3);
+		click(context.computeOnClient(mc -> {
+			EditBox box = (EditBox) PreviewInteractionTest.field(mc.gui.screen(), null, "box");
+			return PreviewInteractionTest.gui(mc, box.getX() + 10, box.getY() + 8);
+		}), LEFT);
+		context.getInput().typeChars("Fresh");
+		context.waitTicks(2);
+		context.getInput().pressKey(InputConstants.KEY_RETURN);
+		context.waitTicks(3);
+		check("save into new folder", "Fresh 3 golden_apple, Saved in the new folder Fresh, undone Save here", mc -> {
+			Library.Folder last = Library.folders().getLast();
+			String out = last.name + " " + s(Library.stack(last.get(0))) + ", " + said[0];
+			Library.undo();
+			return out + ", undone " + Library.folders().getLast().name;
+		});
 	}
 
 	private void chestPopup() {
@@ -697,7 +1014,7 @@ final class LibraryTest {
 
 	private void screen() {
 		// a long widget tooltip (the slot help) is wrapped wider so it fits the screen height
-		check("help fits", "true", mc -> net.minecraft.client.gui.components.Tooltip.splitTooltip(mc, Component.literal(SlotBoard.HELP)).size() * 10 + 16
+		check("help fits", "true", mc -> net.minecraft.client.gui.components.Tooltip.splitTooltip(mc, Component.literal(SlotBoard.controls())).size() * 10 + 16
 			<= mc.getWindow().getGuiScaledHeight());
 		context.runOnClient(mc -> {
 			// a long folder, for the scrollbar
@@ -728,6 +1045,21 @@ final class LibraryTest {
 		context.waitTicks(3);
 		check("look window", "LibraryScreen K1", mc -> mc.gui.screen().getClass().getSimpleName() + " " + look(Library.active()));
 		nameFolder("screen", () -> context.computeOnClient(LibraryTest::screenPanel));
+		// Ctrl + Z as a German keyboard sends it (Z is where a US one has the Y), with the mouse beside the library
+		context.getInput().setCursorPos(1, 1);
+		context.waitTicks(2);
+		check("ctrl z", "gone true back true, ctrl y gone true, new change: nothing to redo", mc -> {
+			Library.Folder made = Library.newFolder("Undo me", List.of(new ItemStack(Items.APPLE)));
+			Library.deleteFolder(made);
+			boolean gone = Library.byId(made.id) == null;
+			mc.gui.screen().keyPressed(new net.minecraft.client.input.KeyEvent(InputConstants.KEY_Y, 'z', InputConstants.MOD_CONTROL));
+			boolean back = Library.byId(made.id) != null;
+			mc.gui.screen().keyPressed(new net.minecraft.client.input.KeyEvent(InputConstants.KEY_Z, 'y', InputConstants.MOD_CONTROL));
+			boolean again = Library.byId(made.id) == null;
+			Library.undo();
+			Library.deleteFolder(Library.byId(made.id));
+			return "gone " + gone + " back " + back + ", ctrl y gone " + again + ", new change: " + (Library.redo() == null ? "nothing to redo" : "redone");
+		});
 		context.runOnClient(mc -> Library.activate(Library.vanilla().id));
 		context.waitTicks(3);
 		context.takeScreenshot("library_vanilla_full");

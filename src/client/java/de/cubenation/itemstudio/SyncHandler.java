@@ -386,6 +386,11 @@ public final class SyncHandler {
 			entries.append(entryJson);
 		}
 		if (!entries.isEmpty()) commands.add(head + entries + "}}");
+		// another item first: it takes over the components, the changes to them come after it
+		if (!editedStack.is(originalStack.getItem())) {
+			commands.addFirst(itemCommand + " modify entity @s " + target.commandSlotName() + " {type:set_item,item:\""
+				+ net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(editedStack.getItem()) + "\"}");
+		}
 
 		if (editedStack.getCount() != originalStack.getCount()) {
 			String countCmd = itemCommand + " modify entity @s " + target.commandSlotName()

@@ -45,12 +45,16 @@ final class LibraryPopup implements LibraryPanel.Host {
 	private boolean closeOnLeave;
 	private int px, py, height;
 
-	LibraryPopup(AbstractContainerScreen<?> screen, ContainerTools.Held held) {
+	/** before: the popup of the last inventory screen, or null. */
+	LibraryPopup(AbstractContainerScreen<?> screen, ContainerTools.Held held, LibraryPopup before) {
 		this.screen = screen;
 		this.acc = (AbstractContainerScreenAccessor) screen;
 		this.held = held;
 		layout();
-		open = stayOpen && !coversWindow() || LibraryPanel.waiting();
+		// back from another screen (inspector, settings, …) or resized: as it was, also over the window
+		boolean back = before != null && before.screen == screen;
+		if (back) panel.resume(before.panel);
+		open = (back ? before.open : stayOpen && !coversWindow()) || LibraryPanel.waiting();
 	}
 
 	boolean shown(Minecraft mc) {

@@ -7,8 +7,8 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.Dynamic;
 import de.cubenation.itemstudio.ItemStudio;
+import de.cubenation.itemstudio.ui.CountWheel;
 import de.cubenation.itemstudio.SyncHandler;
-import de.cubenation.itemstudio.mixin.CreativeModeInventoryScreenAccessor;
 import de.cubenation.itemstudio.mixin.HotbarAccessor;
 import de.cubenation.itemstudio.ui.SlotBoard;
 import net.fabricmc.loader.api.FabricLoader;
@@ -23,7 +23,6 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.nbt.TagParser;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.item.CreativeModeTab;
 import net.minecraft.world.item.ItemStack;
 
 import java.io.ByteArrayInputStream;
@@ -64,14 +63,23 @@ public final class Library {
 	private static final long PINNED = 2;
 	private static final long VANILLA = -1;
 	private static final int VANILLA_ROWS = 9;
-	/** Made when a vanilla hotbar is first replaced. */
+	/** The folder made when a vanilla hotbar is first replaced; a usual one with this name in earlier versions. */
+	private static final long REPLACED_ID = -2;
 	private static final String REPLACED = "Replaced hotbars";
+	/** Replaced hotbars older than this are deleted when the game starts. */
+	public static final int REPLACED_DAYS = 30;
 	private static final int MAX_VERSIONS = 10;
 	private static final int MAX_UNDO = 20;
 	/** Highest cell index accepted from a file or the clipboard. */
 	private static final int MAX_CELL = COLS * 500;
 	private static final String EXPORT_PREFIX = "itemstudio-folder:1:";
 	private static final String ITEM_PREFIX = "itemstudio-item:1:";
+	/**
+	 * An exported folder or item in a longer text; a terminal or chat may have broken it into several
+	 * lines (an item id on the next line has no capital letters or digits up to its end, so it stays one of its own).
+	 */
+	private static final java.util.regex.Pattern SHARED = java.util.regex.Pattern.compile(
+		"itemstudio-(?:folder|item):1:[A-Za-z0-9+/]++(?:\\r?\\n(?=[a-z/]*[A-Z0-9+=])[A-Za-z0-9+/]++)*+={0,2}");
 	private static final Gson GSON = new GsonBuilder().create();
 	private static final Path FILE = FabricLoader.getInstance().getConfigDir().resolve("itemstudio-library.json");
 
@@ -80,6 +88,8 @@ public final class Library {
 	private static HolderLookup.Provider decodedWith;
 	private static int generation;
 	private static final Deque<Undo> UNDO = new ArrayDeque<>();
+	/** What was undone, until the next change. */
+	private static final Deque<Undo> REDO = new ArrayDeque<>();
 	private static boolean backedUp;
 
 	/** The vanilla hotbars as a folder, never part of {@link #data}, and the raw rows it was read from. */
@@ -265,8 +275,45 @@ public final class Library {
 			for (Item i : s.cells.values()) unsorted.cells.put(free(unsorted, 0), i);
 			d.folders.remove(s);
 		}
+		if (d.folders.stream().noneMatch(Library::isReplaced)) {
+			d.folders.stream().filter(s -> s.name.equals(REPLACED)).findFirst().ifPresent(s -> {
+				if (d.active == s.id) d.active = REPLACED_ID;
+				s.id = REPLACED_ID;
+				s.icon = "";
+				s.archived = false;
+			});
+		}
+		d.folders.stream().filter(Library::isReplaced).forEach(s -> expire(s, System.currentTimeMillis()));
 		d.nextId = Math.max(d.nextId, max + 1);
 		generation++;
+	}
+
+	/** Days until a replaced hotbar is deleted (it goes at the next start of the game after that), or -1 if it stays. */
+	public static int daysLeft(Folder s, int row, long now) {
+		long day = 86_400_000L;
+		long newest = 0;
+		for (Item i : s.cells.subMap(row * COLS, (row + 1) * COLS).values()) {
+			if (i.at <= 0) return -1;
+			newest = Math.max(newest, i.at);
+		}
+		return (int) Math.max(0, Math.ceilDiv(newest + REPLACED_DAYS * day - now, day));
+	}
+
+	/** Deletes the rows that have no days left. */
+	public static void expire(Folder s, long now) {
+		TreeMap<Integer, Item> cells = new TreeMap<>();
+		TreeMap<Integer, String> rows = new TreeMap<>();
+		int to = 0;
+		for (int row = 0; row < s.rowCount(); row++) {
+			int first = row * COLS;
+			var items = s.cells.subMap(first, first + COLS);
+			if (daysLeft(s, row, now) == 0) continue;
+			for (var e : items.entrySet()) cells.put(e.getKey() - first + to * COLS, e.getValue());
+			if (s.rows.containsKey(row)) rows.put(to, s.rows.get(row));
+			to++;
+		}
+		s.cells = cells;
+		s.rows = rows;
 	}
 
 	private static void tidy(Folder s) {
@@ -328,6 +375,7 @@ public final class Library {
 			writeVanilla(write);
 		}
 		UNDO.addFirst(new Undo(label, json, hotbars));
+		REDO.clear();
 		while (UNDO.size() > MAX_UNDO) UNDO.removeLast();
 		save();
 	}
@@ -344,10 +392,30 @@ public final class Library {
 		return UNDO.isEmpty() ? null : UNDO.peekFirst().label;
 	}
 
+	/** Ends a message about a change that takes something away; the library shows its undo bar instead. */
+	static final String UNDO_HINT = " (Ctrl + Z: undo)";
+
+	/** Identifies the last change, null if there is none to undo. */
+	static Object lastChange() {
+		return UNDO.peekFirst();
+	}
+
 	/** Takes back the last change of this session; returns what it was, or null. */
 	public static String undo() {
-		if (UNDO.isEmpty()) return null;
-		Undo u = UNDO.removeFirst();
+		return step(UNDO, REDO);
+	}
+
+	/** Does the last undone change again; returns what it was, or null. */
+	public static String redo() {
+		return step(REDO, UNDO);
+	}
+
+	/** Goes back to the first state in {@code from} and puts the way back into {@code to}. */
+	private static String step(Deque<Undo> from, Deque<Undo> to) {
+		settle();
+		if (from.isEmpty()) return null;
+		Undo u = from.removeFirst();
+		String current = GSON.toJson(data());
 		long active = data().active;
 		data = GSON.fromJson(u.json, Data.class);
 		tidy(data);
@@ -355,12 +423,16 @@ public final class Library {
 		save();
 		TreeMap<Integer, String> now = raw(vanilla());
 		Map<Integer, String> write = new TreeMap<>();
+		Map<Integer, String[]> back = new TreeMap<>();
 		u.hotbars.forEach((cell, x) -> {
 			// a place saved over with vanilla's own keys since then stays as it is
-			if (now.getOrDefault(cell, "").equals(x[1])) write.put(cell, x[0]);
-			else hotbarsProblem = "Hotbar " + (cell / COLS + 1) + " was saved again since then and stays as it is.";
+			if (now.getOrDefault(cell, "").equals(x[1])) {
+				write.put(cell, x[0]);
+				back.put(cell, new String[]{x[1], x[0]});
+			} else hotbarsProblem = "Hotbar " + (cell / COLS + 1) + " was saved again since then and stays as it is.";
 		});
 		if (!write.isEmpty()) writeVanilla(write);
+		to.addFirst(new Undo(u.label, current, back));
 		return u.label;
 	}
 
@@ -369,6 +441,7 @@ public final class Library {
 		data = new Data();
 		tidy(data);
 		UNDO.clear();
+		REDO.clear();
 	}
 
 	// ---------------------------------------------------------------- vanilla hotbars
@@ -443,10 +516,7 @@ public final class Library {
 		}
 		manager.save();
 		// vanilla fills its tab of saved hotbars only when it is opened
-		if (Minecraft.getInstance().gui.screen() instanceof CreativeModeInventoryScreenAccessor creative) {
-			CreativeModeTab tab = CreativeModeInventoryScreenAccessor.itemstudio$selectedTab();
-			if (tab.getType() == CreativeModeTab.Type.HOTBAR) creative.itemstudio$selectTab(tab);
-		}
+		if (Minecraft.getInstance().gui.screen() instanceof HotbarTab creative) creative.itemstudio$refreshHotbars();
 		// what was really stored, without earlier versions and the like
 		vanilla();
 	}
@@ -473,9 +543,34 @@ public final class Library {
 		try {
 			var res = ItemStack.CODEC.parse(reg.createSerializationContext(NbtOps.INSTANCE), TagParser.parseCompoundFully(i.item));
 			i.stack = res.result().orElse(ItemStack.EMPTY);
-			i.error = res.error().map(e -> e.message()).orElse(null);
+			i.error = res.error().map(e -> plain(e.message())).orElse(null);
 		} catch (Exception e) {
 			i.error = String.valueOf(e.getMessage());
+		}
+	}
+
+	private static final java.util.regex.Pattern UNKNOWN = java.util.regex.Pattern.compile(
+		"(?:Failed to get element (\\S+) from registry \\S+?:(\\S+)|Unknown registry key in ResourceKey\\[\\S+ / \\S+?:([^\\]]+)]: (\\S+)).*", java.util.regex.Pattern.DOTALL);
+
+	/** The game's error text without the data it repeats at the end, and shorter for ids this server doesn't have. */
+	private static String plain(String error) {
+		var m = UNKNOWN.matcher(error);
+		if (m.matches()) {
+			return "Unknown " + (m.group(2) != null ? m.group(2) : m.group(3)).replace('_', ' ') + ": " + (m.group(1) != null ? m.group(1) : m.group(4));
+		}
+		int input = error.indexOf(" missed input");
+		// the same reason can come more than once
+		return String.join("; ", new java.util.LinkedHashSet<>(List.of((input > 0 ? error.substring(0, input) : error).split("; "))));
+	}
+
+	/** Why an item with this data can't be used on this server, or null. */
+	public static String problem(CompoundTag data) {
+		HolderLookup.Provider reg = registries();
+		if (reg == null) return null;
+		try {
+			return ItemStack.CODEC.parse(reg.createSerializationContext(NbtOps.INSTANCE), data).error().map(e -> plain(e.message())).orElse(null);
+		} catch (RuntimeException e) {
+			return String.valueOf(e.getMessage());
 		}
 	}
 
@@ -533,18 +628,33 @@ public final class Library {
 		return isDefaultName(name) ? address.replaceFirst(":25565$", "") : name;
 	}
 
-	/** Minecraft's own name for a new server ("Minecraft Server", in the game's language or English) says nothing. */
+	/**
+	 * Minecraft's own name for a new server ("Minecraft Server", in the game's language or English) says nothing.
+	 * Compared by its letters only: the server list keeps names of older versions, which had another hyphen in German.
+	 */
 	public static boolean isDefaultName(String name) {
-		return name == null || name.isBlank() || name.equals("Minecraft Server")
-			|| name.equals(net.minecraft.network.chat.Component.translatable("selectServer.defaultName").getString());
+		if (name == null || name.isBlank()) return true;
+		String letters = letters(name);
+		return letters.equals("minecraftserver")
+			|| letters.equals(letters(net.minecraft.network.chat.Component.translatable("selectServer.defaultName").getString()));
+	}
+
+	private static String letters(String name) {
+		return name.replaceAll("[\\s\\p{Pd}]+", "").toLowerCase(java.util.Locale.ROOT);
 	}
 
 	// ---------------------------------------------------------------- folders
 
-	/** All folders in order, the unsorted items and the vanilla hotbars first. */
+	/** All folders in order, first the {@link #fixed} ones: unsorted items, vanilla hotbars, replaced hotbars if any. */
 	public static List<Folder> folders() {
 		List<Folder> out = new ArrayList<>(data().folders);
-		out.add(out.indexOf(unsorted()) + 1, vanilla());
+		Folder replaced = byId(REPLACED_ID);
+		if (replaced != null) out.remove(replaced);
+		// empty, it is only there as long as it is open
+		if (replaced != null && replaced.rowCount() == 0 && data().active != REPLACED_ID) replaced = null;
+		int at = out.indexOf(unsorted()) + 1;
+		out.add(at, vanilla());
+		if (replaced != null) out.add(at + 1, replaced);
 		return out;
 	}
 
@@ -560,9 +670,13 @@ public final class Library {
 		return byId(UNSORTED);
 	}
 
-	/** The unsorted items and the vanilla hotbars can't be renamed, archived or deleted. */
+	/** The mod's own folders can't be renamed or archived, and only the replaced hotbars can be deleted. */
 	public static boolean fixed(Folder s) {
-		return s.id == UNSORTED || isVanilla(s);
+		return s.id == UNSORTED || isVanilla(s) || isReplaced(s);
+	}
+
+	public static boolean isReplaced(Folder s) {
+		return s.id == REPLACED_ID;
 	}
 
 	/** The folder shown last, remembered across sessions. */
@@ -700,13 +814,21 @@ public final class Library {
 
 	/** Saves a copy at the first free place, unless the folder already has exactly this stack. */
 	public static Saved add(Folder s, ItemStack stack) {
+		int at = cellOf(s, stack);
+		return at >= 0 ? new Saved(new Ref(s.id, at), "Already in " + s.name, false) : addAt(s, 0, stack);
+	}
+
+	/** True if the folder already has exactly this stack. */
+	public static boolean has(Folder s, ItemStack stack) {
+		return cellOf(s, stack) >= 0;
+	}
+
+	private static int cellOf(Folder s, ItemStack stack) {
 		String snbt = encode(stack);
-		if (snbt != null) {
-			for (Map.Entry<Integer, Item> e : s.cells.entrySet()) {
-				if (e.getValue().item.equals(snbt)) return new Saved(new Ref(s.id, e.getKey()), "Already in " + s.name, false);
-			}
+		for (Map.Entry<Integer, Item> e : s.cells.entrySet()) {
+			if (e.getValue().item.equals(snbt)) return e.getKey();
 		}
-		return addAt(s, 0, stack);
+		return -1;
 	}
 
 	/** Saves a copy at the cell, or at the next free one after it. */
@@ -838,6 +960,27 @@ public final class Library {
 		return same;
 	}
 
+	/** The stored data of an item, also of one this server doesn't know; null if it can't be read. */
+	public static CompoundTag data(Item i) {
+		try {
+			return TagParser.parseCompoundFully(i.item);
+		} catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+			return null;
+		}
+	}
+
+	/** Replaces the stored data, keeping the earlier version; says if the item can be used on this server now. */
+	public static Result repair(Ref ref, CompoundTag data) {
+		Item i = ref.item();
+		String snbt = data.toString();
+		if (i == null || snbt.equals(i.item)) return new Result("Nothing changed", false);
+		change("repair " + name(i), () -> put(i, snbt));
+		// vanilla's hotbars are read again after a change
+		Item now = ref.item();
+		return now == null || stack(now).isEmpty() ? new Result("Saved, but still not available on this server", true)
+			: new Result("Repaired: " + name(now) + (now.old.isEmpty() ? "" : ". The earlier version is kept"), false);
+	}
+
 	public static void replaceAll(List<Ref> refs, ItemStack stack) {
 		String snbt = encode(stack);
 		if (snbt == null) return;
@@ -846,6 +989,71 @@ public final class Library {
 				if (r.item() != null) put(r.item(), snbt);
 			}
 		});
+	}
+
+	private static final CountWheel WHEEL = new CountWheel();
+	/** The item whose count is being scrolled: already shown, but saved (and undone) as one change when the wheel rests. */
+	private static Ref counting;
+	private static String countingItem;
+	private static int count;
+	private static long countedAt;
+	/** The last count change and its item. */
+	private static Undo countChange;
+	private static Ref countChangeOf;
+
+	/** Ctrl + wheel over an item changes its count, up to its stack size; false if there is nothing to change here. */
+	public static boolean countWheel(Ref ref, double scrollY) {
+		Item i = ref == null ? null : ref.item();
+		if (i == null || isReplaced(byId(ref.folder())) || stack(i).isEmpty()) return false;
+		ItemStack shown = shown(ref, i);
+		int limit = CountWheel.limit(shown, 99);
+		int next = WHEEL.step(shown.getCount(), limit, true, scrollY);
+		if (!ref.equals(counting)) settle();
+		counting = ref;
+		countingItem = i.item;
+		count = next;
+		countedAt = System.currentTimeMillis();
+		return true;
+	}
+
+	/** The wheel still turns after changing a count (e.g. Ctrl was let go first): that must not scroll the rows. */
+	static boolean justCounted() {
+		return System.currentTimeMillis() - countedAt < 250;
+	}
+
+	/** The stack as it is drawn, with the count that is being scrolled. */
+	static ItemStack shown(Ref ref, Item i) {
+		ItemStack st = stack(i);
+		return counting != null && counting.equals(ref) && i.item.equals(countingItem) ? st.copyWithCount(count) : st;
+	}
+
+	/** Saves a scrolled count now, before anything else happens to the item. */
+	public static void settle() {
+		Ref ref = counting;
+		counting = null;
+		Item i = ref == null ? null : ref.item();
+		// replaced in the meantime (vanilla's own keys)
+		if (i == null || !i.item.equals(countingItem) || stack(i).getCount() == count) return;
+		String snbt = encode(stack(i).copyWithCount(count));
+		if (snbt == null) return;
+		// scrolling on at the same item, with nothing else changed in between, stays one change
+		Undo before = countChange != null && UNDO.peekFirst() == countChange && ref.equals(countChangeOf) ? UNDO.removeFirst() : null;
+		change("count of " + name(i), () -> {
+			i.item = snbt;
+			i.stack = null;
+		});
+		if (before != null) {
+			Map<Integer, String[]> hotbars = new TreeMap<>(before.hotbars);
+			UNDO.removeFirst().hotbars.forEach((cell, x) -> hotbars.merge(cell, x, (a, b) -> new String[]{a[0], b[1]}));
+			UNDO.addFirst(new Undo(before.label, before.json, hotbars));
+		}
+		countChange = UNDO.peekFirst();
+		countChangeOf = ref;
+	}
+
+	/** Every client tick, so a scrolled count is also saved when the screen is closed right after. */
+	public static void tick() {
+		if (counting != null && System.currentTimeMillis() - countedAt > 300) settle();
 	}
 
 	/** Goes back to an earlier version; the current one becomes an earlier version itself. */
@@ -979,7 +1187,7 @@ public final class Library {
 	}
 
 	private static String kept(boolean kept) {
-		return kept ? ". The old one is in \"" + REPLACED + "\"" : " (Ctrl + Z: undo)";
+		return kept ? ". The old one is in \"" + REPLACED + "\"" : UNDO_HINT;
 	}
 
 	/**
@@ -992,9 +1200,16 @@ public final class Library {
 		for (Folder s : data().folders) {
 			for (int r = 0; r < s.rowCount(); r++) if (rowItems(s, r).equals(old)) return false;
 		}
-		Folder to = data().folders.stream().filter(s -> s.name.equals(REPLACED)).findFirst().orElseGet(() -> create(REPLACED));
-		int at = to.rowCount();
-		if (!room(to, (at + 1) * COLS - 1)) return false;
+		Folder to = byId(REPLACED_ID);
+		if (to == null) {
+			to = create(REPLACED);
+			to.id = REPLACED_ID;
+			to.name = REPLACED;
+		}
+		if (!room(to, (to.rowCount() + 1) * COLS - 1)) return false;
+		// the newest on top
+		int at = 0;
+		if (to.rowCount() > 0) shift(to, at, 1);
 		for (int i = 0; i < COLS; i++) {
 			Item item = vanilla().get(row * COLS + i);
 			if (item != null) to.cells.put(at * COLS + i, copy(item));
@@ -1010,6 +1225,7 @@ public final class Library {
 		String json = GSON.toJson(data());
 		if (!keep(row, now)) return;
 		UNDO.addFirst(new Undo("keep replaced hotbar", json, Map.of()));
+		REDO.clear();
 		save();
 	}
 
@@ -1035,7 +1251,7 @@ public final class Library {
 			if (!from.rowName(row).isEmpty()) to.rows.put(target, from.rowName(row));
 			shift(from, row, -1);
 		});
-		return new Result("Moved to " + to.name + " (Ctrl + Z: undo)", false);
+		return new Result("Moved to " + to.name + UNDO_HINT, false);
 	}
 
 	/** Your hotbar as {@link #loadRow} would leave it. */
@@ -1063,6 +1279,38 @@ public final class Library {
 			if (!isVanilla(to) && !isVanilla(from) && !from.rowName(row).isEmpty()) to.rows.put(target, from.rowName(row));
 		});
 		return new Result("Copied to " + (isVanilla(to) ? rowTitle(to, target) : to.name) + kept(kept[0]), false);
+	}
+
+	/** The number of the vanilla hotbar a replaced one was (0–8), or -1 if its row was renamed. */
+	public static int replacedFrom(Folder s, int row) {
+		var m = java.util.regex.Pattern.compile("Hotbar ([1-9])(, .*)?").matcher(s.rowName(row));
+		return isReplaced(s) && m.matches() ? Integer.parseInt(m.group(1)) - 1 : -1;
+	}
+
+	/** Puts a replaced hotbar back to where it was; what is there now is kept in its stead. */
+	public static Result restore(int row, int target) {
+		Folder from = byId(REPLACED_ID);
+		if (from == null || row >= from.rowCount()) return new Result("Nothing to restore.", true);
+		boolean[] kept = {false};
+		change("restore hotbar " + (target + 1), () -> {
+			List<Item> items = new ArrayList<>();
+			for (int i = 0; i < COLS; i++) items.add(from.cells.remove(row * COLS + i));
+			shift(from, row, -1);
+			kept[0] = keep(target, items.stream().map(i -> i == null ? "" : i.item).toList());
+			for (int i = 0; i < COLS; i++) {
+				vanilla().cells.remove(target * COLS + i);
+				if (items.get(i) != null) vanilla().cells.put(target * COLS + i, copy(items.get(i)));
+			}
+		});
+		return new Result("Restored hotbar " + (target + 1) + (kept[0] ? ", kept the one it replaced" : "") + UNDO_HINT, false);
+	}
+
+	public static void emptyReplaced() {
+		Folder s = byId(REPLACED_ID);
+		if (s != null) change("empty " + s.name, () -> {
+			s.cells.clear();
+			s.rows.clear();
+		});
 	}
 
 	private static Item copy(Item i) {
@@ -1290,14 +1538,28 @@ public final class Library {
 		List<Item> items = new ArrayList<>();
 		List<String> folders = new ArrayList<>();
 		int failed = 0;
-		Item whole = readItem(t);
+		// shared folders and items first, whatever is around them on their lines (quotes, a chat name, …)
+		List<String> shared = new ArrayList<>();
+		String rest = SHARED.matcher(t).replaceAll(m -> {
+			shared.add(m.group());
+			return "\0";
+		});
+		for (String s : shared) {
+			if (s.startsWith(EXPORT_PREFIX)) {
+				folders.add(s);
+				continue;
+			}
+			Item i = readItem(s);
+			if (i != null) items.add(i);
+			else failed++;
+		}
+		Item whole = shared.isEmpty() ? readItem(t) : null;
 		if (whole != null) {
 			items.add(whole);
 		} else {
-			for (String line : t.lines().map(String::strip).filter(l -> !l.isEmpty()).limit(5000).toList()) {
-				Item i = line.startsWith(EXPORT_PREFIX) ? null : readItem(line);
+			for (String line : rest.lines().map(String::strip).filter(l -> !l.isEmpty() && l.indexOf('\0') < 0).limit(5000).toList()) {
+				Item i = readItem(line);
 				if (i != null) items.add(i);
-				else if (line.startsWith(EXPORT_PREFIX)) folders.add(line);
 				else failed++;
 			}
 		}

@@ -45,6 +45,7 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 				checkSlots(context);
 				checkInventoryShadow(context, world);
 				checkSlotKeys(context, world);
+				checkWorn(context, world);
 				checkInventoryTools(context, world);
 				checkFullInventory(context, world);
 				checkButtonModes(context, world);
@@ -235,6 +236,62 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 			"sweep: 0 left, inv10=" + air);
 		System.out.println("[slots-test] keys: " + String.join(" | ", got));
 		if (!got.equals(expected)) throw new AssertionError("Slot keys: " + String.join(" | ", got));
+	}
+
+	/** Your armor and off hand beside the inventory: taking, moving, one item per armor slot, Shift+click to the fitting slot. */
+	private static void checkWorn(ClientGameTestContext context, TestSingleplayerContext world) {
+		world.getServer().runCommand("clear @a");
+		world.getServer().runCommand("item replace entity @a armor.head with minecraft:iron_helmet");
+		world.getServer().runCommand("item replace entity @a inventory.0 with minecraft:emerald 5");
+		context.waitTicks(10);
+		context.runOnClient(mc -> mc.gui.setScreen(new de.cubenation.itemstudio.ui.ItemListStudioScreen(null,
+			de.cubenation.itemstudio.ui.ItemListStudioScreen.Mode.BUNDLE, java.util.List.of(), l -> { })));
+		context.waitTicks(5);
+		java.util.List<String> got = new java.util.ArrayList<>();
+		click(context, "INVENTORY", 39, LEFT);
+		click(context, "INVENTORY", 40, LEFT);
+		got.add("helmet to off hand: " + worn(context, world));
+		click(context, "INVENTORY", 9, LEFT);
+		click(context, "INVENTORY", 39, LEFT);
+		click(context, "INVENTORY", 9, LEFT);
+		hoverSlot(context, "INVENTORY", 39);
+		ctrlWheel(context);
+		got.add("one on the head: " + worn(context, world));
+		click(context, "INVENTORY", 40, LEFT);
+		click(context, "INVENTORY", 39, LEFT);
+		got.add("swapped: " + worn(context, world));
+		context.runOnClient(mc -> {
+			var data = new net.minecraft.nbt.CompoundTag();
+			mc.gui.setScreen(new de.cubenation.itemstudio.ui.EquipmentScreen(null, new de.cubenation.itemstudio.entity.EntityEdit(data,
+				de.cubenation.itemstudio.entity.EntityProbe.of(net.minecraft.world.entity.EntityTypes.ZOMBIE), mc.level.registryAccess()), false,
+				d -> { }));
+		});
+		context.waitTicks(5);
+		double[] pos = slotPos(context, "INVENTORY", 39);
+		context.runOnClient(mc -> {
+			double scale = mc.getWindow().getGuiScale();
+			mc.gui.screen().mouseClicked(new net.minecraft.client.input.MouseButtonEvent(pos[0] / scale, pos[1] / scale,
+				new net.minecraft.client.input.MouseButtonInfo(LEFT, SHIFT)), false);
+		});
+		context.waitTicks(2);
+		got.add("selected " + context.computeOnClient(mc -> ((de.cubenation.itemstudio.ui.SlotBoard) field(mc.gui.screen(), de.cubenation.itemstudio.ui.SlotScreen.class, "board")).selected()));
+		context.runOnClient(mc -> mc.gui.setScreen(null));
+		java.util.List<String> expected = java.util.List.of(
+			"helmet to off hand: head=0 air offhand=1 iron_helmet inv9=5 emerald",
+			"one on the head: head=1 emerald offhand=1 iron_helmet inv9=4 emerald",
+			"swapped: head=1 iron_helmet offhand=1 emerald inv9=4 emerald",
+			"selected 2");
+		System.out.println("[slots-test] worn: " + String.join(" | ", got));
+		if (!got.equals(expected)) throw new AssertionError("Worn slots: " + String.join(" | ", got));
+	}
+
+	/** What the server has, so it also shows that the changes got there. */
+	private static String worn(ClientGameTestContext context, TestSingleplayerContext world) {
+		context.waitTicks(10);
+		return world.getServer().computeOnServer(server -> {
+			var inv = server.getPlayerList().getPlayers().getFirst().getInventory();
+			return ("head=" + inv.getItem(39) + " offhand=" + inv.getItem(40) + " inv9=" + inv.getItem(9)).replace("minecraft:", "");
+		});
 	}
 
 	private static void hoverSlot(ClientGameTestContext context, String kind, int key) {

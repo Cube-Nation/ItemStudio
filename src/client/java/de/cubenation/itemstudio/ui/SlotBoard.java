@@ -214,6 +214,7 @@ public final class SlotBoard {
 	private int selectedKey = -1;
 	private Runnable onChange = () -> { };
 	private Consumer<ItemStack> quickAdd;
+	private Function<ItemStack, Integer> quickKey = s -> -1;
 	private final CountWheel wheel = new CountWheel();
 	private double mouseX, mouseY;
 	private String status;
@@ -229,6 +230,12 @@ public final class SlotBoard {
 	/** Where Shift+click on an inventory or search slot puts the copy; default: the first free edited slot. */
 	public SlotBoard quickAdd(Consumer<ItemStack> target) {
 		this.quickAdd = target;
+		return this;
+	}
+
+	/** Key of the edited slot Shift+click tries first for a stack (e.g. the head for a helmet), -1 for none. */
+	public SlotBoard quickKey(Function<ItemStack, Integer> key) {
+		this.quickKey = key;
 		return this;
 	}
 
@@ -300,7 +307,7 @@ public final class SlotBoard {
 				onChange.run();
 				return true;
 			}
-			status("Put the item on the cursor into a slot first (or Q / Delete over a slot to delete it).", true);
+			status("Put the item on the cursor into a slot first (or " + de.cubenation.itemstudio.ContainerTools.deleteKeys() + " over a slot to delete it).", true);
 			return false;
 		}
 		if (originKind == Kind.BIN) remember(carried);
@@ -476,14 +483,15 @@ public final class SlotBoard {
 		Slot origin = fromInventory ? find(Kind.INVENTORY, originKey) : null;
 		ItemStack home = origin == null ? ItemStack.EMPTY : origin.get.get();
 		if (in.isEmpty() || ItemStack.isSameItemSameComponents(in, carried)) {
-			int room = in.isEmpty() ? n : Math.min(n, Math.max(in.getMaxStackSize(), in.getCount()) - in.getCount());
+			// armor slots hold one item
+			int room = in.isEmpty() ? Math.min(n, s.max) : Math.min(n, Math.min(s.max, Math.max(in.getMaxStackSize(), in.getCount())) - in.getCount());
 			if (room <= 0) return;
 			if (!s.set.apply(carried.copyWithCount(in.getCount() + room))) return;
 			if (origin != null) origin.set.apply(home.getCount() > room ? home.copyWithCount(home.getCount() - room) : ItemStack.EMPTY);
 			carried.shrink(room);
 			return;
 		}
-		if (origin != null && carried.getCount() == home.getCount()) {
+		if (origin != null && carried.getCount() == home.getCount() && carried.getCount() <= s.max && in.getCount() <= origin.max) {
 			// different item there: swap the two inventory slots
 			ItemStack other = in.copy();
 			if (s.set.apply(carried.copy()) && origin.set.apply(other)) carried = ItemStack.EMPTY;
@@ -587,8 +595,10 @@ public final class SlotBoard {
 			quickAdd.accept(copy);
 			return;
 		}
-		for (Slot t : slots) {
-			if (t.kind == Kind.EDIT && !t.disabled && t.get.get().isEmpty() && t.accepts.test(copy)) {
+		int preferred = quickKey.apply(copy);
+		for (int pass = 0; pass < 2; pass++) {
+			for (Slot t : slots) {
+				if (t.kind != Kind.EDIT || pass == 0 && t.key != preferred || t.disabled || !t.get.get().isEmpty() || !t.accepts.test(copy)) continue;
 				if (t.set.apply(copy.copyWithCount(Math.min(copy.getCount(), t.max)))) {
 					selectedKey = t.key;
 					return;
@@ -659,7 +669,7 @@ public final class SlotBoard {
 	private int sweepKey = -1;
 	private Slot swept;
 
-	/** Q or Delete empties the hovered slot (or the selected one if the mouse is on none), held down every slot on the way. */
+	/** The drop key or Delete empties the hovered slot (or the selected one if the mouse is on none), held down every slot on the way. */
 	public boolean keyPressed(KeyEvent event) {
 		if (de.cubenation.itemstudio.ContainerTools.libraryKey != null && de.cubenation.itemstudio.ContainerTools.libraryKey.matches(event)) {
 			Slot over = at(mouseX, mouseY);
@@ -668,8 +678,7 @@ public final class SlotBoard {
 			status(saved.message(), saved.error());
 			return true;
 		}
-		var deleteKey = de.cubenation.itemstudio.ContainerTools.deleteKey;
-		if (event.key() != InputConstants.KEY_Q && event.key() != InputConstants.KEY_DELETE && (deleteKey == null || !deleteKey.matches(event))) return false;
+		if (!de.cubenation.itemstudio.ContainerTools.isDelete(event)) return false;
 		// key repeat of a held key: sweep() takes the next slots
 		if (sweepKey == event.key()) return true;
 		Slot s = at(mouseX, mouseY);
@@ -808,17 +817,19 @@ public final class SlotBoard {
 	}
 
 	/** The slot controls, for a help tooltip. */
-	public static final String HELP = "## Slots\n"
-		+ "Click: Pick up, put down or swap\n"
-		+ "Right-click: Take half, or put down one\n"
-		+ "Shift + Click: Move to the other side\n"
-		+ "Middle-click: Take a full stack\n"
-		+ "Ctrl + Middle-click: Take one item\n"
-		+ "Shift + Middle-click: Copy a full stack to the other side\n"
-		+ "Ctrl + Wheel: Change the count\n"
-		+ "Q / Delete: Empty the slot (hold it to sweep)\n"
-		+ "## Items from your inventory\n"
-		+ "Taking an item leaves a shadow in its slot.\n"
-		+ "Drop: Place it on a slot to copy it (in your inventory: move it)\n"
-		+ "Drop: Place it on the shadow to put it back";
+	public static String controls() {
+		return "## Slots\n"
+			+ "Click: Pick up, put down or swap\n"
+			+ "Right-click: Take half, or put down one\n"
+			+ "Shift + Click: Move to the other side\n"
+			+ "Middle-click: Take a full stack\n"
+			+ "Ctrl + Middle-click: Take one item\n"
+			+ "Shift + Middle-click: Copy a full stack to the other side\n"
+			+ "Ctrl + Wheel: Change the count\n"
+			+ de.cubenation.itemstudio.ContainerTools.deleteKeys() + ": Empty the slot (hold it to sweep)\n"
+			+ "## Items from your inventory\n"
+			+ "Taking an item leaves a shadow in its slot.\n"
+			+ "Drop: Place it on a slot to copy it (in your inventory: move it)\n"
+			+ "Drop: Place it on the shadow to put it back";
+	}
 }

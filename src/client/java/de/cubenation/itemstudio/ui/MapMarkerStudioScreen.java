@@ -534,7 +534,7 @@ public class MapMarkerStudioScreen extends StudioScreen {
 	public boolean keyPressed(KeyEvent event) {
 		boolean typing = this.getFocused() instanceof EditBox box && box.isFocused();
 		if (!typing && canvas != null) {
-			if (event.key() == InputConstants.KEY_A && event.hasControlDown()) {
+			if (event.isSelectAll()) {
 				canvas.selectAll();
 				return true;
 			}
@@ -548,11 +548,11 @@ public class MapMarkerStudioScreen extends StudioScreen {
 					canvas.removeSelected();
 					return true;
 				}
-				if (event.key() == InputConstants.KEY_D && event.hasControlDown()) {
+				if (event.shortcutKey() == 'd' && event.hasControlDown()) {
 					canvas.duplicateSelected();
 					return true;
 				}
-				if (event.key() == InputConstants.KEY_R) {
+				if (event.shortcutKey() == InputConstants.KEYCODE_R) {
 					canvas.rotateSelected(event.hasShiftDown() ? -22.5f : 22.5f);
 					return true;
 				}

@@ -3415,7 +3415,7 @@ public class TextStudioScreen extends Screen {
 				return true;
 			}
 			// Modifier keys alone (Shift/Ctrl/Alt/Super) keep the selection; anything else goes back to the editor
-			if (event.key() < InputConstants.KEY_LSHIFT || event.key() > 347 /* GLFW_KEY_RIGHT_SUPER */) {
+			if (event.key() < InputConstants.KEY_LCONTROL || event.key() > InputConstants.KEY_RGUI) {
 				clearExportSelection();
 			}
 		}

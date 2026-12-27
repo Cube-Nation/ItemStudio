@@ -47,6 +47,7 @@ public class ItemStudio implements ClientModInitializer {
 		ContainerTools.register(category);
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
+			de.cubenation.itemstudio.library.Library.tick();
 			PendingWrites.tick(client);
 			if (!ModConfig.get().enabled || client.player == null) {
 				return;

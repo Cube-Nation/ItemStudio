@@ -142,7 +142,7 @@ public abstract class SlotScreen extends Screen {
 
 	/** Text of the controls button (mouse icon), in the format of {@link HelpText}. */
 	protected String help() {
-		return SlotBoard.HELP;
+		return SlotBoard.controls();
 	}
 
 	/** Small text right of the title (e.g. "12 / 27 slots filled"). */
@@ -155,8 +155,8 @@ public abstract class SlotScreen extends Screen {
 		this.clearWidgets();
 		int marginX = Math.max(8, Math.min(30, this.width / 16));
 		int marginY = Math.max(6, Math.min(20, this.height / 18));
-		// the library needs a little more in the smallest window
-		if (isLibrary()) marginX = Math.min(marginX, Math.max(4, (this.width - 396) / 2));
+		// the smallest window needs a little more for your armor beside the inventory, or for the library
+		marginX = Math.min(marginX, Math.max(4, (this.width - 396) / 2));
 		panelX = marginX;
 		panelY = marginY;
 		panelW = this.width - marginX * 2;

@@ -3,6 +3,7 @@ package de.cubenation.itemstudio.gametest;
 import de.cubenation.itemstudio.ComponentCatalog;
 import de.cubenation.itemstudio.ComponentCodecHelper;
 import de.cubenation.itemstudio.SyncHandler;
+import de.cubenation.itemstudio.ui.ItemComponentInspectorScreen;
 import de.cubenation.itemstudio.ui.TextCapabilities;
 import de.cubenation.itemstudio.ui.TextStudioScreen;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
@@ -141,7 +142,17 @@ public class CommandsTest implements FabricClientGameTest {
 			all.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
 			all.set(DataComponents.RARITY, net.minecraft.world.item.Rarity.EPIC);
 			all.set(DataComponents.MAX_STACK_SIZE, 16);
-			return List.of(new Case("name, model, removed lore", before, after), new Case("count up", few, many), new Case("count down", many, one),
+			// another item, with the changes kept
+			ItemStack worn = before.copy();
+			worn.set(DataComponents.MAX_DAMAGE, 5000);
+			worn.set(DataComponents.DAMAGE, 40);
+			ItemStack netherite = ItemComponentInspectorScreen.withItem(worn, Items.NETHERITE_SWORD);
+			netherite.set(DataComponents.CUSTOM_NAME, Component.literal("New"));
+			ItemStack named = many.copy();
+			named.set(DataComponents.CUSTOM_NAME, Component.literal("Torch"));
+			return List.of(new Case("other item", worn, netherite), new Case("tool to a stackable item", worn, ItemComponentInspectorScreen.withItem(worn, Items.STICK)),
+				new Case("stack to another tool", named, ItemComponentInspectorScreen.withItem(named, Items.IRON_AXE)),
+				new Case("stack to another stack", named, ItemComponentInspectorScreen.withItem(named, Items.ENDER_PEARL)), new Case("name, model, removed lore", before, after), new Case("count up", few, many), new Case("count down", many, one),
 				new Case("stack to tool", many, tool), new Case("tool to stack", tool, big), new Case("many changes", few, all));
 		}));
 	}
@@ -352,7 +363,17 @@ public class CommandsTest implements FabricClientGameTest {
 	}
 
 	private void compare(String what, int from, Function<Integer, Case> cases, int count) {
-		problems.addAll(context.computeOnClient(mc -> {
+		// a busy computer brings the items late, so look again before calling them wrong
+		List<String> wrong = differences(what, from, cases, count);
+		for (int tries = 0; !wrong.isEmpty() && tries < 20; tries++) {
+			context.waitTicks(5);
+			wrong = differences(what, from, cases, count);
+		}
+		problems.addAll(wrong);
+	}
+
+	private List<String> differences(String what, int from, Function<Integer, Case> cases, int count) {
+		return context.computeOnClient(mc -> {
 			List<String> out = new ArrayList<>();
 			for (int i = 0; i < count; i++) {
 				Case c = cases.apply(i);
@@ -361,7 +382,7 @@ public class CommandsTest implements FabricClientGameTest {
 				if (!ItemStack.matches(got, c.after())) out.add(what + " " + c.name() + ": wanted " + text(mc, c.after()) + ", got " + text(mc, got));
 			}
 			return out;
-		}));
+		});
 	}
 
 	private static String text(Minecraft mc, ItemStack stack) {

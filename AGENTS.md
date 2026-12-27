@@ -31,6 +31,9 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 - **Item stacks always go through slots:** `SlotScreen`/`SlotBoard` (inventory-style controls, inventory and search
   palette) for several stacks, `FormBuilder.item(...)` for a single one. No item dropdowns for stacks.
 - **Mouse buttons:** 26.3 numbers them like SDL (left 1, middle 2, right 3); compare with `InputConstants.MOUSE_BUTTON_*`.
+- **Keys:** `KeyEvent.key()` is the place of a key on a US keyboard, `shortcutKey()` the letter on the user's one. Letters:
+  `shortcutKey()` with `InputConstants.KEYCODE_*` (the build checks this) or `isCopy()`, `isSelectAll()` …; keys the player can set:
+  `KeyMapping.matches(event)`, named in tooltips with `HelpText.key(...)`. Only keys without a letter (Escape, Delete, arrows) use `key()`.
 - Java strings: don't produce literal newlines via shell heredocs; use `\n`. Source files contain real Unicode
   characters (✎, ★, …) as well as `\uXXXX` escapes.
 - Commit and push only when the user asks.

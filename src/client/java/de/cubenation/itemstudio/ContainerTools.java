@@ -98,7 +98,7 @@ public final class ContainerTools {
 			// then comes for the creative screen first and for the already replaced one last
 			if (mc.gui.screen() != screen) return;
 			Held held = new Held(acs);
-			LibraryPopup library = new LibraryPopup(acs, held);
+			LibraryPopup library = new LibraryPopup(acs, held, popup);
 			Trash trash = new Trash(acs, held, library);
 			popup = library;
 			can = trash;
@@ -589,6 +589,18 @@ public final class ContainerTools {
 	}
 
 	/** A line of help for a key that can be changed in the controls, or nothing if it is unbound. */
+	/** The keys that delete the stack under the mouse: the game's drop key, Delete and the key set for it. */
+	public static boolean isDelete(KeyEvent event) {
+		return Minecraft.getInstance().options.keyDrop.matches(event) || event.key() == InputConstants.KEY_DELETE
+			|| deleteKey != null && deleteKey.matches(event);
+	}
+
+	/** Those keys for a help tooltip, as they are named on this keyboard. */
+	public static String deleteKeys() {
+		KeyMapping drop = Minecraft.getInstance().options.keyDrop;
+		return drop.isUnbound() ? "Delete" : HelpText.key(drop) + " / Delete";
+	}
+
 	static String keyLine(KeyMapping key, String what) {
 		return key == null || key.isUnbound() ? "" : HelpText.key(key) + ": " + what + "\n";
 	}
@@ -621,6 +633,10 @@ public final class ContainerTools {
 	private static long lastCounted;
 
 	private static boolean changeCount(Minecraft mc, net.minecraft.client.gui.screens.Screen current, double scrollY) {
+		// over the library popup it belongs to the library, before other mods use it for the slot below
+		if (mc.hasControlDown() && ModConfig.get().enabled && menu == null && popup != null && popup.screen() == current && popup.inPopup(mouseX, mouseY)) {
+			return popup.mouseScrolled(mc, mouseX, mouseY, scrollY);
+		}
 		if (!(current instanceof AbstractContainerScreen<?> screen) || !ModConfig.get().enabled || !ModConfig.get().inventoryCountWheel) return false;
 		if (!mc.hasControlDown() || mc.player == null || !mc.player.hasInfiniteMaterials()) return false;
 		Slot slot = ((AbstractContainerScreenAccessor) screen).itemstudio$hoveredSlot();

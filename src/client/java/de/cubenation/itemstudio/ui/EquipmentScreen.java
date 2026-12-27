@@ -3,6 +3,7 @@ package de.cubenation.itemstudio.ui;
 import de.cubenation.itemstudio.editor.RegistrySearchList;
 import de.cubenation.itemstudio.entity.EntityEdit;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.FloatTag;
 import net.minecraft.nbt.IntTag;
@@ -13,6 +14,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.equipment.Equippable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -53,6 +55,8 @@ public class EquipmentScreen extends SlotScreen {
 		for (String id : ORDER) {
 			if (source.probe().canUseSlot(EquipmentSlot.byName(id))) usable.add(id);
 		}
+		// a helmet goes on the head first, …
+		board.quickKey(s -> s.get(DataComponents.EQUIPPABLE) instanceof Equippable e ? ORDER.indexOf(e.slot().getName()) : -1);
 		board.select(usable.isEmpty() ? -1 : ORDER.indexOf(usable.getFirst()));
 	}
 

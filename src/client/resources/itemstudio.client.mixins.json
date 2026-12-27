@@ -18,7 +18,6 @@
 		"FullTextSearchTreeMixin",
 		"AbstractContainerScreenAccessor",
 		"HotbarAccessor",
-		"CreativeModeInventoryScreenAccessor",
 		"TooltipMixin",
 		"MouseHandlerMixin",
 		"ClientPacketListenerMixin",

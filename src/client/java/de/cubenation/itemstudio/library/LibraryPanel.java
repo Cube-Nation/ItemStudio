@@ -5,6 +5,7 @@ import de.cubenation.itemstudio.ComponentCodecHelper;
 import de.cubenation.itemstudio.ContainerTools;
 import de.cubenation.itemstudio.ui.FormBuilder;
 import de.cubenation.itemstudio.ui.HelpText;
+import de.cubenation.itemstudio.ui.NbtStudioScreen;
 import de.cubenation.itemstudio.ui.ScrollPane;
 import de.cubenation.itemstudio.ui.StackDetails;
 import net.minecraft.client.Minecraft;
@@ -82,6 +83,9 @@ public final class LibraryPanel {
 
 	private static final int CELL = 18;
 	private static final int BAR = 15;
+	/** The line with name and buttons above each row of the replaced hotbars. */
+	private static final int CAPTION = 14;
+	private static final String RESTORE = "Restore";
 	/** The column of row buttons: 12 px and a gap. */
 	private static final int ROW_BUTTON = 13;
 	/** The column of row numbers left of the slots. */
@@ -122,11 +126,19 @@ public final class LibraryPanel {
 	private EditBox search;
 	private int mouseX, mouseY;
 
+	private static final int UNDO_H = 18, UNDO_MS = 6000;
+	/** What the undo bar says, the change it would undo and when it goes away. */
+	private String undoText;
+	private Object undoOf;
+	private long undoUntil;
+
 	/** The library copy on the cursor, to tell it from the player's own items. */
 	private ItemStack taken = ItemStack.EMPTY;
 	/** Where {@link #taken} came from: that place shows a ghost, and another place of the folder moves it there. */
 	private Library.Ref takenFrom;
 	private Library.Ref pressed;
+	/** An item this server doesn't know, picked up to move it: there is no stack for the cursor, so the panel draws a "?". */
+	private Library.Ref held;
 	/** Row whose number is held down, or -1. */
 	private int pressedRow = -1;
 	private boolean draggingBar;
@@ -170,6 +182,12 @@ public final class LibraryPanel {
 		this.host = host;
 	}
 
+	/** Takes over the scroll positions of the panel shown here before (search and folder are shared anyway). */
+	public void resume(LibraryPanel before) {
+		searchScroll = before.searchScroll;
+		sideScroll = before.sideScroll;
+	}
+
 	/** True if the panel has something to ask when it is shown again (after the inspector). */
 	public static boolean waiting() {
 		return pending != null;
@@ -184,10 +202,67 @@ public final class LibraryPanel {
 		this.h = h;
 		side = w >= GRID_W + 80 ? Math.min(120, w - GRID_W - 4) : w >= WIDTH ? ICONS_W : 0;
 		gx = x + side;
-		foot = host.hasContainer() ? FOOT : 0;
+		foot = host.hasContainer() || emptyButton() ? FOOT : 0;
 		h -= foot;
 		gridY = y + BAR + 3;
-		rows = Math.max(1, (y + h - gridY) / CELL);
+		rows = Math.max(1, (y + h - gridY) / pitch());
+	}
+
+	/** The replaced hotbars are listed with a line of buttons above each. */
+	private static boolean captions() {
+		return query.isBlank() && Library.isReplaced(Library.active());
+	}
+
+	private static int pitch() {
+		return captions() ? CELL + CAPTION : CELL;
+	}
+
+	/** Where the slots of this row are drawn. */
+	private int rowY(int row) {
+		return gridY + (row - scroll()) * pitch() + pitch() - CELL;
+	}
+
+	/** The button at the bottom empties the replaced hotbars instead of saving a container. */
+	private boolean emptyButton() {
+		return !listOpen && captions() && Library.active().rowCount() > 0;
+	}
+
+	private int captionRight() {
+		return gx + NUMBER + 9 * CELL + ROW_BUTTON - 1;
+	}
+
+	private int restoreX() {
+		return captionRight() - 15 - font().width(RESTORE) - 8;
+	}
+
+	/** Row of the replaced hotbars under the mouse outside its slots, or -1. */
+	private int captionAt(double mx, double my) {
+		int row = captions() && mx >= gx && mx < captionRight() ? rowAt(my) : -1;
+		return row >= 0 && row < totalRows() && (my < rowY(row) || column(mx) > 8) ? row : -1;
+	}
+
+	private boolean onRestore(double mx, double my, int row) {
+		return in(mx, my, restoreX(), rowY(row) - CAPTION + 1, font().width(RESTORE) + 8, CAPTION - 2);
+	}
+
+	private boolean onRemove(double mx, double my, int row) {
+		return in(mx, my, captionRight() - 13, rowY(row) - CAPTION + 1, 13, CAPTION - 2);
+	}
+
+	private void restore(Library.Folder s, int row, double mx, double my) {
+		int target = Library.replacedFrom(s, row);
+		if (target >= 0) say(Library.restore(row, target));
+		else hotbarMenu(s, row, mx, my);
+	}
+
+	private void deleteRow(Library.Folder s, int row) {
+		Library.shiftRows(s, row, -1);
+		said("Deleted the row");
+	}
+
+	private void emptyReplaced() {
+		Library.emptyReplaced();
+		said("Emptied Replaced hotbars");
 	}
 
 	/** Width left of the row buttons for the names of rows (full screen only). */
@@ -214,7 +289,7 @@ public final class LibraryPanel {
 		return in(mx, my, x, y, w, h) || onMenu(mx, my) || look != null && look.covers(mx, my);
 	}
 
-	private Font font() {
+	private static Font font() {
 		return Minecraft.getInstance().font;
 	}
 
@@ -246,7 +321,7 @@ public final class LibraryPanel {
 		// one empty row more than used, so there is always a place for something new
 		if (searching()) return (Library.find(query).size() + 8) / 9;
 		Library.Folder s = Library.active();
-		return Library.isVanilla(s) ? s.rowCount() : s.rowCount() + 1;
+		return Library.isVanilla(s) || Library.isReplaced(s) ? s.rowCount() : s.rowCount() + 1;
 	}
 
 	private void scrollTo(int to) {
@@ -286,29 +361,30 @@ public final class LibraryPanel {
 		return mx < gx + NUMBER + 9 * CELL + ROW_BUTTON ? LOAD_COLUMN : -1;
 	}
 
-	/** Rows of the grid on screen; the vanilla hotbars are exactly nine. */
+	/** Rows of the grid on screen; the vanilla hotbars are exactly nine, and nothing is saved below the replaced ones. */
 	private int shownRows() {
-		return !searching() && Library.isVanilla(Library.active()) ? Math.min(rows, totalRows() - scroll()) : rows;
+		return !searching() && (Library.isVanilla(Library.active()) || captions()) ? Math.min(rows, totalRows() - scroll()) : rows;
 	}
 
 	/** Row of the open folder at this height, or -1. */
 	private int rowAt(double my) {
-		if (listOpen || searching() || my < gridY || my >= gridY + shownRows() * CELL) return -1;
-		return scroll() + (int) ((my - gridY) / CELL);
+		if (listOpen || searching() || my < gridY || my >= gridY + shownRows() * pitch()) return -1;
+		return scroll() + (int) ((my - gridY) / pitch());
 	}
 
 	/** The row whose button or number is under the mouse, or -1; the last one is the first unused row. */
 	private int rowControl(double mx, double my) {
-		int row = column(mx) >= LOAD_COLUMN ? rowAt(my) : -1;
+		int row = !captions() && column(mx) >= LOAD_COLUMN ? rowAt(my) : -1;
 		return row < totalRows() ? row : -1;
 	}
 
 	/** The cell under the mouse (also an empty one), or null; in search results only cells with an item. */
 	private Library.Ref cellAt(double mx, double my) {
 		int c = column(mx);
-		if (listOpen || c < 0 || c > 8) return null;
-		if (my < gridY || my >= gridY + shownRows() * CELL) return null;
-		int cell = (scroll() + (int) ((my - gridY) / CELL)) * 9 + c;
+		if (listOpen || c < 0 || c > 8 || onUndoBar(mx, my)) return null;
+		if (my < gridY || my >= gridY + shownRows() * pitch()) return null;
+		if ((my - gridY) % pitch() < pitch() - CELL) return null;
+		int cell = (scroll() + (int) ((my - gridY) / pitch())) * 9 + c;
 		if (!searching()) return new Library.Ref(Library.active().id, cell);
 		List<Library.Ref> found = Library.find(query);
 		return cell < found.size() ? found.get(cell) : null;
@@ -318,17 +394,24 @@ public final class LibraryPanel {
 		return Library.folders().stream().filter(s -> !s.archived || s == Library.active()).toList();
 	}
 
+	private static List<Library.Folder> archived() {
+		return Library.folders().stream().filter(s -> s.archived).toList();
+	}
+
+	/** Index of the last entry in the left column: after the folders new folder, import and, if there is one, the archive. */
+	private static int sideLast(int folders) {
+		return folders + (archived().isEmpty() ? 1 : 2);
+	}
+
 	private int sideLine() {
 		return side > ICONS_W ? 18 : CELL + 1;
 	}
 
-	/** Folders that are always there; a line separates them from your own. */
-	private static final int FIXED = 2;
 	private static final int SIDE_GAP = 5;
 
-	/** True if a line is drawn above this entry of the list with that many folders. */
+	/** True if a line is drawn above this entry of the list with that many folders: it separates the mod's folders from yours. */
 	private static boolean lineAbove(int i, int folders) {
-		return i == FIXED;
+		return i == Library.folders().stream().filter(Library::fixed).count();
 	}
 
 	/** Top of the entry (folders, then the + entry) when the list starts at {@code from}. */
@@ -345,7 +428,7 @@ public final class LibraryPanel {
 	private void scrollSide(int to) {
 		int folders = visibleFolders().size();
 		int max = 0;
-		while (max < folders && !sideFits(folders + 1, max, folders)) max++;
+		while (max < folders && !sideFits(sideLast(folders), max, folders)) max++;
 		sideScroll = Math.max(0, Math.min(max, to));
 	}
 
@@ -353,11 +436,11 @@ public final class LibraryPanel {
 		return foot > 0 && in(mx, my, gx, y + h - BAR, w - side, BAR);
 	}
 
-	/** Index of the folder under the mouse in the left column (after the folders: new folder, import), or -1. */
+	/** Index of the folder under the mouse in the left column (after the folders: new folder, import, archive), or -1. */
 	private int sideAt(double mx, double my) {
 		if (side == 0 || !in(mx, my, x, y, side - 2, h)) return -1;
 		int folders = visibleFolders().size();
-		for (int i = sideScroll; i <= folders + 1 && sideFits(i, sideScroll, folders); i++) {
+		for (int i = sideScroll; i <= sideLast(folders) && sideFits(i, sideScroll, folders); i++) {
 			int top = sideTop(i, sideScroll, folders);
 			if (my >= top && my < top + sideLine()) return i;
 		}
@@ -367,6 +450,7 @@ public final class LibraryPanel {
 	// ---------------------------------------------------------------- mouse
 
 	public boolean mouseClicked(MouseButtonEvent event) {
+		Library.settle();
 		double mx = event.x();
 		double my = event.y();
 		int button = event.button();
@@ -396,13 +480,18 @@ public final class LibraryPanel {
 			if (!in(mx, my, prompt.getX() - 6, prompt.getY() - 16, prompt.getWidth() + 12, 38)) prompt = null;
 			return true;
 		}
+		if (onUndoBar(mx, my)) {
+			if (!right) undo();
+			return true;
+		}
 		if (search != null) search.setFocused(in(mx, my, search.getX(), search.getY(), search.getWidth(), search.getHeight()));
 		ItemStack carried = host.carried();
 		int s = sideAt(mx, my);
 		if (s >= 0) {
 			List<Library.Folder> folders = visibleFolders();
 			if (s == folders.size()) newFolderMenu(mx, my);
-			else if (s > folders.size()) importMenu(mx, my);
+			else if (s == folders.size() + 1) importMenu(mx, my);
+			else if (s > folders.size()) archiveMenu(mx, my);
 			else folderClicked(folders.get(s), right, carried, mx, my);
 			return true;
 		}
@@ -418,6 +507,10 @@ public final class LibraryPanel {
 			} else if (search != null && search.isFocused() && right) {
 				setQuery("");
 			}
+			return true;
+		}
+		if (onFoot(mx, my) && emptyButton()) {
+			if (!right) emptyReplaced();
 			return true;
 		}
 		if (onFoot(mx, my)) {
@@ -437,6 +530,13 @@ public final class LibraryPanel {
 			draggingBar = true;
 			return true;
 		}
+		int caption = carried.isEmpty() ? captionAt(mx, my) : -1;
+		if (caption >= 0) {
+			if (right) rowMenu(Library.active(), caption, mx, my);
+			else if (onRestore(mx, my, caption)) restore(Library.active(), caption, mx, my);
+			else if (onRemove(mx, my, caption)) deleteRow(Library.active(), caption);
+			return true;
+		}
 		int row = rowControl(mx, my);
 		if (row >= 0) {
 			Library.Folder folder = Library.active();
@@ -452,6 +552,10 @@ public final class LibraryPanel {
 			dropCarried(ref, carried, right, mx, my);
 			return true;
 		}
+		if (held != null) {
+			dropHeld(ref, right);
+			return true;
+		}
 		Library.Item item = ref == null ? null : ref.item();
 		if (item == null) return true;
 		if (right) {
@@ -459,7 +563,7 @@ public final class LibraryPanel {
 			return true;
 		}
 		ItemStack stack = Library.stack(item);
-		if (stack.isEmpty()) {
+		if (stack.isEmpty() && (button != InputConstants.MOUSE_BUTTON_LEFT || event.hasShiftDown())) {
 			host.say("Not available on this server: " + Library.itemId(item), true);
 		} else if (button == InputConstants.MOUSE_BUTTON_MIDDLE) {
 			ItemStack copy = event.hasControlDown() ? stack.copyWithCount(1) : fullStack(stack);
@@ -472,6 +576,19 @@ public final class LibraryPanel {
 			pressed = ref;
 		}
 		return true;
+	}
+
+	/** Puts the unknown item down: on its own place or with a right-click it just goes back. */
+	private void dropHeld(Library.Ref ref, boolean right) {
+		Library.Ref from = held;
+		if (right || searching() || from.equals(ref)) {
+			held = null;
+			return;
+		}
+		if (ref == null || Library.isReplaced(Library.active())) return;
+		held = null;
+		if (ref.folder() == from.folder()) Library.move(from, ref);
+		else say(Library.moveTo(from, Library.active(), ref.cell()));
 	}
 
 	private static ItemStack fullStack(ItemStack s) {
@@ -526,9 +643,10 @@ public final class LibraryPanel {
 		saved(saved, own);
 	}
 
-	/** Where an item goes without a chosen place: never into some gap of a vanilla hotbar. */
+	/** Where an item goes without a chosen place: never into some gap of a vanilla or replaced hotbar. */
 	public static Library.Folder looseFolder() {
-		return Library.isVanilla(Library.active()) ? Library.unsorted() : Library.active();
+		Library.Folder s = Library.active();
+		return Library.isVanilla(s) || Library.isReplaced(s) ? Library.unsorted() : s;
 	}
 
 	private void saved(Library.Saved saved, boolean own) {
@@ -540,7 +658,13 @@ public final class LibraryPanel {
 	}
 
 	private void folderClicked(Library.Folder s, boolean right, ItemStack carried, double mx, double my) {
-		if (!carried.isEmpty() && !Library.isVanilla(s)) {
+		if (held != null && !right && s.id != held.folder() && !Library.isVanilla(s) && !Library.isReplaced(s)) {
+			Library.Ref from = held;
+			held = null;
+			say(Library.moveTo(from, s));
+			return;
+		}
+		if (!carried.isEmpty() && !Library.isVanilla(s) && !Library.isReplaced(s)) {
 			Library.Ref from = ghost();
 			if (from != null && Library.isUnsorted(Library.byId(from.folder())) && !Library.fixed(s)) {
 				host.carry(ItemStack.EMPTY);
@@ -577,15 +701,17 @@ public final class LibraryPanel {
 		pressed = null;
 		Library.Item item = from.item();
 		if (item == null) return true;
+		boolean unknown = Library.stack(item).isEmpty();
 		int s = sideAt(event.x(), event.y());
 		if (s >= 0) {
 			if (s < visibleFolders().size()) {
 				Library.Folder to = visibleFolders().get(s);
 				if (to.id == from.folder()) return true;
-				if (Library.isVanilla(to)) {
+				if (Library.isVanilla(to) || Library.isReplaced(to)) {
 					// opened with a copy on the cursor, to choose the place
 					open(to);
-					take(Library.stack(item).copy());
+					if (unknown) held = from;
+					else take(Library.stack(item).copy());
 				} else {
 					say(Library.moveTo(from, to));
 				}
@@ -599,6 +725,12 @@ public final class LibraryPanel {
 		}
 		if (to == null && covers(event.x(), event.y())) return true;
 		boolean found = searching();
+		if (unknown) {
+			// found by the search, it is moved from its folder ("Show in its folder")
+			if (from.equals(to) && !found) held = from;
+			else host.say("Not available on this server: " + Library.itemId(item), true);
+			return true;
+		}
 		take(Library.stack(item).copy());
 		if (!found) takenFrom = from;
 		return true;
@@ -626,6 +758,8 @@ public final class LibraryPanel {
 			return true;
 		}
 		if (!covers(mx, my)) return false;
+		if (Minecraft.getInstance().hasControlDown() && free() && pressed == null && host.carried().isEmpty() && Library.countWheel(cellAt(mx, my), amount)) return true;
+		if (Library.justCounted()) return true;
 		if (side > 0 && mx < gx) scrollSide(sideScroll + by);
 		else if (listOpen) listScroll = Math.max(0, Math.min(listed().size() + 1 - listRows(), listScroll + by));
 		else scrollTo(scroll() + by);
@@ -645,6 +779,7 @@ public final class LibraryPanel {
 	/** Closes whatever is open on top (menu, question, list, search); false if nothing was. */
 	private boolean back() {
 		if (menu != null) menu = null;
+		else if (held != null) held = null;
 		else if (prompt != null) prompt = null;
 		else if (listOpen) listOpen = false;
 		else if (search != null && search.isFocused()) {
@@ -654,6 +789,8 @@ public final class LibraryPanel {
 	}
 
 	public boolean keyPressed(KeyEvent event) {
+		// Ctrl itself stays held while scrolling
+		if (event.key() != InputConstants.KEY_LCONTROL && event.key() != InputConstants.KEY_RCONTROL) Library.settle();
 		if (look != null) {
 			if (!look.keyPressed(event)) look = null;
 			return true;
@@ -683,14 +820,16 @@ public final class LibraryPanel {
 			}
 			return true;
 		}
-		if (!covers(mouseX, mouseY)) return false;
-		if (event.key() == InputConstants.KEY_Z && event.hasControlDown()) {
-			undo();
+		// the letter, not key(): that is the place on a US keyboard, where a German one has the Y;
+		// wherever the mouse is, since a menu or button that deleted something may be beside the panel
+		boolean z = event.shortcutKey() == InputConstants.KEYCODE_Z;
+		if (event.hasControlDown() && (z || event.shortcutKey() == InputConstants.KEYCODE_Y)) {
+			if (z && !event.hasShiftDown()) undo();
+			else redo();
 			return true;
 		}
-		boolean delete = event.key() == InputConstants.KEY_Q || event.key() == InputConstants.KEY_DELETE
-			|| ContainerTools.deleteKey != null && ContainerTools.deleteKey.matches(event);
-		Library.Ref ref = delete ? cellAt(mouseX, mouseY) : null;
+		if (!covers(mouseX, mouseY)) return false;
+		Library.Ref ref = ContainerTools.isDelete(event) ? cellAt(mouseX, mouseY) : null;
 		if (ref == null || ref.item() == null) return false;
 		delete(ref);
 		return true;
@@ -708,7 +847,44 @@ public final class LibraryPanel {
 	// ---------------------------------------------------------------- actions
 
 	private void say(Library.Result r) {
-		host.say(r.message(), r.error());
+		if (r.message().endsWith(Library.UNDO_HINT)) said(r.message().substring(0, r.message().length() - Library.UNDO_HINT.length()));
+		else host.say(r.message(), r.error());
+	}
+
+	/** Something is gone or replaced: says it in a bar at the bottom that offers to undo it. */
+	private void said(String message) {
+		undoText = message;
+		undoOf = Library.lastChange();
+		undoUntil = System.currentTimeMillis() + UNDO_MS;
+	}
+
+	/** The bar goes away after a while, but not under the mouse, and with the next change (it would undo that one). */
+	private boolean undoBar() {
+		return undoText != null && undoOf == Library.lastChange() && System.currentTimeMillis() < undoUntil;
+	}
+
+	private boolean onUndoBar(double mx, double my) {
+		return undoBar() && in(mx, my, gx, undoY(), w - side, UNDO_H);
+	}
+
+	private int undoY() {
+		return y + h - foot - UNDO_H;
+	}
+
+	private void renderUndoBar(GuiGraphicsExtractor g, int mx, int my) {
+		if (!undoBar()) return;
+		boolean over = menu == null && prompt == null && look == null && onUndoBar(mx, my);
+		if (over) undoUntil = Math.max(undoUntil, System.currentTimeMillis() + 1500);
+		int by = undoY();
+		int bw = w - side;
+		g.nextStratum();
+		g.fill(gx, by, gx + bw, by + UNDO_H, over ? HOVER : 0xFF0F172A);
+		g.outline(gx, by, bw, UNDO_H, over ? ACCENT : 0xFF475569);
+		// the keys to press next time, drawn as in the tooltips
+		ClientTooltipComponent keys = HelpText.parts(font(), "Ctrl + Z: Undo", 240).getFirst();
+		int kw = keys.getWidth(font());
+		keys.extractImage(font(), gx + bw - kw - 5, by + 3, kw, UNDO_H, g);
+		g.text(font(), FormBuilder.cut(font(), undoText, bw - kw - 18), gx + 6, by + 5, GREEN);
 	}
 
 	private void undo() {
@@ -716,10 +892,15 @@ public final class LibraryPanel {
 		host.say(label == null ? "Nothing to undo." : "Undone: " + label, label == null);
 	}
 
+	private void redo() {
+		String label = Library.redo();
+		host.say(label == null ? "Nothing to redo." : "Redone: " + label, label == null);
+	}
+
 	private void delete(Library.Ref ref) {
 		String name = Library.name(ref.item());
 		Library.delete(ref);
-		host.say("Deleted " + name + " (Ctrl + Z: undo)", false);
+		said("Deleted " + name);
 	}
 
 	private void ask(String title, String value, Consumer<String> done) {
@@ -792,7 +973,8 @@ public final class LibraryPanel {
 			a.add(new Action("Replace with the item on the cursor", TEXT, () -> {
 				List<Library.Ref> same = Library.replace(ref, with);
 				if (!own) host.carry(ItemStack.EMPTY);
-				host.say(Library.isVanilla(Library.byId(ref.folder())) ? "Replaced (Ctrl + Z: undo)" : "Replaced; the earlier version is kept", false);
+				if (Library.isVanilla(Library.byId(ref.folder()))) said("Replaced");
+				else host.say("Replaced; the earlier version is kept", false);
 				askCopies(same, with);
 			}));
 		} else if (!stack.isEmpty()) {
@@ -805,13 +987,22 @@ public final class LibraryPanel {
 				if (!same.isEmpty()) pending = p -> p.askCopies(same, st);
 			})));
 		}
+		// the inspector needs a real stack, but the data can be edited, e.g. to remove an unknown enchantment
+		var data = stack.isEmpty() ? Library.data(item) : null;
+		if (data != null) {
+			a.add(new Action("Repair…", TEXT, () -> Minecraft.getInstance().gui.setScreen(new NbtStudioScreen(host.screen(), Library.itemId(item), data,
+				tag -> {
+					Library.Result done = Library.repair(ref, tag);
+					pending = p -> p.say(done);
+				}).expandAll().markFaults(Library::problem))));
+		}
 		Library.Folder folder = Library.byId(ref.folder());
 		if (!Library.isVanilla(folder)) a.add(new Action("Search words…", TEXT, () -> ask("Search words (to find it)", item.words, v -> Library.setWords(ref, v))).below());
 		if (!item.old.isEmpty() && !Library.isVanilla(folder)) a.add(new Action("Earlier versions (" + item.old.size() + ")…", TEXT, () -> versionMenu(ref, mx, my)));
 		a.add(new Action(Library.isVanilla(folder) ? "Copy to…" : "Move to…", TEXT, () -> moveMenu(ref, mx, my)));
 		a.add(new Action("Export…", TEXT, () -> exportMenu(item, stack, mx, my)));
 		if (searching()) a.add(new Action("Show in its folder", TEXT, () -> reveal(ref)));
-		if (!Library.fixed(folder)) a.add(new Action("Use as folder icon", TEXT, () -> Library.setIcon(folder, item)));
+		if (!stack.isEmpty() && !Library.fixed(folder)) a.add(new Action("Use as folder icon", TEXT, () -> Library.setIcon(folder, item)));
 		a.add(new Action("Delete", RED, () -> delete(ref)).below());
 		menu(Library.name(item), mx, my, a);
 	}
@@ -844,7 +1035,7 @@ public final class LibraryPanel {
 	private void moveMenu(Library.Ref ref, double mx, double my) {
 		List<Action> a = new ArrayList<>();
 		for (Library.Folder s : Library.folders()) {
-			if (s.id == ref.folder() || s.archived || Library.isVanilla(s)) continue;
+			if (s.id == ref.folder() || s.archived || Library.isVanilla(s) || Library.isReplaced(s)) continue;
 			a.add(new Action(s.name, TEXT, () -> say(Library.moveTo(ref, s))));
 		}
 		menu(Library.isVanilla(Library.byId(ref.folder())) ? "Copy to" : "Move to", mx, my, a);
@@ -854,29 +1045,31 @@ public final class LibraryPanel {
 		boolean vanilla = Library.isVanilla(s);
 		boolean empty = s.rowEmpty(row);
 		List<Action> a = new ArrayList<>();
+		boolean replaced = Library.isReplaced(s);
+		int from = Library.replacedFrom(s, row);
+		if (from >= 0) a.add(new Action("Restore hotbar " + (from + 1), GREEN, () -> say(Library.restore(row, from))));
 		if (!empty) a.add(new Action("Load into your hotbar", TEXT, () -> say(Library.loadRow(s, row))).shows(Preview.LOAD));
-		a.add(new Action(empty ? "Save your hotbar here" : "Replace with your hotbar", TEXT, () -> say(Library.saveHotbar(s, row))).shows(Preview.SAVE));
+		if (!replaced) a.add(new Action(empty ? "Save your hotbar here" : "Replace with your hotbar", TEXT, () -> say(Library.saveHotbar(s, row))).shows(Preview.SAVE));
 		if (!empty) {
 			if (!vanilla) a.add(new Action("Copy to vanilla hotbar…", TEXT, () -> hotbarMenu(s, row, mx, my)));
 			a.add(new Action(vanilla ? "Copy to folder…" : "Move to folder…", TEXT, () -> moveRowMenu(s, row, mx, my)));
 		}
 		if (!vanilla && row < s.rowCount()) {
-			a.add(new Action("Name this row…", TEXT, () -> ask("Name of the row", s.rowName(row), v -> Library.nameRow(s, row, v))).below());
-			a.add(new Action("Insert a row above", TEXT, () -> Library.shiftRows(s, row, 1)));
-			a.add(new Action("Delete row", RED, () -> {
-				Library.shiftRows(s, row, -1);
-				host.say("Deleted the row (Ctrl + Z: undo)", false);
-			}).below());
+			if (!replaced) {
+				a.add(new Action("Name this row…", TEXT, () -> ask("Name of the row", s.rowName(row), v -> Library.nameRow(s, row, v))).below());
+				a.add(new Action("Insert a row above", TEXT, () -> Library.shiftRows(s, row, 1)));
+			}
+			a.add(new Action("Delete row", RED, () -> deleteRow(s, row)).below());
 		} else if (vanilla && !empty) {
 			a.add(new Action("Clear this hotbar", RED, () -> {
 				Library.clearRow(s, row);
-				host.say("Cleared " + s.rowName(row) + " (Ctrl + Z: undo)", false);
+				said("Cleared " + s.rowName(row));
 			}).below());
 		}
 		menu(s.rowName(row).isEmpty() ? "Row " + (row + 1) : s.rowName(row), mx, my, a);
 		menuRow = row;
 		// where it covers the least of the row and the hotbar, which show what "Replace" and "Load" would do
-		int top = gridY + (row - scroll()) * CELL;
+		int top = rowY(row);
 		int[] line = {gx + NUMBER, top, 9 * CELL, CELL};
 		int[] bar = host.hotbarArea();
 		int below = top + CELL + 1;
@@ -923,7 +1116,7 @@ public final class LibraryPanel {
 	private void moveRowMenu(Library.Folder s, int row, double mx, double my) {
 		List<Action> a = new ArrayList<>();
 		for (Library.Folder to : Library.folders()) {
-			if (to.id != s.id && !to.archived && !Library.isVanilla(to)) a.add(new Action(to.name, TEXT, () -> say(Library.moveRow(s, row, to))));
+			if (to.id != s.id && !to.archived && !Library.isVanilla(to) && !Library.isReplaced(to)) a.add(new Action(to.name, TEXT, () -> say(Library.moveRow(s, row, to))));
 		}
 		menu(Library.isVanilla(s) ? "Copy as a new row to" : "Move to", mx, my, a);
 	}
@@ -932,7 +1125,8 @@ public final class LibraryPanel {
 		Library.Folder s = Library.active();
 		List<Action> a = new ArrayList<>();
 		if (Library.undoLabel() != null) a.add(new Action("Undo: " + FormBuilder.cut(font(), Library.undoLabel(), 120), 0xFFFACC15, this::undo));
-		if (!Library.isVanilla(s)) a.add(new Action("Save your hotbar as a new row", TEXT, this::saveHotbar).below());
+		if (s.archived) a.add(new Action("Bring back from the archive", GREEN, () -> Library.setArchived(s, false)));
+		if (!Library.isVanilla(s) && !Library.isReplaced(s)) a.add(new Action("Save your hotbar as a new row", TEXT, this::saveHotbar).below());
 		if (s.size() > 0) a.add(new Action("Give me all items", TEXT, () -> say(Library.giveAll(s))));
 		a.add(new Action("New folder…", TEXT, () -> newFolderMenu(mx, my)));
 		boolean own = !Library.fixed(s);
@@ -946,17 +1140,18 @@ public final class LibraryPanel {
 			int sorted = Library.sortedCount();
 			if (sorted > 0) a.add(new Action("Remove " + sorted + (sorted == 1 ? " item that is" : " items that are") + " in folders", TEXT, () -> {
 				Library.removeSorted();
-				host.say("Removed " + sorted + (sorted == 1 ? " item" : " items") + " (Ctrl + Z: undo)", false);
+				said("Removed " + sorted + (sorted == 1 ? " item" : " items"));
 			}).below());
 			Action empty = new Action("Empty Unsorted", RED, () -> {
 				Library.clearUnsorted();
-				host.say("Emptied Unsorted (Ctrl + Z: undo)", false);
+				said("Emptied Unsorted");
 			});
 			a.add(sorted > 0 ? empty : empty.below());
 		}
+		if (Library.isReplaced(s) && s.rowCount() > 0) a.add(new Action("Empty " + s.name, RED, this::emptyReplaced).below());
 		if (own) a.add(new Action("Delete folder", RED, () -> {
 			Library.deleteFolder(s);
-			host.say("Deleted " + s.name + " (Ctrl + Z: undo)", false);
+			said("Deleted " + s.name);
 		}).below());
 		menu(s.name, mx, my, a);
 	}
@@ -981,6 +1176,12 @@ public final class LibraryPanel {
 	}
 
 	/** Shared folders and items, from the clipboard or a file. */
+	private void archiveMenu(double mx, double my) {
+		List<Action> a = new ArrayList<>();
+		for (Library.Folder s : archived()) a.add(new Action(s.name, TEXT, () -> open(s)));
+		menu("Open from the archive", mx, my, a);
+	}
+
 	private void importMenu(double mx, double my) {
 		menu("Import folders or items", mx, my, List.of(
 			new Action("From copied text", TEXT, () -> importText(Minecraft.getInstance().keyboardHandler.getClipboard())),
@@ -1011,9 +1212,10 @@ public final class LibraryPanel {
 		if (!Library.fixed(s)) {
 			a.add(new Action("Move up", TEXT, () -> Library.moveFolder(s, -1)));
 			a.add(new Action("Move down", TEXT, () -> Library.moveFolder(s, 1)));
-			a.add(new Action(s.archived ? "Bring back from the archive" : "Archive (hide, but still searchable)", TEXT, () -> {
-				Library.setArchived(s, !s.archived);
-				if (s.archived) open(Library.unsorted());
+			if (!s.archived) a.add(new Action("Archive (hide, but still searchable)", TEXT, () -> {
+				Library.setArchived(s, true);
+				open(Library.unsorted());
+				said("Archived " + s.name);
 			}).below());
 		}
 		menu(s.name, mx, my, a);
@@ -1055,15 +1257,22 @@ public final class LibraryPanel {
 		g.fill(sx, sy, sx + CELL, sy + CELL, EDGE);
 		g.fill(sx + 1, sy + 1, sx + CELL - 1, sy + CELL - 1, ref != null && ref.equals(hovered) ? HOVER : SLOT);
 		if (item == null) return;
-		ItemStack st = Library.stack(item);
+		ItemStack st = Library.shown(ref, item);
 		if (st.isEmpty()) {
 			g.centeredText(font(), "?", sx + CELL / 2, sy + 5, RED);
+			if (ref != null && (ref.equals(pressed) || ref.equals(held))) veil(g, sx, sy, 0xB0);
 			return;
 		}
 		g.item(st, sx + 1, sy + 1);
 		g.itemDecorations(font(), st, sx + 1, sy + 1);
 		// a ghost while it is dragged or on the cursor
-		if (ref != null && (ref.equals(pressed) || !searching() && ref.equals(ghost()))) g.fill(sx + 1, sy + 1, sx + CELL - 1, sy + CELL - 1, 0xB01E293B);
+		if (ref != null && (ref.equals(pressed) || !searching() && ref.equals(ghost()))) veil(g, sx, sy, 0xB0);
+	}
+
+	/** Fades the item of a slot, also the shadow of its count, which lies on the edge. */
+	private static void veil(GuiGraphicsExtractor g, int sx, int sy, int alpha) {
+		g.fill(sx + 1, sy + 1, sx + CELL - 1, sy + CELL - 1, alpha << 24 | SLOT & 0xFFFFFF);
+		g.outline(sx, sy, CELL, CELL, alpha << 24 | EDGE & 0xFFFFFF);
 	}
 
 	/** A row going into the hotbar. */
@@ -1120,6 +1329,8 @@ public final class LibraryPanel {
 	public void render(GuiGraphicsExtractor g, int mx, int my) {
 		mouseX = mx;
 		mouseY = my;
+		// what is open decides on the height of the rows and the button below them
+		place(x, y, w, h);
 		if (pending != null) {
 			Consumer<LibraryPanel> p = pending;
 			pending = null;
@@ -1128,7 +1339,7 @@ public final class LibraryPanel {
 		String problem = Library.takeProblem();
 		if (problem != null) host.say(problem, true);
 		scrollTo(scroll());
-		if (draggingBar) scrollTo((int) Math.round((double) (my - gridY) / (rows * CELL) * totalRows() - rows / 2.0));
+		if (draggingBar) scrollTo((int) Math.round((double) (my - gridY) / (rows * pitch()) * totalRows() - rows / 2.0));
 		boolean free = free();
 		Library.Ref hovered = free && covers(mx, my) ? cellAt(mx, my) : null;
 		renderSide(g, free);
@@ -1145,31 +1356,33 @@ public final class LibraryPanel {
 			int load = pointed != null && pointed.preview == Preview.LOAD ? menuRow : -1;
 			for (int r = 0; r < shownRows(); r++) {
 				int row = scroll() + r;
-				int sy = gridY + r * CELL;
+				int sy = rowY(row);
+				if (captions() && row >= total) break;
+				boolean used = found == null && row < total;
+				boolean empty = folder.rowEmpty(row);
+				if (captions()) renderCaption(g, folder, row, sy - CAPTION);
+				else if (used && rowButton(g, sy, empty)) {
+					if (empty) save = row;
+					else load = row;
+				}
 				for (int c = 0; c < 9; c++) {
+					if (used && row == save) {
+						// the row with your hotbar in it, instead of its items
+						int sx = gx + NUMBER + c * CELL;
+						ItemStack st = Library.hotbar(c);
+						slot(g, sx, sy, null, null, null);
+						if (st.isEmpty()) continue;
+						g.item(st, sx + 1, sy + 1);
+						g.itemDecorations(font(), st, sx + 1, sy + 1);
+						veil(g, sx, sy, 0x60);
+						continue;
+					}
 					int cell = row * 9 + c;
 					Library.Ref ref = found == null ? new Library.Ref(folder.id, cell) : cell < found.size() ? found.get(cell) : null;
 					slot(g, gx + NUMBER + c * CELL, sy, ref, ref == null ? null : ref.item(), hovered);
 				}
-				if (found != null || row >= total) continue;
+				if (!used || captions()) continue;
 				rowNumber(g, sy, row);
-				boolean empty = folder.rowEmpty(row);
-				if (rowButton(g, sy, empty)) {
-					if (empty) save = row;
-					else load = row;
-				}
-				if (row == save) {
-					// the row with your hotbar in it
-					for (int c = 0; c < 9; c++) {
-						int sx = gx + NUMBER + c * CELL;
-						ItemStack st = Library.hotbar(c);
-						g.fill(sx + 1, sy + 1, sx + CELL - 1, sy + CELL - 1, SLOT);
-						if (st.isEmpty()) continue;
-						g.item(st, sx + 1, sy + 1);
-						g.itemDecorations(font(), st, sx + 1, sy + 1);
-						g.fill(sx + 1, sy + 1, sx + CELL - 1, sy + CELL - 1, 0x601E293B);
-					}
-				}
 				if (namesW() > 0 && !vanilla) {
 					boolean unused = row == folder.rowCount();
 					g.text(font(), FormBuilder.cut(font(), unused ? "Save your hotbar here" : folder.rowName(row), namesW()), gx + GRID_W + 2, sy + 5,
@@ -1179,24 +1392,59 @@ public final class LibraryPanel {
 			if (load >= 0 && host.carried().isEmpty()) host.previewHotbar(g, Library.loaded(folder, load));
 			int over = pressedRow >= 0 && covers(mx, my) ? rowAt(my) : -1;
 			if (over >= 0 && over != pressedRow && over < total) {
-				g.outline(gx + NUMBER, gridY + (over - scroll()) * CELL, 9 * CELL, CELL, ACCENT);
+				g.outline(gx + NUMBER, rowY(over), 9 * CELL, CELL, ACCENT);
 			}
 			if (found != null && found.isEmpty()) hint(g, "Nothing matches");
-			else if (found == null && folder.size() == 0) hint(g, vanilla ? "Blue arrow: save your hotbar" : "Place an item to save a copy");
-			if (total > rows) ScrollPane.drawRowBar(g, gx + GRID_W - 3, gridY, gridY + rows * CELL, scroll(), rows, total);
+			else if (found == null && folder.size() == 0) hint(g, captions() ? "No replaced hotbars" : vanilla ? "Blue arrow: save your hotbar" : "Place an item to save a copy");
+			if (total > rows) ScrollPane.drawRowBar(g, gx + GRID_W - 3, gridY, gridY + rows * pitch(), scroll(), rows, total);
 		}
-		if (foot > 0) button(g, gx, y + h - BAR, w - side, "Save this container as a folder…", false);
+		if (emptyButton()) button(g, gx, y + h - BAR, w - side, "Empty Replaced hotbars", false);
+		else if (foot > 0) button(g, gx, y + h - BAR, w - side, "Save this container as a folder…", false);
+		renderUndoBar(g, mx, my);
 		if (prompt != null) renderPrompt(g, mx, my);
 		if (pressed != null && pressed.item() != null && !pressed.equals(cellAt(mx, my))) {
 			ItemStack st = Library.stack(pressed.item());
 			g.nextStratum();
+			if (st.isEmpty()) g.centeredText(font(), "?", mx, my - 4, RED);
 			g.item(st, mx - 8, my - 8);
 			g.itemDecorations(font(), st, mx - 8, my - 8);
+		}
+		// gone, or another item on the cursor
+		if (held != null && (held.item() == null || !host.carried().isEmpty())) held = null;
+		if (held != null) {
+			g.nextStratum();
+			g.centeredText(font(), "?", mx, my - 4, RED);
 		}
 		if (look != null) look.render(g, mx, my, this);
 		if (menu != null) renderMenu(g, mx, my);
 		else if (pressedRow >= 0) renderRowDrag(g, mx, my);
-		else if (free && pressed == null && host.carried().isEmpty()) renderTooltip(g, mx, my, hovered);
+		else if (free && pressed == null && held == null && host.carried().isEmpty()) renderTooltip(g, mx, my, hovered);
+	}
+
+	private static String left(int days) {
+		return days == 0 ? "deleted soon" : days == 1 ? "1 day left" : days + " days left";
+	}
+
+	/** Which hotbar it was and how long it is kept, with the buttons to restore and delete it. */
+	private void renderCaption(GuiGraphicsExtractor g, Library.Folder s, int row, int cy) {
+		boolean free = free() && host.carried().isEmpty();
+		int bx = restoreX();
+		int bw = font().width(RESTORE) + 8;
+		boolean restore = free && onRestore(mouseX, mouseY, row);
+		g.fill(bx, cy + 1, bx + bw, cy + CAPTION - 1, restore ? 0xFF16A34A : 0xFF14532D);
+		g.text(font(), RESTORE, bx + 4, cy + 3, 0xFFDCFCE7);
+		int dx = captionRight() - 13;
+		boolean remove = free && onRemove(mouseX, mouseY, row);
+		g.fill(dx, cy + 1, dx + 13, cy + CAPTION - 1, remove ? 0xFF991B1B : SLOT);
+		g.centeredText(font(), "×", dx + 7, cy + 3, remove ? TEXT : RED);
+		String name = s.rowName(row).isEmpty() ? "Row " + (row + 1) : s.rowName(row);
+		int left = gx + 2;
+		int from = Library.replacedFrom(s, row);
+		int days = Library.daysLeft(s, row, System.currentTimeMillis());
+		String until = days < 0 ? "" : left(days);
+		String title = FormBuilder.cut(font(), from < 0 ? name : "Hotbar " + (from + 1), bx - left - 8 - font().width(until));
+		g.text(font(), title, left, cy + 3, TEXT);
+		g.text(font(), until, left + font().width(title) + 5, cy + 3, days <= 3 ? 0xFFFACC15 : MUTED);
 	}
 
 	/** What letting go of the row number would do. */
@@ -1216,7 +1464,7 @@ public final class LibraryPanel {
 
 	private void hint(GuiGraphicsExtractor g, String text) {
 		int cx = gx + NUMBER + 9 * CELL / 2;
-		int cy = gridY + Math.min(rows, 3) * CELL / 2;
+		int cy = gridY + Math.min(rows, 3) * pitch() / 2;
 		int tw = font().width(text);
 		g.fill(cx - tw / 2 - 4, cy - 7, cx + tw / 2 + 4, cy + 6, 0xE00F172A);
 		g.centeredText(font(), text, cx, cy - 4, MUTED);
@@ -1227,13 +1475,18 @@ public final class LibraryPanel {
 		List<Library.Folder> folders = visibleFolders();
 		scrollSide(sideScroll);
 		int hovered = free ? sideAt(mouseX, mouseY) : -1;
-		for (int i = sideScroll; i <= folders.size() + 1 && sideFits(i, sideScroll, folders.size()); i++) {
+		for (int i = sideScroll; i <= sideLast(folders.size()) && sideFits(i, sideScroll, folders.size()); i++) {
 			int sy = sideTop(i, sideScroll, folders.size());
 			int sw = side > ICONS_W ? side - 4 : CELL;
 			if (i > sideScroll && lineAbove(i, folders.size())) g.fill(x + 1, sy - 4, x + sw - 1, sy - 3, 0xFF475569);
 			boolean on = i < folders.size() && folders.get(i) == Library.active() && !searching();
 			g.fill(x, sy, x + sw, sy + 17, on ? ACCENT : EDGE);
 			g.fill(x + 1, sy + 1, x + sw - 1, sy + 16, i == hovered ? HOVER : on ? 0xFF0C4A6E : SLOT);
+			if (i == folders.size() + 2) {
+				pixels(g, ARCHIVE_ICON, x + 4, sy + 4, MUTED);
+				if (side > ICONS_W) g.text(font(), "Archive (" + archived().size() + ")", x + 21, sy + 5, MUTED);
+				continue;
+			}
 			if (i > folders.size()) {
 				pixels(g, IMPORT_ICON, x + 4, sy + 4, 0xFF38BDF8);
 				if (side > ICONS_W) g.text(font(), "Import", x + 21, sy + 5, MUTED);
@@ -1260,6 +1513,26 @@ public final class LibraryPanel {
 		"X........X",
 		"XXXXXXXXXX"};
 
+	/** A box with a lid. */
+	private static final String[] ARCHIVE_ICON = {
+		"XXXXXXXXXX",
+		"XXXXXXXXXX",
+		"..........",
+		".XXXXXXXX.",
+		".XXX..XXX.",
+		".XXXXXXXX.",
+		".XXXXXXXX.",
+		".XXXXXXXX."};
+
+	/** An arrow turning back. */
+	private static final String[] BACK_ICON = {
+		"X.XXX.",
+		"XXX.XX",
+		"XXX..X",
+		".....X",
+		"X...XX",
+		".XXXX."};
+
 	private static final String[] QUESTION_ICON = {
 		".XXXX.",
 		"XX..XX",
@@ -1275,9 +1548,10 @@ public final class LibraryPanel {
 		g.fill(ix + 1, iy + 5, ix + 15, iy + 14, face);
 	}
 
-	void icon(GuiGraphicsExtractor g, Library.Folder s, int ix, int iy) {
+	/** The icon of a folder, 16 x 16. */
+	public static void icon(GuiGraphicsExtractor g, Library.Folder s, int ix, int iy) {
 		if (Library.fixed(s)) {
-			// the two folders that are always there: gray, with a question mark or a grass block
+			// the mod's own folders: gray, with a question mark, a grass block or an arrow back
 			folder(g, ix, iy, 0xFF64748B, 0xFFA3B1C6);
 			if (Library.isVanilla(s)) {
 				g.fill(ix + 4, iy + 6, ix + 12, iy + 13, 0xFF866043);
@@ -1289,13 +1563,18 @@ public final class LibraryPanel {
 				g.fill(ix + 6, iy + 11, ix + 7, iy + 12, 0xFF5F432D);
 				g.fill(ix + 9, iy + 11, ix + 11, iy + 12, 0xFF5F432D);
 			} else {
-				pixels(g, QUESTION_ICON, ix + 5, iy + 6, 0xFF1E293B);
+				pixels(g, Library.isReplaced(s) ? BACK_ICON : QUESTION_ICON, ix + 5, iy + 6, 0xFF1E293B);
 			}
 			return;
 		}
 		ItemStack st = Library.icon(s);
 		if (!st.isEmpty()) {
-			g.item(st.copyWithCount(1), ix, iy);
+			// as wide as the drawn folders (14 px), so it does not touch the frame
+			g.pose().pushMatrix();
+			g.pose().translate(ix + 1, iy + 1);
+			g.pose().scale(14 / 16f, 14 / 16f);
+			g.item(st.copyWithCount(1), 0, 0);
+			g.pose().popMatrix();
 			return;
 		}
 		// a plain folder with two letters, to tell them apart without the name
@@ -1444,12 +1723,17 @@ public final class LibraryPanel {
 		if (s >= 0) {
 			if (side > ICONS_W) return;
 			List<Library.Folder> folders = visibleFolders();
+			if (s == folders.size() + 2) {
+				help(g, mx, my, "## Archive (" + archived().size() + ")\nHidden folders. The search finds their items too");
+				return;
+			}
 			if (s > folders.size()) {
 				help(g, mx, my, "## Import\nAdd an exported folder or item, or a /give command, from the clipboard or a text file");
 				return;
 			}
 			help(g, mx, my, s == folders.size() ? "## New folder\nEmpty or from your inventory" : "## " + folders.get(s).name + "\n"
-				+ (Library.isVanilla(folders.get(s)) ? "Minecraft's own saved hotbars. Changes here change them too." : "Drop: Place to save a copy here\nRight-click: More options"));
+				+ (Library.isVanilla(folders.get(s)) ? "Minecraft's own saved hotbars. Changes here change them too."
+				: Library.isReplaced(folders.get(s)) ? "Vanilla hotbars you saved over, the newest on top. Deleted after " + Library.REPLACED_DAYS + " days" : "Drop: Place to save a copy here\nRight-click: More options"));
 			return;
 		}
 		if (my < y + BAR) {
@@ -1463,8 +1747,26 @@ public final class LibraryPanel {
 			}
 			return;
 		}
+		if (onFoot(mx, my) && emptyButton()) return;
 		if (onFoot(mx, my)) {
 			help(g, mx, my, "Copies everything in this container into a new folder; the container stays as it is");
+			return;
+		}
+		int caption = captionAt(mx, my);
+		if (caption >= 0) {
+			// below the row, so it can be seen
+			int below = rowY(caption) + CELL + 16;
+			int from = Library.replacedFrom(Library.active(), caption);
+			if (onRestore(mx, my, caption)) {
+				if (from < 0) help(g, mx, below, "Choose the vanilla hotbar to put it into");
+				else renderCurrent(g, caption, from);
+			} else if (onRemove(mx, my, caption)) help(g, mx, below, "Delete it");
+			else {
+				Library.Folder bars = Library.active();
+				int days = Library.daysLeft(bars, caption, System.currentTimeMillis());
+				help(g, mx, below, "## " + (bars.rowName(caption).isEmpty() ? "Row " + (caption + 1) : bars.rowName(caption)) + "\n"
+					+ (days < 0 ? "" : "Deleted " + (days == 0 ? "at the next start" : "in " + days + (days == 1 ? " day" : " days")) + "\n") + "Right-click: More options");
+			}
 			return;
 		}
 		int row = rowControl(mx, my);
@@ -1482,7 +1784,7 @@ public final class LibraryPanel {
 				text = folder.rowEmpty(row) ? "Click: Save your hotbar here\nRight-click: More options" : "Click: Load into your hotbar\nRight-click: More options";
 			}
 			// below the row, so it can be seen
-			help(g, mx, gridY + (row - scroll()) * CELL + CELL + 16, text);
+			help(g, mx, rowY(row) + CELL + 16, text);
 			return;
 		}
 		if (hovered == null) return;
@@ -1492,7 +1794,10 @@ public final class LibraryPanel {
 		ItemStack st = Library.stack(item);
 		if (st.isEmpty()) {
 			lines.add(Component.literal("Not available on this server").withColor(RED).getVisualOrderText());
-			lines.add(Component.literal(Library.itemId(item)).withColor(MUTED).getVisualOrderText());
+			String why = Library.error(item);
+			// "Unknown item: …" already names it
+			if (why == null || !why.contains(Library.itemId(item))) lines.add(Component.literal(Library.itemId(item)).withColor(MUTED).getVisualOrderText());
+			if (why != null) lines.addAll(font().split(Component.literal(why.length() > 160 ? why.substring(0, 160) + "…" : why).withColor(0x64748B), 220));
 		} else {
 			for (Component line : Screen.getTooltipFromItem(Minecraft.getInstance(), st)) lines.add(line.getVisualOrderText());
 		}
@@ -1504,8 +1809,26 @@ public final class LibraryPanel {
 		}
 		List<ClientTooltipComponent> parts = new ArrayList<>();
 		for (FormattedCharSequence line : lines) parts.add(ClientTooltipComponent.create(line));
-		parts.addAll(HelpText.parts(font(), "Right-click: Edit and more", 240));
+		parts.addAll(HelpText.parts(font(), st.isEmpty() ? "Right-click: Repair and more" : "Right-click: Edit and more", 240));
 		ContainerTools.tooltipParts(g, font(), parts, mx, my);
+	}
+
+	/** What is in the vanilla hotbar a replaced one goes back to, slot below slot so the two can be compared. */
+	private void renderCurrent(GuiGraphicsExtractor g, int row, int target) {
+		Library.Folder bars = Library.vanilla();
+		boolean empty = bars.rowEmpty(target);
+		int left = gx + NUMBER;
+		int bh = empty ? LINE + 2 : LINE + CELL + 5;
+		int top = rowY(row) + CELL + 2;
+		if (top + bh > host.screen().height - 2) top = rowY(row) - CAPTION - bh - 2;
+		g.nextStratum();
+		g.fill(left - 4, top, left + 9 * CELL + 4, top + bh, 0xFF475569);
+		g.fill(left - 3, top + 1, left + 9 * CELL + 3, top + bh - 1, 0xFF0F172A);
+		String text = empty ? "Hotbar " + (target + 1) + " is empty now" : "Swaps with hotbar " + (target + 1) + ":";
+		g.text(font(), FormBuilder.cut(font(), text, 9 * CELL), left, top + 4, 0xFFBAE6FD);
+		if (empty) return;
+		List<Library.Item> items = rowItems(bars, target);
+		for (int c = 0; c < 9; c++) slot(g, left + c * CELL, top + LINE + 1, null, items.get(c), null);
 	}
 
 	private void help(GuiGraphicsExtractor g, int mx, int my, String text) {
@@ -1513,14 +1836,18 @@ public final class LibraryPanel {
 	}
 
 	/** The controls, for help tooltips. */
-	public static final String HELP = "## Item library\n"
-		+ "Drop: Place to save a copy\n"
-		+ "Shift + Click: Copy to inventory\n"
-		+ "Right-click: Edit and more\n"
-		+ "Q / Delete: Delete it\n"
-		+ "Ctrl + Z: Undo\n"
-		+ "## Rows\n"
-		+ "*Green arrow: Load into hotbar\n"
-		+ "*Blue arrow: Save hotbar here\n"
-		+ "*Number: Menu, drag to move";
+	public static String controls() {
+		return "## Item library\n"
+			+ "Drop: Place to save a copy\n"
+			+ "Shift + Click: Copy to inventory\n"
+			+ "Right-click: Edit and more\n"
+			+ "Ctrl + Wheel: Change the count\n"
+			+ ContainerTools.deleteKeys() + ": Delete it\n"
+			+ "Ctrl + Z: Undo\n"
+			+ "Ctrl + Y: Redo\n"
+			+ "## Rows\n"
+			+ "*Green arrow: Load into hotbar\n"
+			+ "*Blue arrow: Save hotbar here\n"
+			+ "*Number: Menu, drag to move";
+	}
 }

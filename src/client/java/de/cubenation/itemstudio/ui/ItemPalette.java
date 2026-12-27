@@ -8,6 +8,8 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.CreativeModeTabs;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -28,6 +30,14 @@ public final class ItemPalette {
 	/** Tab row + gap + four slot rows + the gap before the hotbar. */
 	public static final int HEIGHT = 16 + 3 + ROWS * SlotBoard.CELL + 4;
 	public static final int WIDTH = 9 * SlotBoard.CELL;
+
+	/** Width with your armor and off hand beside the inventory. */
+	public static final int WIDTH_WORN = WIDTH + 2 * (SlotBoard.CELL + 4);
+	private static final int OFFHAND = Inventory.SLOT_OFFHAND;
+	/** Inventory indices from head to feet, then the off hand. */
+	private static final int[] WORN = {39, 38, 37, 36, OFFHAND};
+	private static final Identifier[] WORN_ICONS = {SlotBoard.HELMET, SlotBoard.CHESTPLATE, SlotBoard.LEGGINGS, SlotBoard.BOOTS, SlotBoard.SHIELD};
+	private static final String[] WORN_TIPS = {"Your head", "Your chest", "Your legs", "Your feet", "Your off hand"};
 
 	private static boolean searchTab;
 	/** The Library tab (the {@link LibraryPanel}); {@link #searchTab} wins if both are set. */
@@ -75,7 +85,7 @@ public final class ItemPalette {
 
 	/**
 	 * Adds the tab buttons, the search box and the slots in the area (x, y, w, h), at least {@link #WIDTH} ×
-	 * {@link #HEIGHT}. The inventory is centered; the search uses every column and row that fits.
+	 * {@link #HEIGHT}. The inventory is centered, with your armor and off hand where there is room; the search uses every column and row that fits.
 	 * {@code rebuild} re-runs the screen's init after a tab switch.
 	 */
 	public void build(Font font, Consumer<AbstractWidget> add, int x, int y, int w, int h, Runnable rebuild) {
@@ -187,6 +197,17 @@ public final class ItemPalette {
 			int sx = invX + (k % 9) * SlotBoard.CELL;
 			int sy = k < 9 ? gridY + 3 * SlotBoard.CELL + 4 : gridY + ((k - 9) / 9) * SlotBoard.CELL;
 			board.add(SlotBoard.Kind.INVENTORY, idx, sx, sy, () -> invStack(idx), s -> board.writeInventory(idx, s));
+		}
+		// what you wear: armor left of the four rows and the off hand right of the hotbar, or all in a row below
+		int hotbarY = gridY + 3 * SlotBoard.CELL + 4;
+		boolean beside = w >= WIDTH_WORN;
+		if (!beside && h < HEIGHT + SlotBoard.CELL + 4) return;
+		for (int i = 0; i < WORN.length; i++) {
+			int idx = WORN[i];
+			int sx = !beside ? invX + i * SlotBoard.CELL : idx == OFFHAND ? invX + WIDTH + 4 : invX - SlotBoard.CELL - 4;
+			int sy = !beside ? hotbarY + SlotBoard.CELL + 4 : idx == OFFHAND || i == 3 ? hotbarY : gridY + i * SlotBoard.CELL;
+			board.add(SlotBoard.Kind.INVENTORY, idx, sx, sy, () -> invStack(idx), s -> board.writeInventory(idx, s))
+				.max(idx == OFFHAND ? 99 : 1).icon(WORN_ICONS[i]).emptyTip(WORN_TIPS[i]);
 		}
 	}
 
