@@ -45,10 +45,12 @@ public class ItemStudio implements ClientModInitializer {
 		));
 		libraryKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("Open item library", InputConstants.UNKNOWN.getValue(), category));
 		ContainerTools.register(category);
+		PluginMenu.register();
 
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			de.cubenation.itemstudio.library.Library.tick();
 			PendingWrites.tick(client);
+			PluginMenu.tick(client);
 			if (!ModConfig.get().enabled || client.player == null) {
 				return;
 			}

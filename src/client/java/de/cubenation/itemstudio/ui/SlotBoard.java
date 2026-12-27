@@ -648,8 +648,9 @@ public final class SlotBoard {
 		ItemStack in = s.get.get();
 		if (in.isEmpty() || isOrigin(s)) return true;
 		var player = Minecraft.getInstance().player;
-		if (s.kind == Kind.INVENTORY && (player == null || !player.hasInfiniteMaterials())) {
-			status("Changing counts in your inventory needs Creative mode.", true);
+		if (s.kind == Kind.INVENTORY && (player == null || !de.cubenation.itemstudio.SyncHandler.creativeWrites(Minecraft.getInstance()))) {
+			status(player != null && player.hasInfiniteMaterials() ? "Counts can't be changed here while the menu of a plugin is open."
+				: "Changing counts in your inventory needs Creative mode.", true);
 			return true;
 		}
 		// up to the stack size only (as everywhere with Ctrl + wheel); max_stack_size is changed in the editor

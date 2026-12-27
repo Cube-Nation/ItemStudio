@@ -48,7 +48,7 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 ./gradlew.bat runClientGameTest -Pshots=fields    # regression check after a Minecraft update (see below)
 ./gradlew.bat runClientGameTest -Pshots=preview   # entity preview: drag to turn, mannequin skin (needs internet)
 ./gradlew.bat runClientGameTest -Pshots=slots     # slot controls (shadow, trash can) and the inventory tools in a chest (Delete key, Ctrl/Shift + middle click)
-./gradlew.bat runClientGameTest -Pshots=refused   # a server menu that refuses every click, answering late: nothing of the player gets lost (PendingWrites)
+./gradlew.bat runClientGameTest -Pshots=refused   # a server menu that refuses every click, answering late: nothing of the player gets lost (PendingWrites); the menu of a plugin (PluginMenu): clicks only, no Creative packets
 ./gradlew.bat runClientGameTest -Pshots=refused -Pmods=C:/some/folder   # any test together with other mods: all jars in the folder are loaded (e.g. Item Scroller + MaLiLib)
 ./gradlew.bat runClientGameTest -Pshots=library   # item library (LibraryTest): live vanilla hotbars, rows, search, versions, undo, sharing, old file format, popup in creative and a chest; library screenshots
 ./gradlew.bat runClientGameTest -Pshots=commands  # every command the mod writes, run on the test server (Survival with OP; see below)

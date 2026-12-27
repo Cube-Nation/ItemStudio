@@ -103,7 +103,7 @@ public final class SyncHandler {
 		}
 
 		ModConfig cfg = ModConfig.get();
-		boolean isCreative = player.hasInfiniteMaterials();
+		boolean isCreative = creativeWrites(mc);
 		boolean hasCommandRights = hasCommandPermission(mc, player);
 
 		if (isCreative && target.supportsCreativeSync()) {
@@ -133,6 +133,11 @@ public final class SyncHandler {
 			);
 		}
 
+		if (target.supportsCreativeSync() && PluginMenu.isOpen(mc)) {
+			return new SyncStatus(SyncMode.READ_ONLY, "Read-Only", "Plugin menu (Read-Only)",
+				"The menu of a plugin is still open and would close without saving. " + PluginMenu.NEEDS_OP);
+		}
+
 		if (!target.supportsCreativeSync() && !target.supportsCommandSync()) {
 			return new SyncStatus(
 				SyncMode.READ_ONLY,
@@ -150,13 +155,18 @@ public final class SyncHandler {
 		);
 	}
 
+	/** True if the inventory can be written with Creative slot packets: in Creative, but not while a plugin's menu is open. */
+	public static boolean creativeWrites(Minecraft mc) {
+		return mc.player != null && mc.player.hasInfiniteMaterials() && !PluginMenu.isOpen(mc);
+	}
+
 	/** True if items can be written into the player's inventory (Creative packet or /item replace with OP). */
 	public static boolean canWriteInventory(Minecraft mc) {
 		LocalPlayer player = mc.player;
 		if (player == null || mc.gameMode == null) {
 			return false;
 		}
-		return player.hasInfiniteMaterials() || (ModConfig.get().allowCommandFallback && hasCommandPermission(mc, player));
+		return creativeWrites(mc) || (ModConfig.get().allowCommandFallback && hasCommandPermission(mc, player));
 	}
 
 	/** True if the server takes this stack in a Creative slot packet. */
@@ -180,7 +190,7 @@ public final class SyncHandler {
 			return new ApplyResult(false, "Too many items for one slot (" + stack.getCount() + " > " + Math.min(99, stack.getMaxStackSize())
 				+ "): lower the count or raise max_stack_size.");
 		}
-		if (player.hasInfiniteMaterials()) {
+		if (creativeWrites(mc)) {
 			ItemStack copy = stack.copy();
 			String problem = copy.isEmpty() ? null : encodeProblem(mc, copy);
 			if (problem != null) {
@@ -210,7 +220,7 @@ public final class SyncHandler {
 			player.connection.sendCommand(cmd);
 			return new ApplyResult(true, "Sent /item replace for " + target.displayLabel() + ".");
 		}
-		return new ApplyResult(false, "Needs Creative mode or OP rights to change your inventory.");
+		return new ApplyResult(false, PluginMenu.isOpen(mc) ? PluginMenu.NEEDS_OP : "Needs Creative mode or OP rights to change your inventory.");
 	}
 
 	/**

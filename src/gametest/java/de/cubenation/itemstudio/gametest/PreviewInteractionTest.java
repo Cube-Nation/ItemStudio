@@ -38,6 +38,7 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 			if (library) LibraryTest.run(context, world);
 			if (slots || refused) {
 				checkRefusingMenu(context, world);
+				checkPluginMenu(context, world);
 				checkSweep(context, world);
 			}
 			if (slots) {
@@ -704,7 +705,7 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 						player.connection.send(new net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket(containerId, incrementStateId(), 54, late.peek()));
 					}
 				}
-			}, net.minecraft.network.chat.Component.literal("Slow chest")));
+			}, net.minecraft.network.chat.Component.translatable("container.chest")));
 		});
 		context.waitTicks(10);
 		java.util.Set<String> messages = new java.util.TreeSet<>();
@@ -803,7 +804,7 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 					public void broadcastChanges() {
 						if (player.tickCount >= quietUntil) super.broadcastChanges();
 					}
-				}, net.minecraft.network.chat.Component.literal("Plugin menu")));
+				}, net.minecraft.network.chat.Component.translatable("container.chest")));
 			});
 			context.waitTicks(10);
 			hoverMenuSlot(context, 0);
@@ -838,6 +839,128 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		System.out.println("[slots-test] refusing menu: " + got);
 		String same = " 3 diamond, 0 air, 0 air ok; ";
 		if (!got.equals("delete" + same + "wheel" + same + "middle" + same)) throw new AssertionError("Refusing menu: " + got);
+	}
+
+	/** Creative slot packets the server got while the menu of checkPluginMenu was open: Shopkeepers closes it on the first. */
+	private static final java.util.concurrent.atomic.AtomicInteger CREATIVE_PACKETS = new java.util.concurrent.atomic.AtomicInteger();
+
+	private static void openPluginMenu(ClientGameTestContext context, TestSingleplayerContext world, boolean refusing) {
+		world.getServer().runOnServer(server -> {
+			var player = server.getPlayerList().getPlayers().getFirst();
+			var items = new net.minecraft.world.SimpleContainer(9);
+			items.setItem(0, new ItemStack(net.minecraft.world.item.Items.DIAMOND, 3));
+			items.setItem(1, new ItemStack(net.minecraft.world.item.Items.APPLE, 2));
+			player.openMenu(new net.minecraft.world.SimpleMenuProvider((id, inv, p) -> new net.minecraft.world.inventory.ChestMenu(
+				net.minecraft.world.inventory.MenuType.GENERIC_9x1, id, inv, items, 1) {
+				@Override
+				public void clicked(int slot, int button, net.minecraft.world.inventory.ContainerInput input, net.minecraft.world.entity.player.Player who) {
+					if (refusing) sendAllDataToRemote();
+					else super.clicked(slot, button, input, who);
+				}
+			}, net.minecraft.network.chat.Component.literal("Shop")));
+		});
+		context.waitTicks(10);
+	}
+
+	/** The menu of a plugin such as Shopkeepers: changes go by command, a Creative slot packet would close it unsaved. */
+	private static void checkPluginMenu(ClientGameTestContext context, TestSingleplayerContext world) {
+		var config = de.cubenation.itemstudio.ModConfig.get();
+		for (int i = 0; i < 36; i++) {
+			world.getServer().runCommand("item replace entity @a " + (i < 9 ? "hotbar." + i : "inventory." + (i - 9)) + " with minecraft:emerald " + (i + 1));
+		}
+		// the server looks at your own inventory's window only when a Creative packet arrives while another one is open
+		world.getServer().runOnServer(server -> server.getPlayerList().getPlayers().getFirst().inventoryMenu.addSlotListener(
+			new net.minecraft.world.inventory.ContainerListener() {
+				@Override
+				public void slotChanged(net.minecraft.world.inventory.AbstractContainerMenu menu, int slot, ItemStack stack) {
+					CREATIVE_PACKETS.incrementAndGet();
+				}
+
+				@Override
+				public void dataChanged(net.minecraft.world.inventory.AbstractContainerMenu menu, int id, int value) {
+				}
+			}));
+		context.waitTicks(10);
+		// room for the leftovers
+		for (int i = 18; i < 27; i++) world.getServer().runCommand("item replace entity @a inventory." + i + " with minecraft:air");
+		context.waitTicks(5);
+		// no OP needed
+		boolean commands = config.allowCommandFallback;
+		config.allowCommandFallback = false;
+		java.util.List<String> got = new java.util.ArrayList<>();
+		openPluginMenu(context, world, false);
+		CREATIVE_PACKETS.set(0);
+		hoverMenuSlot(context, 0);
+		ctrlWheel(context);
+		// the item never leaves its slot and never shows up on the cursor
+		for (int tick = 0; tick < 25; tick++) {
+			String shown = context.computeOnClient(mc -> s(mc.player.containerMenu.getSlot(0).getItem()) + ", " + s(mc.player.containerMenu.getCarried()));
+			if (!shown.equals("4 diamond, 0 air")) throw new AssertionError("Plugin menu flickers in tick " + tick + ": " + shown);
+			context.waitTick();
+		}
+		got.add("up " + pluginMenu(world));
+		wheel(context, -1);
+		wheel(context, -1);
+		context.waitTicks(25);
+		got.add("down " + pluginMenu(world));
+		// your own slot: the first emerald, one more
+		hoverInv(context, 0);
+		ctrlWheel(context);
+		context.waitTicks(25);
+		got.add("own " + pluginMenu(world));
+		hoverMenuSlot(context, 1);
+		context.getInput().pressKey(InputConstants.KEY_DELETE);
+		context.waitTicks(25);
+		got.add("delete " + pluginMenu(world));
+		// closed right after scrolling: the count still arrives, and the leftovers are gone
+		var menu = world.getServer().computeOnServer(server -> server.getPlayerList().getPlayers().getFirst().containerMenu);
+		hoverMenuSlot(context, 0);
+		ctrlWheel(context);
+		int packets = CREATIVE_PACKETS.get();
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTicks(25);
+		got.add("closed " + world.getServer().computeOnServer(server -> s(menu.getSlot(0).getItem()))
+			+ " left " + world.getServer().computeOnServer(server -> {
+				var inv = server.getPlayerList().getPlayers().getFirst().getInventory();
+				return s(inv.getItem(0)) + " and " + java.util.stream.IntStream.range(27, 36).filter(i -> !inv.getItem(i).isEmpty()).count() + " leftovers";
+			}));
+		got.add("creative packets " + packets);
+		world.getServer().runCommand("item replace entity @a hotbar.0 with minecraft:emerald 1");
+		context.waitTicks(5);
+		openPluginMenu(context, world, true);
+		hoverMenuSlot(context, 0);
+		ctrlWheel(context);
+		context.waitTicks(60);
+		got.add("refusing " + pluginMenu(world));
+		context.runOnClient(mc -> mc.player.closeContainer());
+		context.waitTicks(5);
+		config.allowCommandFallback = commands;
+		world.getServer().runCommand("clear @a");
+		de.cubenation.itemstudio.ui.SlotBoard.DESTROYED.clear();
+		System.out.println("[slots-test] plugin menu: " + got);
+		String all = got.toString();
+		if (!all.startsWith("[up 4 diamond, 2 apple, 0 air, 1 emerald, down 2 diamond, 2 apple, 0 air, 1 emerald, own 2 diamond, 2 apple, 0 air, 2 emerald, "
+			+ "delete 2 diamond, 0 air, 0 air, 2 emerald, closed 3 diamond left 2 emerald and 0 leftovers, creative packets 0, refusing 3 diamond, 2 apple, 0 air, 1 emerald]")) {
+			throw new AssertionError("Plugin menu: " + got);
+		}
+	}
+
+	private static void wheel(ClientGameTestContext context, int dir) {
+		context.getInput().holdControl();
+		context.waitTick();
+		context.getInput().scroll(dir);
+		context.waitTick();
+		context.getInput().releaseControl();
+		context.waitTicks(4);
+	}
+
+	/** What the server has: the first two slots of the menu, the cursor and your first hotbar slot. */
+	private static String pluginMenu(TestSingleplayerContext world) {
+		return world.getServer().computeOnServer(server -> {
+			var player = server.getPlayerList().getPlayers().getFirst();
+			var menu = player.containerMenu;
+			return s(menu.getSlot(0).getItem()) + ", " + s(menu.getSlot(1).getItem()) + ", " + s(menu.getCarried()) + ", " + s(player.getInventory().getItem(0));
+		});
 	}
 
 	/** What the server has: the first two chest slots, the cursor, and whether the inventory of checkFullInventory is untouched. */

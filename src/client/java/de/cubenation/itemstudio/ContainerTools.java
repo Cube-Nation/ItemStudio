@@ -44,7 +44,8 @@ import java.util.List;
  *   <li>Library button left of the screen ({@link LibraryPopup}): folders of saved items.</li>
  * </ul>
  * Only your own inventory can be written directly (Creative slot packet or /item replace). In Creative a container slot
- * (chest, …) is written through a borrowed hotbar slot; with OP it is emptied through the cursor.
+ * (chest, …) is written through a borrowed hotbar slot; with OP it is emptied through the cursor. Menus of plugins get no
+ * Creative packets at all, see {@link PluginMenu}.
  */
 public final class ContainerTools {
 	public static KeyMapping deleteKey;
@@ -97,6 +98,7 @@ public final class ContainerTools {
 			// in Creative the inventory key opens the survival inventory, whose init() opens the creative one: this event
 			// then comes for the creative screen first and for the already replaced one last
 			if (mc.gui.screen() != screen) return;
+			PluginMenu.opened(mc, acs);
 			Held held = new Held(acs);
 			LibraryPopup library = new LibraryPopup(acs, held, popup);
 			Trash trash = new Trash(acs, held, library);
@@ -418,8 +420,12 @@ public final class ContainerTools {
 		ItemStack stack = slot.getItem().copy();
 		int idx = invIndex(slot);
 		if (idx < 0 && screen instanceof CreativeModeInventoryScreen) return false;
+		if (idx < 0 && PluginMenu.isOpen(mc) && mc.player.hasInfiniteMaterials()) {
+			if (PluginMenu.setCount(mc, screen.getMenu(), slot, 0, () -> SlotBoard.forget(stack))) deleted(stack);
+			return true;
+		}
 		if (!SyncHandler.canWriteInventory(mc)) {
-			say("Deleting items needs Creative mode or OP.", true);
+			say(PluginMenu.isOpen(mc) ? PluginMenu.NEEDS_OP : "Deleting items needs Creative mode or OP.", true);
 			return true;
 		}
 		if (idx < 0) {
@@ -463,6 +469,10 @@ public final class ContainerTools {
 
 	/** @param refused runs if the server turns out to refuse the change */
 	private static boolean writeContainer(Minecraft mc, AbstractContainerMenu menu, Slot slot, ItemStack stack, Runnable refused) {
+		if (PluginMenu.isOpen(mc)) {
+			say("Items can't be put directly into the menu of a plugin.", true);
+			return false;
+		}
 		if (PendingWrites.refuses(menu)) {
 			say("The server doesn't allow changes here.", true);
 			return false;
@@ -490,7 +500,7 @@ public final class ContainerTools {
 	}
 
 	/** The slot of this inventory index in the open window, or null. */
-	private static Slot menuSlot(AbstractContainerMenu menu, int idx) {
+	static Slot menuSlot(AbstractContainerMenu menu, int idx) {
 		return idx < 0 ? null : menu.slots.stream().filter(s -> invIndex(s) == idx).findFirst().orElse(null);
 	}
 
@@ -536,6 +546,10 @@ public final class ContainerTools {
 			} else {
 				copyIntoInventory(mc, clone);
 			}
+			return true;
+		}
+		if (PluginMenu.isOpen(mc) && (!shift || invIndex(slot) < 0)) {
+			PluginMenu.copy(mc, menu, slot, ctrl, !shift);
 			return true;
 		}
 		if (!shift) {
@@ -708,7 +722,10 @@ public final class ContainerTools {
 		// back to what the server has: the write starts from there
 		w.slot.set(w.before);
 		if (!mc.player.hasInfiniteMaterials()) return;
-		if (idx < 0) writeContainer(mc, w.screen.getMenu(), w.slot, now.copy());
+		if (PluginMenu.isOpen(mc)) {
+			AbstractContainerMenu open = mc.player.containerMenu;
+			PluginMenu.setCount(mc, open, idx < 0 ? w.slot : menuSlot(open, idx), now.getCount(), null);
+		} else if (idx < 0) writeContainer(mc, w.screen.getMenu(), w.slot, now.copy());
 		else if (put(mc, idx, now)) PendingWrites.own(mc, idx, w.before, now);
 	}
 
@@ -734,7 +751,7 @@ public final class ContainerTools {
 		return -1;
 	}
 
-	private static void click(Minecraft mc, AbstractContainerMenu menu, Slot slot, int button, ContainerInput input) {
+	static void click(Minecraft mc, AbstractContainerMenu menu, Slot slot, int button, ContainerInput input) {
 		if (mc.gameMode != null && mc.player != null) mc.gameMode.handleContainerInput(menu.containerId, slot.index, button, input, mc.player);
 	}
 
@@ -883,8 +900,8 @@ public final class ContainerTools {
 			Slot slot = ((AbstractContainerScreenAccessor) screen).itemstudio$hoveredSlot();
 			int idx = slot == null || overUi ? -1 : invIndex(slot);
 			boolean container = slot != null && !overUi && idx < 0 && !(screen instanceof CreativeModeInventoryScreen);
-			if (container && !mc.player.hasInfiniteMaterials()) {
-				say("Put it into your inventory first: containers can only be filled directly in Creative mode.", true);
+			if (container && !SyncHandler.creativeWrites(mc)) {
+				say(PluginMenu.isOpen(mc) ? "Items can't be put directly into the menu of a plugin: put it into your inventory first." : "Put it into your inventory first: containers can only be filled directly in Creative mode.", true);
 				return true;
 			}
 			if (!container && (idx < 0 || idx > 40)) {
@@ -1089,6 +1106,7 @@ public final class ContainerTools {
 				menu.setCarried(carried.isEmpty() ? ItemStack.EMPTY : carried);
 				return true;
 			}
+			if (PluginMenu.isOpen(mc) && mc.player.hasInfiniteMaterials()) return PluginMenu.park(mc, menu, one);
 			if (!mc.player.hasInfiniteMaterials()) return SyncHandler.deleteFromCursor(mc, one && carried.getCount() > 1);
 			int idx = borrowedSlot(mc);
 			Slot borrowed = menuSlot(menu, idx);
