@@ -23,8 +23,8 @@ import java.util.function.Consumer;
 /**
  * Items an entity spawns with ({@code equipment}) as inventory slots ({@link SlotBoard} controls): head on top,
  * hands left and right of the chest, body/saddle below; on small screens two rows. Mobs also get the drop chance per
- * slot ({@code drop_chances}); armor stands get the slot lock ({@code DisabledSlots}) per slot. Works on a copy of
- * the entity data; Done hands it back.
+ * slot ({@code drop_chances}), with presets for one or all slots; armor stands get the slot lock
+ * ({@code DisabledSlots}) per slot. Works on a copy of the entity data; Done hands it back.
  */
 public class EquipmentScreen extends SlotScreen {
 	private static final String[][] BODY = {
@@ -46,6 +46,8 @@ public class EquipmentScreen extends SlotScreen {
 	private final boolean armorStand;
 	private final Consumer<CompoundTag> onDone;
 	private final List<String> usable = new ArrayList<>();
+	/** Drop preset for all slots; its text follows the number typed for one slot. */
+	private StyledButton allPresets;
 
 	public EquipmentScreen(Screen parent, EntityEdit source, boolean armorStand, Consumer<CompoundTag> onDone) {
 		super(parent, Component.literal("Equipment"));
@@ -89,7 +91,18 @@ public class EquipmentScreen extends SlotScreen {
 		int cell = SlotBoard.CELL + GAP;
 		String[][] grid = editH >= BODY.length * cell - GAP ? BODY : COMPACT;
 		int cols = grid[0].length;
-		int gx = editX + (editW - (cols * cell - GAP)) / 2;
+		int gridW = cols * cell - GAP;
+		int gx = editX + (editW - gridW) / 2;
+		allPresets = null;
+		if (edit.probe().is(Mob.class) && !usable.isEmpty()) {
+			// right of the slots; where that is too narrow the slots move to the left
+			int w = Math.min(130, editW - gridW - 12);
+			gx = Math.min(gx, editX + editW - w - 12 - gridW);
+			int space = editX + editW - gx - gridW;
+			FormBuilder form = new FormBuilder(this.font, this::addRenderableWidget, gx + gridW + (space - w + 12) / 2, editY + Math.max(0, (editH - 31) / 2), w);
+			allPresets = dropPreset(form, "Drops of All Slots", "Sets the drop chance of every slot, also of empty ones. \"Always, undamaged\" is what "
+				+ "the game does with items a mob picked up.", usable);
+		}
 		int gy = editY + Math.max(0, (editH - (grid.length * cell - GAP)) / 2);
 		for (int r = 0; r < grid.length; r++) {
 			for (int c = 0; c < cols; c++) {
@@ -120,6 +133,14 @@ public class EquipmentScreen extends SlotScreen {
 			form.note("This entity has no equipment slots.");
 			return;
 		}
+		buildSlotDetails(form);
+		if (edit.probe().is(Mob.class)) {
+			form.gap(4);
+			form.note("Slots left empty may still get random gear when the mob spawns.");
+		}
+	}
+
+	private void buildSlotDetails(FormBuilder form) {
 		int sel = board.selected();
 		if (sel < 0 || sel >= ORDER.size() || !usable.contains(ORDER.get(sel))) {
 			form.note("Click a slot to see it here.");
@@ -129,21 +150,14 @@ public class EquipmentScreen extends SlotScreen {
 		form.heading(SlotPickerScreen.label(slot));
 		StackDetails.build(form, this, stackIn(slot), SlotPickerScreen.label(slot).toLowerCase(), 99, s -> setStack(slot, s), this::rebuild);
 		if (edit.probe().is(Mob.class)) {
-			String path = "drop_chances." + slot;
-			double chance = edit.stored(path) instanceof NumericTag n ? n.doubleValue() : DEFAULT_DROP;
+			StyledButton[] presets = new StyledButton[1];
 			form.number("Drop chance", "Chance (0–1) that the item drops when the mob dies. Above 1: always drops, without damage. "
-				+ "Default " + DEFAULT_DROP + ".", chance, 0, 2, 0.05, false, v -> {
-					if (Math.abs(v - DEFAULT_DROP) < 1e-6) edit.remove(path);
-					else edit.put(path, FloatTag.valueOf((float) v));
+				+ "Default " + DEFAULT_DROP + ".", dropChance(slot), 0, 2, 0.05, false, v -> {
+					setDropChance(slot, (float) v);
+					if (presets[0] != null) presets[0].setMessage(Component.literal(presetName(List.of(slot))));
+					if (allPresets != null) allPresets.setMessage(Component.literal(presetName(usable)));
 				});
-			List<RegistrySearchList.Entry> presets = List.of(RegistrySearchList.Entry.of("0", "Never drops"),
-				RegistrySearchList.Entry.of("default", "Default (8.5 %)"), RegistrySearchList.Entry.of("1", "Always drops"),
-				RegistrySearchList.Entry.of("2", "Always, undamaged"));
-			form.dropdown("Preset", "Common drop chances.", presets, "", "Choose…", false, e -> {
-				if (e.id().equals("default")) edit.remove(path);
-				else edit.put(path, FloatTag.valueOf(Float.parseFloat(e.id())));
-				this.init();
-			});
+			presets[0] = dropPreset(form, "Drop Preset", "Common drop chances for this slot.", List.of(slot));
 		}
 		if (armorStand) {
 			int bit = filterBit(slot);
@@ -170,10 +184,58 @@ public class EquipmentScreen extends SlotScreen {
 				this.init();
 			});
 		}
-		if (!armorStand && edit.probe().is(Mob.class)) {
-			form.gap(4);
-			form.note("Slots left empty may still get random gear when the mob spawns.");
+	}
+
+	private static List<RegistrySearchList.Entry> dropPresets() {
+		return List.of(RegistrySearchList.Entry.of("0", "Never drops"),
+			RegistrySearchList.Entry.of("" + DEFAULT_DROP, "Default (8.5 %)"), RegistrySearchList.Entry.of("1", "Always drops"),
+			RegistrySearchList.Entry.of("2", "Always, undamaged"));
+	}
+
+	/** Dropdown that sets the drop chance of the slots; it shows the preset they have now, the mouse wheel steps through them. */
+	private StyledButton dropPreset(FormBuilder form, String label, String tooltip, List<String> slots) {
+		List<RegistrySearchList.Entry> presets = dropPresets();
+		int current = presetIndex(slots);
+		Consumer<RegistrySearchList.Entry> pick = e -> {
+			for (String slot : slots) setDropChance(slot, Float.parseFloat(e.id()));
+			this.init();
+		};
+		return form.dropdown(label, tooltip, presets, current < 0 ? "" : presets.get(current).id(), presetName(slots), false, pick)
+			.onWheel(dir -> {
+				// asks again: a chance typed in the number field changes the preset without rebuilding the screen.
+				// Custom and mixed chances have no neighbour, the wheel leaves them alone.
+				int now = presetIndex(slots);
+				int next = now + dir;
+				if (now >= 0 && next >= 0 && next < presets.size()) pick.accept(presets.get(next));
+			});
+	}
+
+	/** Position of the preset all these slots have; -1 = another chance, -2 = they differ. */
+	private int presetIndex(List<String> slots) {
+		float chance = dropChance(slots.getFirst());
+		for (String slot : slots) {
+			if (Math.abs(dropChance(slot) - chance) > 1e-6) return -2;
 		}
+		List<RegistrySearchList.Entry> presets = dropPresets();
+		for (int i = 0; i < presets.size(); i++) {
+			if (Math.abs(Float.parseFloat(presets.get(i).id()) - chance) < 1e-6) return i;
+		}
+		return -1;
+	}
+
+	private String presetName(List<String> slots) {
+		int i = presetIndex(slots);
+		return i >= 0 ? dropPresets().get(i).displayName() : i == -1 ? "Custom" : "Mixed";
+	}
+
+	private float dropChance(String slot) {
+		return edit.stored("drop_chances." + slot) instanceof NumericTag n ? n.floatValue() : DEFAULT_DROP;
+	}
+
+	private void setDropChance(String slot, float chance) {
+		String path = "drop_chances." + slot;
+		if (Math.abs(chance - DEFAULT_DROP) < 1e-6) edit.remove(path);
+		else edit.put(path, FloatTag.valueOf(chance));
 	}
 
 	/** Bit of the slot in the armor stand's DisabledSlots (ArmorStand: slot filter bits). */
