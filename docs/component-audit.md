@@ -133,7 +133,7 @@ Kacheln für häufige Ziele. Jede schreibt alle nötigen Komponenten auf einmal 
   - Karte `map_decorations`, Kompass `lodestone_tracker`, verzaubertes Buch `stored_enchantments`, Eimer mit Mob `bucket_entity_data`
   - Krug `pot_decorations`, Wissensbuch `recipes`
   - Blöcke werden über den Code des Spiels gefiltert, nicht über Item-Listen: eine Probe-Block-Entity pro Item zeigt, welche Komponenten der gesetzte Block liest. `container` (Container-Blöcke, Krug, Bücherregal, Lagerfeuer, Regal), `container_loot` (RandomizableContainer), `lock` (BaseContainerBlockEntity), `sign_text_front`/`_back` (SignBlock, auch hängende Schilder), `block_state` (alle Block-Items mit Eigenschaften, steht als letzte Kachel)
-  - Bündel `bundle_contents`, Armbrust `charged_projectiles`, Karte `map_id`, Spielerkopf `note_block_sound`, Schild `base_color`, Gemälde `painting_variant`
+  - Bündel `bundle_contents`, Armbrust `charged_projectiles`, Karte `map_id`, Spielerkopf `note_block_sound`, Schild `base_color`, Gemälde `painting_variant` (Popup `PaintingPickerScreen` mit Bildern, Suche nach Titel, Künstler und Größe)
   - Eimer: Axolotl `axolotl_variant`, Tropenfisch `tropical_fish_pattern`/`_base_color`/`_pattern_color`, Lachs `salmon_size`
   - Nur wenn als Standard vorhanden: Ziegenhorn `instrument`, Schallplatte `jukebox_playable`, Bannervorlage `provides_banner_patterns`, Scherbe `provides_pottery_pattern`, Trim-Material `provides_trim_material`
   - Neue Katalog-Vorlagen mit gültigen Startwerten für die Varianten-Kacheln

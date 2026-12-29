@@ -42,6 +42,7 @@ import net.minecraft.world.item.equipment.Equippable;
 import net.minecraft.world.item.equipment.trim.ArmorTrim;
 import net.minecraft.world.item.equipment.trim.TrimMaterial;
 import net.minecraft.world.item.equipment.trim.TrimPattern;
+import net.minecraft.world.entity.decoration.painting.PaintingVariant;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -714,7 +715,7 @@ public final class StudioModules {
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
 			String label = Choices.pretty(reg.identifier().getPath());
 			form.dropdown(label, "Pick an entry of the " + reg.identifier().getPath() + " registry.", options, Choices.id(h),
-				Choices.pretty(Choices.id(h)), true, e -> {
+				h.value() instanceof PaintingVariant p && p.title().isPresent() ? p.title().get().getString() : Choices.pretty(Choices.id(h)), true, e -> {
 					var parsed = ComponentCodecHelper.decodeFromSnbt(ctx.type(), "\"" + e.id() + "\"", ctx.registries());
 					if (parsed.result().isPresent()) {
 						ctx.commitAndRebuild(parsed.result().get());
@@ -722,7 +723,10 @@ public final class StudioModules {
 						ctx.setStatusMessage().accept("Unknown " + reg.identifier().getPath() + ": " + e.id());
 					}
 				});
-			form.note(options.size() + " options available. Datapack entries can be typed in the search box.");
+			if (h.value() instanceof PaintingVariant p) {
+				form.note(p.author().map(a -> "By " + a.getString() + ", ").orElse("") + p.width() + "×" + p.height());
+			}
+			form.note(options.size() + " options, other ids can be typed.");
 		}
 	}
 

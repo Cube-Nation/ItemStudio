@@ -5,10 +5,12 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.entity.decoration.painting.PaintingVariant;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Block;
@@ -128,9 +130,9 @@ public final class Choices {
 		return blockCache;
 	}
 
-	/** All entries of a (built-in or data-driven) registry. */
+	/** All entries of a (built-in or data-driven) registry; paintings as the list that opens the {@link PaintingPickerScreen}. */
 	public static <T> List<RegistrySearchList.Entry> registry(HolderLookup.Provider registries, ResourceKey<? extends Registry<? extends T>> key) {
-		List<RegistrySearchList.Entry> out = new ArrayList<>();
+		List<RegistrySearchList.Entry> out = key.equals(Registries.PAINTING_VARIANT) ? new PaintingPickerScreen.PaintingList() : new ArrayList<>();
 		if (registries == null) {
 			return out;
 		}
@@ -138,7 +140,12 @@ public final class Choices {
 		Optional<HolderLookup.RegistryLookup<T>> lookup = (Optional) registries.lookup((ResourceKey) key);
 		lookup.ifPresent(l -> l.listElements().forEach(ref -> {
 			Identifier id = ref.key().identifier();
-			out.add(RegistrySearchList.Entry.of(id.toString(), pretty(id.getPath())));
+			String name = ref.value() instanceof PaintingVariant painting ? GameNames.line(painting) : pretty(id.getPath());
+			// the search also finds the id and the name in the player's language
+			String search = name + " " + pretty(id.getPath()) + " " + id + " " + GameNames.entry(key.identifier(), id);
+			RegistrySearchList.Entry entry = new RegistrySearchList.Entry(id.toString(), name, ItemStack.EMPTY, 0, search.toLowerCase(Locale.ROOT));
+			if (out instanceof PaintingPickerScreen.PaintingList paintings && ref.value() instanceof PaintingVariant p) paintings.add(entry, p);
+			else out.add(entry);
 		}));
 		out.sort((a, b) -> a.id().compareTo(b.id()));
 		return out;

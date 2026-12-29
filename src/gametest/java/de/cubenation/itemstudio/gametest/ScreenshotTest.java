@@ -496,6 +496,26 @@ public class ScreenshotTest implements FabricClientGameTest {
 			new net.minecraft.world.item.component.WritableBookContent(List.of(Filterable.passThrough(longPage))), v -> { }));
 		show.take("studio_book_long", () -> BookStudioScreen.written(null, null, new WrittenBookContent(Filterable.passThrough("Long"), "Author", 0,
 			List.of(Filterable.passThrough(Component.literal(longPage))), true), v -> { }));
+		// an artist is only found by the names of the game, not by the sprite ids
+		show.take("studio_sprites", () -> {
+			try {
+				Field f = de.cubenation.itemstudio.ui.SpritePickerScreen.class.getDeclaredField("savedSearchQuery");
+				f.setAccessible(true);
+				f.set(null, "zetterstrand 4×");
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+			return new de.cubenation.itemstudio.ui.SpritePickerScreen(null, tag -> { });
+		});
+		show.take("studio_painting", () -> {
+			ItemStack painting = new ItemStack(Items.PAINTING);
+			painting.set(DataComponents.PAINTING_VARIANT, registries().lookupOrThrow(net.minecraft.core.registries.Registries.PAINTING_VARIANT)
+				.getOrThrow(net.minecraft.world.entity.decoration.painting.PaintingVariants.SUNFLOWERS));
+			return inspector(painting, DataComponents.PAINTING_VARIANT);
+		});
+		show.take("studio_paintings", () -> new de.cubenation.itemstudio.ui.PaintingPickerScreen(null, "Select Painting Variant",
+			(de.cubenation.itemstudio.ui.PaintingPickerScreen.PaintingList) de.cubenation.itemstudio.ui.Choices.registry(registries(),
+				net.minecraft.core.registries.Registries.PAINTING_VARIANT), "minecraft:sunflowers", true, e -> { }));
 		show.take("studio_lore", () -> new LoreStudioScreen(null, sword.getOrDefault(DataComponents.LORE, ItemLore.EMPTY), v -> { }).withPreviewBase(sword));
 	}
 

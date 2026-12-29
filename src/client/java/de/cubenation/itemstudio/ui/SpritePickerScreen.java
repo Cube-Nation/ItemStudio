@@ -8,9 +8,11 @@ import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.client.renderer.texture.TextureAtlas;
+import net.minecraft.core.Holder;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.objects.AtlasSprite;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.decoration.painting.PaintingVariant;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -44,7 +46,7 @@ public class SpritePickerScreen extends Screen {
 		"minecraft:paintings",
 		"minecraft:banner_patterns",
 		"minecraft:shield_patterns",
-		"minecraft:chest",
+		"minecraft:chests",
 		"minecraft:shulker_boxes",
 		"minecraft:decorated_pot",
 		"minecraft:celestials"
@@ -53,7 +55,7 @@ public class SpritePickerScreen extends Screen {
 	private record AtlasCategory(Identifier atlasId, String label, List<SpriteEntry> sprites) {
 	}
 
-	private record SpriteEntry(String tag, Component preview, String searchKey) {
+	private record SpriteEntry(String tag, Component preview, String searchKey, Holder.Reference<PaintingVariant> painting) {
 	}
 
 	private static int savedCategoryIdx = 0;
@@ -76,6 +78,9 @@ public class SpritePickerScreen extends Screen {
 	private int panelX, panelY, panelW, panelH;
 	private int gridX, gridY, gridW, gridH;
 	private int cols = 1;
+	private int searchW;
+	/** Line between "All" and the atlases. */
+	private int dividerX, dividerY;
 
 	public SpritePickerScreen(Screen parent, Consumer<String> onSelectTag) {
 		super(Component.literal("Sprite Picker"));
@@ -110,13 +115,13 @@ public class SpritePickerScreen extends Screen {
 		remaining.sort(Comparator.comparing(AtlasCategory::label));
 		categories.addAll(remaining);
 
-		// Add an "All" category at the end so users can also search across all atlases at once
+		// "All" comes first and is what opens at the start: a search looks through every atlas
 		List<SpriteEntry> allSprites = new ArrayList<>();
 		for (AtlasCategory c : categories) {
 			allSprites.addAll(c.sprites());
 		}
 		if (!allSprites.isEmpty()) {
-			categories.add(new AtlasCategory(null, "All", allSprites));
+			categories.addFirst(new AtlasCategory(null, "All", allSprites));
 		}
 	}
 
@@ -125,6 +130,7 @@ public class SpritePickerScreen extends Screen {
 		if (map == null || map.isEmpty()) {
 			return List.of();
 		}
+		Map<Identifier, Holder.Reference<PaintingVariant>> paintings = atlasId.getPath().equals("paintings") ? GameNames.paintings() : Map.of();
 		List<SpriteEntry> list = new ArrayList<>(map.size());
 		for (Identifier spriteId : map.keySet()) {
 			if (spriteId == null || "missingno".equals(spriteId.getPath())) {
@@ -132,7 +138,10 @@ public class SpritePickerScreen extends Screen {
 			}
 			String tag = buildSpriteTag(atlasId, spriteId);
 			Component preview = Component.object(new AtlasSprite(atlasId, spriteId));
-			list.add(new SpriteEntry(tag, preview, spriteId.getPath() + " " + atlasId.getPath()));
+			Holder.Reference<PaintingVariant> painting = paintings.get(spriteId);
+			// also the name in the player's language; for paintings artist and size too
+			String names = GameNames.sprite(spriteId) + (painting == null ? "" : " " + GameNames.line(painting.value()) + " " + painting.key().identifier());
+			list.add(new SpriteEntry(tag, preview, (spriteId.getPath() + " " + atlasId.getPath() + " " + tag + " " + names).toLowerCase(Locale.ROOT), painting));
 		}
 		list.sort(Comparator.comparing(SpriteEntry::searchKey));
 		return list;
@@ -159,7 +168,7 @@ public class SpritePickerScreen extends Screen {
 			case "paintings" -> "Paintings";
 			case "banner_patterns" -> "Banners";
 			case "shield_patterns" -> "Shields";
-			case "chest" -> "Chests";
+			case "chests" -> "Chests";
 			case "shulker_boxes" -> "Shulkers";
 			case "decorated_pot" -> "Pots";
 			case "celestials" -> "Sky";
@@ -185,7 +194,7 @@ public class SpritePickerScreen extends Screen {
 		int innerW = panelW - 24;
 
 		// Search box in header right
-		int searchW = Math.min(240, Math.max(130, innerW / 2));
+		searchW = Math.min(240, Math.max(130, innerW / 2));
 		EditBox searchBox = new EditBox(this.font, panelX + panelW - 12 - searchW, panelY + 8, searchW, 18, Component.literal("Search"));
 		searchBox.setHint(Component.literal("Search sprites (diamond, heart, creeper)..."));
 		searchBox.setValue(searchQuery);
@@ -216,6 +225,12 @@ public class SpritePickerScreen extends Screen {
 				}).setHighlighted(i == activeCategoryIdx)
 			);
 			tx += bw + 4;
+			if (cat.atlasId() == null) {
+				// a line sets "All" apart from the single atlases
+				dividerX = tx + 2;
+				dividerY = ty;
+				tx += 9;
+			}
 		}
 
 		gridX = innerX;
@@ -243,11 +258,13 @@ public class SpritePickerScreen extends Screen {
 			filtered = source;
 			return;
 		}
+		// every word has to be found, in any order ("diamond sword" also finds diamond_sword)
+		String[] words = q.split("\\s+");
 		List<SpriteEntry> out = new ArrayList<>();
 		for (SpriteEntry e : source) {
-			if (e.searchKey().toLowerCase(Locale.ROOT).contains(q) || e.tag().toLowerCase(Locale.ROOT).contains(q)) {
-				out.add(e);
-			}
+			boolean all = true;
+			for (String word : words) all &= e.searchKey().contains(word);
+			if (all) out.add(e);
 		}
 		filtered = out;
 	}
@@ -258,7 +275,12 @@ public class SpritePickerScreen extends Screen {
 		StudioScreen.drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER);
 
 		String catName = categories.isEmpty() ? "" : categories.get(activeCategoryIdx).label() + " · ";
-		graphics.text(this.font, "Atlas Sprite Picker — " + catName + filtered.size() + " sprites", panelX + 12, panelY + 13, COL_TEXT_PRIMARY);
+		// small windows: the long title goes first, then it is cut before the search box
+		int titleW = panelW - 24 - searchW - 8;
+		String count = catName + filtered.size() + " sprites";
+		String full = "Atlas Sprite Picker — " + count;
+		graphics.text(this.font, this.font.width(full) <= titleW ? full : FormBuilder.cut(this.font, count, titleW), panelX + 12, panelY + 13, COL_TEXT_PRIMARY);
+		if (!categories.isEmpty()) graphics.fill(dividerX, dividerY, dividerX + 1, dividerY + 17, COL_MUTED);
 		StudioScreen.drawPanel(graphics, gridX - 2, gridY - 2, gridW + 4, gridH + 4, COL_BG_PANEL);
 
 		hoveredEntry = null;
@@ -302,10 +324,13 @@ public class SpritePickerScreen extends Screen {
 
 		String footerInfo = hoveredEntry != null
 			? hoveredEntry.tag() + "  (Click: insert · Shift+Click: keep open)"
-			: "Click: insert & close · Shift+Click: insert & keep open";
-		graphics.text(this.font, footerInfo, panelX + 12, panelY + panelH - 22, hoveredEntry != null ? 0xFF4ADE80 : COL_MUTED);
+			: "Click: insert · Shift+Click: insert & keep open";
+		graphics.text(this.font, FormBuilder.cut(this.font, footerInfo, panelW - 82 - 12 - 6), panelX + 12, panelY + panelH - 22, hoveredEntry != null ? 0xFF4ADE80 : COL_MUTED);
 
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+		if (hoveredEntry != null && hoveredEntry.painting() != null) {
+			graphics.setComponentTooltipForNextFrame(this.font, GameNames.tooltip(hoveredEntry.painting().value(), hoveredEntry.painting().key().identifier()), mouseX, mouseY);
+		}
 
 		if (toastMessage != null && System.currentTimeMillis() < toastUntilMs) {
 			int tw = Math.min(panelW - 40, this.font.width(toastMessage) + 20);

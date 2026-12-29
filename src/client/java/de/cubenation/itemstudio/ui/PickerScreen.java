@@ -43,6 +43,10 @@ public class PickerScreen extends PopupScreen {
 			return;
 		}
 		Minecraft mc = Minecraft.getInstance();
+		if (entries instanceof PaintingPickerScreen.PaintingList paintings) {
+			mc.gui.setScreen(new PaintingPickerScreen(mc.gui.screen(), title, paintings, selectedId, allowCustomId, onPick));
+			return;
+		}
 		mc.gui.setScreen(new PickerScreen(mc.gui.screen(), title, hint, entries, selectedId, allowCustomId, onPick));
 	}
 
