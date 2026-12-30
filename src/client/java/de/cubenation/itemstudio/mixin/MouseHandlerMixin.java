@@ -1,8 +1,12 @@
 package de.cubenation.itemstudio.mixin;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import de.cubenation.itemstudio.ContainerTools;
+import de.cubenation.itemstudio.InspectKey;
+import de.cubenation.itemstudio.ItemStudio;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
+import net.minecraft.client.input.MouseButtonInfo;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -15,6 +19,15 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(value = MouseHandler.class, priority = 100)
 public abstract class MouseHandlerMixin {
+	/** A mouse button can be part of a shortcut too, or be the inspect key itself. */
+	@Inject(method = "onButton", at = @At("HEAD"))
+	private void itemstudio$watchShortcuts(long window, MouseButtonInfo button, int action, CallbackInfo ci) {
+		if (action == InputConstants.PRESS && ItemStudio.inspectKey != null) {
+			InputConstants.Key pressed = InputConstants.Type.MOUSE.getOrCreate(button.button());
+			InspectKey.pressed(ItemStudio.inspectKey.matches(pressed), key -> key.matches(pressed));
+		}
+	}
+
 	@Inject(method = "onScroll", at = @At("HEAD"), cancellable = true)
 	private void itemstudio$countWheel(long window, double xOffset, double yOffset, CallbackInfo ci) {
 		Minecraft mc = Minecraft.getInstance();

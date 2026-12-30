@@ -15,7 +15,7 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 
 | Komponente | Werte | Vorher | Jetzt |
 |---|---|---|---|
-| `custom_name`, `item_name` | Text-Komponente | ✅ Quick-Input + Text Studio | ✅ „Rename“ schreibt wahlweise `custom_name` oder `item_name` (zwei Karten über dem Text im Text Studio, `TargetCard`; das Verhalten beider steht unter der Tooltip-Vorschau; gesperrt, wenn das Spiel `item_name` bei diesem Item nicht zeigt, z. B. Tränke) |
+| `custom_name`, `item_name` | Text-Komponente | ✅ Quick-Input (bei `custom_name` mit Kursiv-Schalter) + Text Studio | ✅ „Rename“ schreibt wahlweise `custom_name` oder `item_name` (zwei Karten über dem Text im Text Studio, `TargetCard`; das Verhalten beider steht unter der Tooltip-Vorschau; gesperrt, wenn das Spiel `item_name` bei diesem Item nicht zeigt, z. B. Tränke) |
 | `lore` | Liste von Text-Komponenten | 📘 Lore Studio, Formatierung ging beim Öffnen verloren | 📘 Formatierung bleibt erhalten; 256-Zeilen-Limit, Einfügen/Duplizieren, ✎/× pro Zeile, Vorschau im Lore-Stil. „✎ Edit all…“ und „✎ Lore“ im Kopf des Inspectors: alle Zeilen in einem Text Studio, Enter = neue Lore-Zeile (`LoreText` teilt an Zeilenumbrüchen und behält Stile, Übersetzungen, Keybinds) |
 | `rarity` | Enum (4) | ✅ | ✅ |
 | `enchantment_glint_override` | bool | ✅ | ✅ |

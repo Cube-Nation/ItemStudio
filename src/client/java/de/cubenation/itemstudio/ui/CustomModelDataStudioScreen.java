@@ -199,7 +199,7 @@ public class CustomModelDataStudioScreen extends StudioScreen {
 					flags.set(i, nv);
 					holder[0].setMessage(flagText(nv));
 					holder[0].setHighlighted(nv);
-				}, 0xFF4ADE80).setHighlighted(v).withTooltipText("Flag at index " + i + " — click to toggle true/false");
+				}, 0xFF4ADE80).setHighlighted(v).withTooltipText("Flag at index " + i);
 				this.addRenderableWidget(holder[0]);
 			}
 			case STRINGS -> {

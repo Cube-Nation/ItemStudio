@@ -34,11 +34,15 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		boolean book = ScreenshotTest.wantedCheck("book_pages");
 		boolean rename = ScreenshotTest.wantedCheck("rename");
 		boolean setups = ScreenshotTest.wantedCheck("setups");
-		if (!setups && !rename && !book && !preview && !slots && !search && !library && !refused && !pose && !color) return;
+		boolean inspectKey = ScreenshotTest.wantedCheck("inspect_key");
+		boolean links = ScreenshotTest.wantedCheck("link_tooltip");
+		if (!links && !inspectKey && !setups && !rename && !book && !preview && !slots && !search && !library && !refused && !pose && !color) return;
 		try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(ui -> ui.setAllowCommands(true)).create()) {
 			world.getServer().runCommand("gamemode creative @a");
 			context.waitFor(mc -> mc.player != null);
 			context.waitTicks(20);
+			if (links) linkTooltips(context);
+			if (inspectKey) checkInspectKey(context);
 			if (search) checkCreativeSearch(context);
 			if (library) LibraryTest.run(context, world);
 			if (slots || refused) {
@@ -69,6 +73,96 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 				checkMannequinSkin(context);
 			}
 		}
+	}
+
+	/** Pictures of the tooltips of the links to other components and setups. */
+	private static void linkTooltips(ClientGameTestContext context) {
+		ItemStack named = new ItemStack(Items.STICK);
+		named.set(net.minecraft.core.component.DataComponents.CUSTOM_NAME, net.minecraft.network.chat.Component.literal("Wand"));
+		linkTooltip(context, "go", named, net.minecraft.core.component.DataComponents.ITEM_NAME, "→");
+		linkTooltip(context, "add", named, net.minecraft.core.component.DataComponents.ITEM_MODEL, "+ custom");
+		linkTooltip(context, "setup", new ItemStack(Items.IRON_SPEAR), net.minecraft.core.component.DataComponents.KINETIC_WEAPON, "✦ Spear");
+		ItemStack stick = new ItemStack(Items.STICK);
+		stick.set(net.minecraft.core.component.DataComponents.UNBREAKABLE, net.minecraft.util.Unit.INSTANCE);
+		stick.set(net.minecraft.core.component.DataComponents.GLIDER, net.minecraft.util.Unit.INSTANCE);
+		linkTooltip(context, "needed", stick, net.minecraft.core.component.DataComponents.UNBREAKABLE, "+ max");
+		linkTooltip(context, "glider", stick, net.minecraft.core.component.DataComponents.GLIDER, "✦ Glider");
+		editorScroll(context);
+		context.runOnClient(mc -> mc.gui.setScreen(null));
+	}
+
+	/** An editor higher than its area stays inside it and scrolls with the wheel. */
+	private static void editorScroll(ClientGameTestContext context) {
+		context.runOnClient(mc -> mc.gui.setScreen(ScreenshotTest.inspector(new ItemStack(Items.IRON_SPEAR), net.minecraft.core.component.DataComponents.KINETIC_WEAPON)));
+		context.waitTicks(3);
+		double[] at = context.computeOnClient(mc -> {
+			Object s = mc.gui.screen();
+			return gui(mc, (int) get(s, "rightX") + 12, (int) get(s, "rightY") + (int) get(s, "rightH") - 12);
+		});
+		context.getInput().setCursorPos(at[0], at[1]);
+		context.waitTicks(2);
+		context.getInput().scroll(-3);
+		context.waitTicks(2);
+		int scrolled = context.computeOnClient(mc -> (int) get(mc.gui.screen(), "editorScroll"));
+		if (scrolled <= 0) throw new AssertionError("A long editor does not scroll");
+		context.takeScreenshot("link_tooltip_scrolled");
+	}
+
+	private static void linkTooltip(ClientGameTestContext context, String name, ItemStack stack, net.minecraft.core.component.DataComponentType<?> type, String label) {
+		context.runOnClient(mc -> mc.gui.setScreen(ScreenshotTest.inspector(stack, type)));
+		context.waitTicks(3);
+		double[] at = context.computeOnClient(mc -> {
+			for (var w : mc.gui.screen().children()) {
+				if (w instanceof net.minecraft.client.gui.components.AbstractWidget b && b.getMessage().getString().startsWith(label)) {
+					return gui(mc, b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0);
+				}
+			}
+			throw new AssertionError("No link " + label);
+		});
+		context.getInput().setCursorPos(at[0], at[1]);
+		context.waitTicks(3);
+		context.takeScreenshot("link_tooltip_" + name);
+	}
+
+	/** In the world: tapping the key opens Item Studio on release, also while walking; as part of a shortcut it doesn't. */
+	private static void checkInspectKey(ClientGameTestContext context) {
+		var input = context.getInput();
+		int key = InputConstants.KEY_I;
+		input.holdKey(key);
+		context.waitTicks(3);
+		expectScreen(context, false, "while the key is held");
+		input.releaseKey(key);
+		context.waitTicks(3);
+		expectScreen(context, true, "after a tap");
+		input.holdKey(key);
+		context.waitTicks(2);
+		input.pressKey(InputConstants.KEY_R);
+		context.waitTicks(2);
+		input.releaseKey(key);
+		context.waitTicks(3);
+		expectScreen(context, false, "after I + R");
+		input.holdKey(key);
+		input.pressMouse(RIGHT);
+		input.releaseKey(key);
+		context.waitTicks(3);
+		expectScreen(context, false, "after I + right click");
+		input.holdKey(InputConstants.KEY_W);
+		context.waitTicks(2);
+		input.holdKey(key);
+		input.pressKey(InputConstants.KEY_D);
+		input.releaseKey(key);
+		context.waitTicks(3);
+		input.releaseKey(InputConstants.KEY_W);
+		expectScreen(context, true, "after a tap while walking");
+		System.out.println("[inspect-key-test] passed");
+	}
+
+	/** Checks whether a screen is open and closes it. */
+	private static void expectScreen(ClientGameTestContext context, boolean open, String when) {
+		boolean is = context.computeOnClient(mc -> mc.gui.screen() != null);
+		if (is != open) throw new AssertionError("Item Studio is " + (is ? "open " : "closed ") + when);
+		context.runOnClient(mc -> mc.gui.setScreen(null));
+		context.waitTicks(2);
 	}
 
 	/** Color popup: dragging to the top right corner of the field (HSV) or the first slider to its end (RGB), then Apply. */
@@ -174,12 +268,30 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		});
 		System.out.println("[rename-test] " + text[0] + " -> " + text[1]);
 		if (!text[0].contains("#FF5555") || !text[1].contains("#FF5555") || !text[1].contains("<!i>")) throw new AssertionError("The name field loses formatting");
+		checkItalicButton(context);
 		openRename(context, new ItemStack(Items.POTION));
 		boolean active = context.computeOnClient(mc -> mc.gui.screen().children().stream().anyMatch(w ->
 			w instanceof net.minecraft.client.gui.components.AbstractWidget b && b.getMessage().getString().equals("Item name") && b.active));
 		if (active) throw new AssertionError("A potion never shows its item_name");
 		checkTooltipPane(context);
 		System.out.println("[rename-test] passed");
+	}
+
+	/** The italic button of the inline name field: a plain custom name is italic, the button turns that off and on again. */
+	private static void checkItalicButton(ClientGameTestContext context) {
+		var customName = net.minecraft.core.component.DataComponents.CUSTOM_NAME;
+		ItemStack plain = new ItemStack(Items.STICK);
+		plain.set(customName, net.minecraft.network.chat.Component.literal("Wand"));
+		context.runOnClient(mc -> mc.gui.setScreen(ScreenshotTest.inspector(plain, customName)));
+		context.waitTicks(3);
+		context.takeScreenshot("rename_inline_italic");
+		for (String expected : new String[]{"<!i>Wand", "Wand"}) {
+			clickButton(context, "I");
+			String now = context.computeOnClient(mc -> de.cubenation.itemstudio.ui.RichTextDocument.componentToMiniMessage(
+				((ItemStack) get(mc.gui.screen(), "workingStack")).get(customName), true));
+			if (!now.equals(expected)) throw new AssertionError("Italic button: " + now + " instead of " + expected);
+			if (expected.startsWith("<")) context.takeScreenshot("rename_inline_upright");
+		}
 	}
 
 	/** A tooltip too long and too wide for the preview moves with the wheel, Shift + wheel and by dragging. */

@@ -297,7 +297,36 @@ public final class EditorModules {
 	private static final class TextComponentModule implements ComponentEditorModule {
 		private static final int LOW = 98;
 
+		private static final int ITALIC_W = 20;
+
 		private Component preview = Component.empty();
+		/** The preview as the game draws it: rarity color, and a custom name is italic unless it says otherwise. */
+		private Component shown = Component.empty();
+		/** Only for custom_name, which the game makes italic. */
+		private StyledButton italicButton;
+
+		private void setPreview(EditorContext ctx, Component name) {
+			preview = name;
+			var stack = ctx.stack().get();
+			var look = Component.empty().append(name).withStyle(stack.getRarity().color());
+			shown = ctx.type() == DataComponents.CUSTOM_NAME ? look.withStyle(ChatFormatting.ITALIC) : look;
+			if (italicButton == null) return;
+			boolean italic = isItalic(shown);
+			italicButton.setHighlighted(italic);
+			italicButton.withHelp(italic ? "## Italic name\n> The game makes custom names italic, like a rename in an anvil.\nMake it upright (<!i>), as names from Text Studio are"
+				: "## Upright name\n> The name turns off the italics the game gives custom names.\nMake it italic, like a rename in an anvil");
+		}
+
+		/** True if every character is drawn italic (also for an empty text). */
+		private static boolean isItalic(Component text) {
+			return text.visit((style, part) -> part.isEmpty() || style.isItalic() ? java.util.Optional.empty() : java.util.Optional.of(true),
+				net.minecraft.network.chat.Style.EMPTY).isEmpty();
+		}
+
+		/** Turns the italics of a whole name on or off in its MiniMessage text. */
+		private static String toggleItalic(String text, boolean italic) {
+			return italic ? "<!i>" + text.replaceAll("(?i)</?!?(i|italic|em)>", "") : text.replaceAll("(?i)</?!(i|italic|em)>", "");
+		}
 
 		@Override
 		public boolean supports(DataComponentType<?> type, Object currentValue) {
@@ -307,21 +336,24 @@ public final class EditorModules {
 		@Override
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
 			Component current = ctx.currentValue() instanceof Component c ? c : Component.empty();
-			preview = current;
-
 			// low window: field and studio button share one row, without the label and the preview
 			boolean low = height < LOW;
 			int studioW = low ? Math.min(70, width / 2) : Math.min(148, width);
-			EditBox box = new EditBox(ctx.font(), x, low ? y + 2 : y + 14, low ? width - studioW - 4 : width, 20, Component.literal("Text"));
+			boolean canBeItalic = ctx.type() == DataComponents.CUSTOM_NAME;
+			EditBox box = new EditBox(ctx.font(), x, low ? y + 2 : y + 14, (low ? width - studioW - 4 : width) - (canBeItalic ? ITALIC_W + 4 : 0), 20, Component.literal("Text"));
 			box.setMaxLength(8192);
 			String initialText = toText(current, true);
 			box.setValue(initialText);
 			box.setResponder(text -> {
 				Component updated = MiniMessageParser.parse(text);
-				preview = updated;
 				ctx.onValueChanged().accept(updated);
+				setPreview(ctx, updated);
 			});
 			ctx.addWidget().accept(box);
+			italicButton = !canBeItalic ? null : new StyledButton(box.getX() + box.getWidth() + 4, box.getY(), ITALIC_W, 20,
+				Component.literal("I").withStyle(ChatFormatting.ITALIC), () -> box.setValue(toggleItalic(box.getValue(), isItalic(shown))));
+			if (canBeItalic) ctx.addWidget().accept(italicButton);
+			setPreview(ctx, current);
 
 			int btnY = low ? y + 2 : y + 78;
 			ctx.addWidget().accept(
@@ -330,8 +362,8 @@ public final class EditorModules {
 					@SuppressWarnings("unchecked")
 					DataComponentType<Component> textType = (DataComponentType<Component>) ctx.type();
 					mc.gui.setScreen(new TextStudioScreen(mc.gui.screen(), toText(preview, false), de.cubenation.itemstudio.ui.TextCapabilities.ITEM_NAME, updated -> {
-						preview = updated;
 						ctx.onValueChanged().accept(updated);
+						setPreview(ctx, updated);
 					}).withPreview(de.cubenation.itemstudio.ui.TextPreview.itemComponent(ctx.stack().get(), textType)));
 				}, 0xFF38BDF8).withTooltipText("Edit colors, gradients, shadows, sprites, hover & click in Text Studio")
 			);
@@ -419,7 +451,7 @@ public final class EditorModules {
 			int py = y + 40;
 			graphics.text(ctx.font(), Component.translatable("ici.module.text.preview"), x, py, 0xFF94A3B8);
 			graphics.fill(x, py + 12, x + width, py + 32, 0x88100818);
-			graphics.text(ctx.font(), preview, x + 8, py + 18, 0xFFFFFFFF);
+			graphics.text(ctx.font(), shown, x + 8, py + 18, 0xFFFFFFFF);
 		}
 	}
 

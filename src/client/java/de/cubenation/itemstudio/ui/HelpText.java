@@ -18,9 +18,12 @@ import java.util.List;
  *   <li>{@code Ctrl + Middle-click: what it does}: the keys to press together, or {@code Q / Delete} for either one.
  *       Click, Right-click, Middle-click, Wheel, Drag and Drop are drawn as pictures, everything else as a key</li>
  *   <li>{@code *Label: what it is}: a highlighted word instead of a key</li>
+ *   <li>{@code > Text}: a grey line that may contain a colon, with a gap before the keys below it</li>
+ *   <li>{@code * Text}: the same, highlighted</li>
  *   <li>anything else: a plain grey line</li>
  * </ul>
- * The descriptions are lined up in a column of their own.
+ * The descriptions are lined up in a column of their own. A plain click is only worth a line if the element also reacts
+ * to something else; a button that only does one thing just says what it does.
  */
 public final class HelpText {
 	private static final int HEADING = 0xFF7DD3FC, LABEL = 0xFFFDE68A, TEXT = 0xFFCBD5E1, PLAIN = 0xFF94A3B8;
@@ -41,13 +44,18 @@ public final class HelpText {
 			if (keyEnd(line) > 0) column = Math.max(column, keysWidth(font, line.substring(0, keyEnd(line))));
 		}
 		List<ClientTooltipComponent> out = new ArrayList<>();
+		boolean prose = false;
 		for (String line : all) {
 			int end = keyEnd(line);
+			boolean afterProse = prose;
+			prose = isProse(line);
 			if (line.startsWith("## ")) {
 				out.add(new Row(null, 0, List.of(Component.literal(line.substring(3)).withStyle(Style.EMPTY.withBold(true)).getVisualOrderText()), HEADING, out.isEmpty() ? 0 : 4));
+			} else if (prose) {
+				out.add(new Row(null, 0, font.split(Component.literal(line.substring(2)), width), line.startsWith("*") ? LABEL : TEXT, 0));
 			} else if (end > 0) {
 				var lines = font.split(Component.literal(line.substring(end + 2)), Math.max(80, width - column - TEXT_GAP));
-				out.add(new Row(line.substring(0, end), column + TEXT_GAP, lines, TEXT, 0));
+				out.add(new Row(line.substring(0, end), column + TEXT_GAP, lines, TEXT, afterProse ? 4 : 0));
 			} else {
 				out.add(new Row(null, 0, font.split(Component.literal(line), width), PLAIN, 0));
 			}
@@ -106,9 +114,13 @@ public final class HelpText {
 		return english;
 	}
 
+	private static boolean isProse(String line) {
+		return line.startsWith("> ") || line.startsWith("* ");
+	}
+
 	/** End of the keys of a line, or -1. */
 	private static int keyEnd(String line) {
-		if (line.startsWith("## ")) return -1;
+		if (line.startsWith("## ") || isProse(line)) return -1;
 		int colon = line.indexOf(": ");
 		return colon <= 28 ? colon : -1;
 	}

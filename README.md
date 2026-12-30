@@ -44,7 +44,7 @@ A client-side Fabric mod for Minecraft 26.3 that lets you inspect and edit items
 | Key | Action |
 | --- | --- |
 | `I` over an inventory slot | Inspect that item |
-| `I` in the world | Inspect the item in your main hand, or open Text Studio if your hand is empty |
+| `I` in the world | Inspect the item in your main hand, or open Text Studio if your hand is empty. Opens on release, so shortcuts of other mods such as `I` + `R` keep working |
 | Unbound (set it in Controls) | Open Text Studio directly |
 
 ### Inventory controls

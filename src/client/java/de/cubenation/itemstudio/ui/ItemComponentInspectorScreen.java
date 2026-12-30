@@ -69,6 +69,10 @@ public class ItemComponentInspectorScreen extends Screen {
 	private static final int CHECK_ZONE = 18;
 	private int lastClickedRowIdx = -1;
 	private ComponentEditorModule activeModule = null;
+	/** Scrolls an editor that is higher than its area, e.g. a long form in a small window. */
+	private ScrollPane editorPane;
+	private int editorScroll;
+	private DataComponentType<?> editorScrollType;
 	private ComponentEditorModule.EditorContext activeModuleCtx = null;
 
 	private double listScroll = 0;
@@ -642,7 +646,7 @@ public class ItemComponentInspectorScreen extends Screen {
 	/** Width of the item name / id block (whichever is wider, cut to the space left). */
 	private int headerTextWidth() {
 		Identifier itemId = BuiltInRegistries.ITEM.getKey(workingStack.getItem());
-		int w = Math.max(this.font.width(workingStack.getHoverName().getString()), this.font.width(itemId.toString()) + ID_PENCIL_W);
+		int w = Math.max(this.font.width(workingStack.getStyledHoverName()), this.font.width(itemId.toString()) + ID_PENCIL_W);
 		return Math.min(w, titleMaxWidth());
 	}
 	private int pendingCountAboveMax = 0;
@@ -803,7 +807,7 @@ public class ItemComponentInspectorScreen extends Screen {
 
 	private boolean isOverTitle(double mx, double my) {
 		int tx = panelX + 12 + 26;
-		int titleW = Math.min(this.font.width(workingStack.getHoverName().getString()), titleMaxWidth());
+		int titleW = Math.min(this.font.width(workingStack.getStyledHoverName()), titleMaxWidth());
 		return mx >= tx - 2 && mx <= tx + titleW + 2 && my >= panelY + 8 && my <= panelY + 20;
 	}
 
@@ -972,7 +976,7 @@ public class ItemComponentInspectorScreen extends Screen {
 			String id = ComponentCodecHelper.getShortComponentId(needs.type());
 			String label = "+ " + id + " (needed)";
 			this.addRenderableWidget(new StyledButton(editorBodyX, editorBodyY - 2, editorBodyW, 18, Component.literal(label),
-				() -> addComponentFromCatalog(ComponentCatalog.getInfo(needs.type())), COL_WARN).withTooltipText(needs.why() + "\nAdds " + id + "."));
+				() -> addComponentFromCatalog(ComponentCatalog.getInfo(needs.type())), COL_WARN).withHelp(linkHelp("+ Add " + id, needs.why(), null)));
 			editorBodyY += 22;
 		}
 		// a component that does nothing alone, such as glider: offer the setup that adds the rest
@@ -982,8 +986,7 @@ public class ItemComponentInspectorScreen extends Screen {
 			String label = "✦ " + setup.name + " Setup…";
 			if (missing != null && this.font.width(label + " (" + missing + ")") <= editorBodyW - 10) label += " (" + missing + ")";
 			this.addRenderableWidget(new StyledButton(editorBodyX, editorBodyY - 2, editorBodyW, 18, Component.literal(label), () -> openSetup(setup), missing != null ? COL_WARN : 0xFFA78BFA)
-				.withTooltipText((missing != null ? "On its own this component does nothing: it " + missing + ".\n" : "")
-					+ "A setup edits several components together. This one sets everything that belongs to " + setup.name + "."));
+				.withHelp(setupHelp(setup, missing)));
 			editorBodyY += 22;
 		}
 		editorBodyH = Math.max(60, rightY + rightH - 6 - editorBodyY);
@@ -994,12 +997,23 @@ public class ItemComponentInspectorScreen extends Screen {
 
 		DataComponentType<?> typeRef = selectedType;
 		activeModule = EditorModules.resolve(typeRef, currentVal, forceSnbtMode);
+		if (editorScrollType != typeRef) {
+			editorScrollType = typeRef;
+			editorScroll = 0;
+		}
+		int paneTop = editorBodyY - 4;
+		editorPane = new ScrollPane(rightX, paneTop, rightW, rightY + rightH - paneTop);
+		var paneAdder = editorPane.adder(this::addRenderableWidget);
+		int[] bottom = {0};
 		activeModuleCtx = new ComponentEditorModule.EditorContext(
 			this.font,
 			registries,
 			typeRef,
 			currentVal,
-			this::addRenderableWidget,
+			w -> {
+				paneAdder.accept(w);
+				bottom[0] = Math.max(bottom[0], w.getY() + w.getHeight());
+			},
 			newValue -> {
 				setTypedComponent(workingStack, typeRef, newValue);
 				refreshComponentRows();
@@ -1009,7 +1023,16 @@ public class ItemComponentInspectorScreen extends Screen {
 			this::rebuild,
 			() -> workingStack
 		);
-		activeModule.build(activeModuleCtx, editorBodyX, editorBodyY, editorBodyW, editorBodyH);
+		activeModule.build(activeModuleCtx, editorBodyX, editorBodyY - editorScroll, editorBodyW, editorBodyH);
+		// the pane adds 8 px below its content; editors that fill their area already leave 6
+		int clamped = editorPane.finish(bottom[0] - 4, editorScroll, v -> {
+			editorScroll = v;
+			rebuild();
+		});
+		if (clamped != editorScroll) {
+			editorScroll = clamped;
+			rebuild();
+		}
 	}
 
 	/** Button from a component's editor to a setup that covers it, or to a component that works with it. */
@@ -1021,16 +1044,15 @@ public class ItemComponentInspectorScreen extends Screen {
 		for (ItemSetup setup : ItemSetups.linkedTo(selectedType, workingStack)) {
 			// one that must add something missing gets its own row below
 			if (setup.mainComponent() == selectedType && (setup.missing(workingStack) != null || currentVal instanceof net.minecraft.util.Unit)) continue;
-			String all = setup.linkedComponents().stream().map(ComponentCodecHelper::getShortComponentId).collect(java.util.stream.Collectors.joining(", "));
-			out.add(new EditorLink("✦ " + setup.name + " Setup…", "✦ " + setup.name, "A setup edits several components together, this one among others " + all + ".",
-				0xFFA78BFA, () -> openSetup(setup)));
+			out.add(new EditorLink("✦ " + setup.name + " Setup…", "✦ " + setup.name, setupHelp(setup, null), 0xFFA78BFA, () -> openSetup(setup)));
 		}
 		for (RelatedComponents.Related related : RelatedComponents.of(selectedType, workingStack)) {
 			String id = ComponentCodecHelper.getShortComponentId(related.type());
 			boolean present = isComponentPresent(related.type());
 			if (!present && !related.addable()) continue;
 			String label = (present ? "→ " : "+ ") + id;
-			out.add(new EditorLink(label, label, related.why() + "\n" + (present ? "Go to " + id : "Add " + id + " with a sample value"), 0, () -> {
+			out.add(new EditorLink(label, label, linkHelp(present ? "→ Switch to " + id : "+ Add " + id, related.why() + (present ? ""
+				: related.type() == DataComponents.CUSTOM_NAME ? "\n> Starts with the current name." : "\n> Starts with a sample value."), null), 0, () -> {
 				if (present) {
 					selectedType = related.type();
 					forceSnbtMode = false;
@@ -1045,7 +1067,19 @@ public class ItemComponentInspectorScreen extends Screen {
 
 	private void addEditorLink(EditorLink link, int x, int y, int w, int h) {
 		String label = btnW(Component.literal(link.label())) <= w ? link.label() : link.shortLabel();
-		this.addRenderableWidget(new StyledButton(x, y, w, h, Component.literal(label), link.open(), link.color()).withTooltipText(link.tooltip()));
+		this.addRenderableWidget(new StyledButton(x, y, w, h, Component.literal(label), link.open(), link.color()).withHelp(link.tooltip()));
+	}
+
+	/** Tooltip of every button that leads to another component or a setup: what a click does (with the sign of the button) and why. */
+	private static String linkHelp(String title, String why, String components) {
+		return "## " + title + "\n> " + why + (components == null || components.isEmpty() ? "" : "\n* " + components);
+	}
+
+	/** @param missing what the setup would add for the component to work, or null */
+	private static String setupHelp(ItemSetup setup, String missing) {
+		String all = setup.linkedComponents().stream().map(ComponentCodecHelper::getShortComponentId).collect(java.util.stream.Collectors.joining(", "));
+		return linkHelp("✦ Open " + setup.name + " Setup", (missing != null ? ComponentCodecHelper.getShortComponentId(setup.mainComponent()) + " alone does nothing: it " + missing + ".\n> " : "")
+			+ (all.isEmpty() ? "Edits everything that belongs together." : "Edits everything that belongs together:"), all);
 	}
 
 	private StyledButton applyBtn;
@@ -1443,8 +1477,8 @@ public class ItemComponentInspectorScreen extends Screen {
 		} else {
 			renderEditorHeader(graphics);
 			if (activeModule != null && activeModuleCtx != null) {
-				graphics.enableScissor(rightX + 1, rightY + 1, rightX + rightW - 1, rightY + rightH - 1);
-				activeModule.renderExtras(graphics, activeModuleCtx, editorBodyX, editorBodyY, editorBodyW, editorBodyH, mouseX, mouseY);
+				editorPane.enableScissor(graphics);
+				activeModule.renderExtras(graphics, activeModuleCtx, editorBodyX, editorBodyY - editorScroll, editorBodyW, editorBodyH, mouseX, mouseY);
 				graphics.disableScissor();
 			}
 		}
@@ -1454,6 +1488,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
 		drawCountLock(graphics);
 		if (!addPickerOpen && selectedType == null && startPane != null) startPane.renderScrollbar(graphics, startScroll);
+		if (!addPickerOpen && activeModule != null && editorPane != null) editorPane.renderScrollbar(graphics, editorScroll);
 
 		if (toastMessage != null && System.currentTimeMillis() < toastUntilMs) {
 			int tw = Math.min(panelW - 40, this.font.width(toastMessage) + 20);
@@ -1513,12 +1548,15 @@ public class ItemComponentInspectorScreen extends Screen {
 		// Truncate title & subtitle cleanly before the count stepper so long IDs never overlap
 		int maxTextW = titleMaxWidth();
 		Identifier itemId = BuiltInRegistries.ITEM.getKey(workingStack.getItem());
-		String titleStr = trimText(workingStack.getHoverName().getString(), maxTextW);
-		graphics.text(this.font, titleStr, ix + 26, panelY + 10, COL_TEXT_PRIMARY);
+		// the name as the tooltip shows it: rarity color, a custom name in italics, own formatting
+		Component title = workingStack.getStyledHoverName();
+		boolean cut = this.font.width(title) > maxTextW;
+		graphics.text(this.font, cut ? net.minecraft.locale.Language.getInstance().getVisualOrder(net.minecraft.network.chat.FormattedText.composite(
+			this.font.substrByWidth(title, Math.max(0, maxTextW - this.font.width("..."))), Component.literal("..."))) : title.getVisualOrderText(),
+			ix + 26, panelY + 10, COL_TEXT_PRIMARY);
 		if (isOverTitle(mouseX, mouseY)) {
 			// the full name when the header cuts it
-			boolean cut = this.font.width(workingStack.getHoverName().getString()) > maxTextW;
-			HelpText.show(graphics, this.font, cut ? List.of(workingStack.getHoverName()) : List.of(), "Click: Rename it\nRight-click: Change the lore", mouseX, mouseY);
+			HelpText.show(graphics, this.font, cut ? List.of(title) : List.of(), "Click: Rename it\nRight-click: Change the lore", mouseX, mouseY);
 		}
 		String idStr = itemId.toString();
 		String idShown = trimText(idStr, maxTextW - ID_PENCIL_W);
@@ -1527,7 +1565,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		graphics.text(this.font, "\u270e", ix + 26 + this.font.width(idShown) + 3, panelY + 24, overId ? COL_ACCENT : COL_MUTED);
 		if (overId) {
 			HelpText.show(graphics, this.font, idShown.equals(idStr) ? List.of() : List.of(Component.literal(idStr)),
-				"Click: Change the item, your changes are kept", mouseX, mouseY);
+				"Change the item, your changes are kept", mouseX, mouseY);
 		}
 	}
 
@@ -1837,7 +1875,25 @@ public class ItemComponentInspectorScreen extends Screen {
 			}
 			return true;
 		}
+		if (!addPickerOpen && activeModule != null && editorPane != null && editorPane.maxScroll() > 0 && !overInnerList(mouseX, mouseY)
+			&& editorPane.contains(mouseX, mouseY)) {
+			int next = editorPane.scrollBy(editorScroll, scrollY);
+			if (next != editorScroll) {
+				editorScroll = next;
+				rebuild();
+			}
+			return true;
+		}
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+	}
+
+	/** Over a list or text box of the editor that scrolls by itself. */
+	private boolean overInnerList(double mouseX, double mouseY) {
+		for (var child : this.children()) {
+			if ((child instanceof de.cubenation.itemstudio.editor.RegistrySearchList || child instanceof de.cubenation.itemstudio.editor.FastMultiLineEditBox)
+				&& child.isMouseOver(mouseX, mouseY)) return true;
+		}
+		return false;
 	}
 
 	private String trimText(String text, int maxWidth) {

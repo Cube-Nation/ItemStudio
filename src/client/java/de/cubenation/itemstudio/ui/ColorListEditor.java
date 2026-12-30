@@ -68,7 +68,7 @@ public final class ColorListEditor {
 					if (idx < next.size()) next.set(idx, c);
 					onChange.accept(next);
 				});
-				sw.setTooltip(Tooltip.create(Component.literal(describe(rgb) + "\nClick: Change")));
+				sw.setTooltip(Tooltip.create(Component.literal(describe(rgb))));
 				adder.accept(sw);
 				adder.accept(new TextLabel(cx + 15, cy, chipW - 15 - 16, CHIP_H, Component.literal(shortName(rgb)), 0xFFE2E8F0));
 				adder.accept(new StyledButton(cx + chipW - 14, cy + 1, 14, 14, Component.literal("×"), () -> {

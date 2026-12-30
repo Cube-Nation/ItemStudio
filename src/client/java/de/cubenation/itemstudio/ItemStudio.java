@@ -54,17 +54,13 @@ public class ItemStudio implements ClientModInitializer {
 			if (!ModConfig.get().enabled || client.player == null) {
 				return;
 			}
-			if (inspectKey != null) {
-				while (inspectKey.consumeClick()) {
-					if (client.gui.screen() == null) {
-						ItemStack mainHand = client.player.getMainHandItem();
-						if (!mainHand.isEmpty()) {
-							SyncHandler.SlotTarget target = SyncHandler.SlotTarget.forMainhand(client.player);
-							client.gui.setScreen(new ItemComponentInspectorScreen(null, mainHand, target));
-						} else {
-							client.gui.setScreen(new TextStudioScreen(null));
-						}
-					}
+			if (InspectKey.tapped(client)) {
+				ItemStack mainHand = client.player.getMainHandItem();
+				if (!mainHand.isEmpty()) {
+					SyncHandler.SlotTarget target = SyncHandler.SlotTarget.forMainhand(client.player);
+					client.gui.setScreen(new ItemComponentInspectorScreen(null, mainHand, target));
+				} else {
+					client.gui.setScreen(new TextStudioScreen(null));
 				}
 			}
 			while (libraryKey.consumeClick()) {

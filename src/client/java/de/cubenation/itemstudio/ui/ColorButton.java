@@ -35,7 +35,7 @@ public final class ColorButton extends AbstractWidget {
 			Minecraft mc = Minecraft.getInstance();
 			mc.gui.setScreen(new ColorPickerScreen(mc.gui.screen(), title, color.getAsInt(), dyes, onPick));
 		});
-		button.setTooltip(Tooltip.create(Component.literal("Click: Choose a color")));
+		button.setTooltip(Tooltip.create(Component.literal("Choose a color")));
 		return button;
 	}
 

@@ -1738,7 +1738,7 @@ public final class LibraryPanel {
 		}
 		if (my < y + BAR) {
 			if (in(mx, my, gx, y, nameW(), BAR)) {
-				if (!listOpen) help(g, mx, my, "## " + title() + "\nClick: List of all folders");
+				if (!listOpen) help(g, mx, my, "## " + title() + "\nList of all folders");
 			}
 			else if (in(mx, my, menuButtonX(), y, BAR, BAR)) help(g, mx, my, "Undo, give all items, export this folder and more");
 			else if (host.expand() != null && mx >= x + w - BAR) help(g, mx, my, "Full screen");

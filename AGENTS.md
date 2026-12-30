@@ -32,6 +32,8 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 - **Consistent buttons:** primary action and Cancel/Close top right in every screen.
 - **Item stacks always go through slots:** `SlotScreen`/`SlotBoard` (inventory-style controls, inventory and search
   palette) for several stacks, `FormBuilder.item(...)` for a single one. No item dropdowns for stacks.
+- **Tooltips:** no "Click: …" line on something that only reacts to a click, just say what it does. Only list the click together with
+  other inputs (right-click, drag, keys). A single unusual input (right-click only) is listed.
 - **Mouse buttons:** 26.3 numbers them like SDL (left 1, middle 2, right 3); compare with `InputConstants.MOUSE_BUTTON_*`.
 - **Keys:** `KeyEvent.key()` is the place of a key on a US keyboard, `shortcutKey()` the letter on the user's one. Letters:
   `shortcutKey()` with `InputConstants.KEYCODE_*` (the build checks this) or `isCopy()`, `isSelectAll()` …; keys the player can set:
@@ -52,6 +54,8 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 ./gradlew.bat runClientGameTest -Pshots=pose      # Pose Studio: dragging body parts and rings on the 3D model (PoseTest)
 ./gradlew.bat runClientGameTest -Pshots=book_pages # book pages in Text Studio: turning, adding, Escape, Apply
 ./gradlew.bat runClientGameTest -Pshots=rename  # Rename as custom name or item name, inline name field keeps formatting
+./gradlew.bat runClientGameTest -Pshots=inspect_key  # the inspect key in the world: a tap opens, a shortcut such as I + R does not
+./gradlew.bat runClientGameTest -Pshots=link_tooltip  # tooltips of the links between components and setups, a long editor scrolls inside its area
 ./gradlew.bat runClientGameTest -Pshots=setups  # Quick Setups (SetupsTest): applied without a change they must leave every item as it is
 ./gradlew.bat runClientGameTest -Pshots=slots     # slot controls (shadow, trash can) and the inventory tools in a chest (Delete key, Ctrl/Shift + middle click)
 ./gradlew.bat runClientGameTest -Pshots=refused   # a server menu that refuses every click, answering late: nothing of the player gets lost (PendingWrites); the menu of a plugin (PluginMenu): clicks only, no Creative packets

@@ -253,7 +253,7 @@ public class EntityDataStudioScreen extends EntityPreviewStudio {
 			}
 			case TEXT -> {
 				String plain = EntityFields.plainText(edit, f.key());
-				form.valueButton(f.label(), f.tooltip() + " Click to edit in Text Studio.", plain.isEmpty() ? "— none —" : plain, 0xFF38BDF8, () -> {
+				form.valueButton(f.label(), f.tooltip() + " Opens in Text Studio.", plain.isEmpty() ? "— none —" : plain, 0xFF38BDF8, () -> {
 					Tag stored = edit.stored(f.key());
 					Component current = stored == null ? Component.empty() : net.minecraft.network.chat.ComponentSerialization.CODEC
 						.parse(registries.createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE), stored).result().orElse(Component.empty());

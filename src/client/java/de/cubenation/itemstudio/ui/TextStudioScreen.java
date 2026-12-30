@@ -1983,7 +1983,7 @@ public class TextStudioScreen extends Screen {
 						doc.insertMiniMessage(mini);
 						showToast("Inserted template " + name);
 						closePopover();
-					}).withTooltipText("\u2605 " + name + "\nClick: insert at the cursor\n\n" + mini));
+					}).withTooltipText("\u2605 " + name + "\nInsert at the cursor\n\n" + mini));
 					this.addRenderableWidget(new StyledButton(popX + 10 + mainW + 2, ry, 36, 16, Component.literal("Load"), () -> {
 						doc.loadMiniMessage(mini);
 						showToast("Loaded template " + name + " (Ctrl+Z to undo)");
