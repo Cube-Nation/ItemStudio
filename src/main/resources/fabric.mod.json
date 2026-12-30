@@ -8,6 +8,11 @@
 		"Tose",
 		"Cube-Nation"
 	],
+	"contact": {
+		"homepage": "https://github.com/Cube-Nation/ItemStudio",
+		"sources": "https://github.com/Cube-Nation/ItemStudio",
+		"issues": "https://github.com/Cube-Nation/ItemStudio/issues"
+	},
 	"license": "MIT",
 	"icon": "assets/itemstudio/icon.png",
 	"environment": "client",
