@@ -6,6 +6,7 @@ import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.TagValueInput;
 import net.minecraft.world.level.storage.TagValueOutput;
@@ -102,8 +103,20 @@ public final class EntityProbe {
 		return save(mob, level);
 	}
 
+	/** What the entity saves when it only has the components of the item. */
+	public CompoundTag savedWith(ItemStack item) {
+		Entity e = preview(new CompoundTag(), item);
+		Level level = Minecraft.getInstance().level;
+		return e == null || level == null ? new CompoundTag() : save(e, level);
+	}
+
 	/** A new entity with {@code data} applied the way the game does it (merged over the defaults), or null. */
 	public Entity preview(CompoundTag data) {
+		return preview(data, ItemStack.EMPTY);
+	}
+
+	/** The entity as the item releases it: first the components of the item (villager/variant …), then {@code data}, like the game. */
+	public Entity preview(CompoundTag data, ItemStack item) {
 		Level level = Minecraft.getInstance().level;
 		if (level == null || entity == null) {
 			return null;
@@ -112,8 +125,19 @@ public final class EntityProbe {
 			Entity e = type.create(level, EntitySpawnReason.LOAD);
 			if (e == null) return null;
 			e.setId(nextPreviewId--);
-			CompoundTag merged = defaults.copy().merge(data);
+			CompoundTag base = defaults.copy();
+			if (!item.isEmpty()) {
+				e.applyComponentsFromItemStack(item);
+				base = save(e, level);
+			}
+			CompoundTag merged = base.merge(data);
 			e.load(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), merged));
+			if (e instanceof net.minecraft.world.entity.Display.TextDisplay text && merged.get("text") instanceof net.minecraft.nbt.Tag t) {
+				net.minecraft.network.chat.ComponentSerialization.CODEC.parse(level.registryAccess().createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE), t).result()
+					.ifPresent(((de.cubenation.itemstudio.mixin.TextDisplayAccessor) text)::itemstudio$setText);
+			}
+			// a display works out what it shows in its first tick
+			if (e instanceof net.minecraft.world.entity.Display) e.tick();
 			return e;
 		} catch (RuntimeException ex) {
 			return null;

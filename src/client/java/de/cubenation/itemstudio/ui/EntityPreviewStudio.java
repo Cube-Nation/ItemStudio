@@ -5,7 +5,6 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
 
 /** A studio with a live preview of the edited entity in one column; drag over it to turn the entity. */
 abstract class EntityPreviewStudio extends StudioScreen {
@@ -24,10 +23,15 @@ abstract class EntityPreviewStudio extends StudioScreen {
 	protected abstract Entity createPreview();
 
 	/** Pixels per block. */
-	protected abstract int previewScale(LivingEntity living);
+	protected abstract float previewScale(Entity entity);
 
-	/** @param preview an entity that can't be shown, or null if there is none */
-	protected abstract void drawNoPreview(GuiGraphicsExtractor graphics, Entity preview);
+	/** Height in blocks that is shown in the middle, NaN = half the entity. */
+	protected float previewMiddle(Entity entity) {
+		return Float.NaN;
+	}
+
+	/** There is no entity to show. */
+	protected abstract void drawNoPreview(GuiGraphicsExtractor graphics);
 
 	/** Draws on top of the entity. @return what of it is under the mouse and can be dragged itself, or null */
 	protected String drawOnPreview(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
@@ -45,14 +49,14 @@ abstract class EntityPreviewStudio extends StudioScreen {
 			preview = createPreview();
 			previewDirty = false;
 		}
-		if (!(preview instanceof LivingEntity living)) {
-			drawNoPreview(graphics, preview);
+		if (preview == null) {
+			drawNoPreview(graphics);
 			return;
 		}
 		int x = previewX, w = previewW, bottom = contentY + contentH;
-		int scale = previewScale(living);
+		float scale = previewScale(preview);
 		try {
-			view.render(graphics, x + 4, contentY + 4, x + w - 4, bottom - 16, scale, living);
+			view.render(graphics, x + 4, contentY + 4, x + w - 4, bottom - 16, scale, preview, previewMiddle(preview));
 		} catch (RuntimeException e) {
 			// a renderer that needs a real world must not take the game down: drop the preview instead
 			preview = null;

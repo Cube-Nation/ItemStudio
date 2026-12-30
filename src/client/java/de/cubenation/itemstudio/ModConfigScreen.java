@@ -124,6 +124,12 @@ public class ModConfigScreen extends Screen {
 				() -> cfg.inventoryMiddleClick, v -> cfg.inventoryMiddleClick = v);
 			row.toggle("Search by item id", "The Creative search also finds ids like \"diamond_sword\".",
 				"Works in any language. Turn it off if another mod already does this.", () -> cfg.idSearch, v -> cfg.idSearch = v);
+			row.toggle("All spawn eggs", "Adds eggs for displays, minecarts, TNT and more.",
+				"At the end of the Creative tab with the spawn eggs. They also work on servers and for players without the mod.",
+				() -> cfg.allSpawnEggs, v -> {
+					cfg.allSpawnEggs = v;
+					SpawnEggs.refreshTab();
+				});
 			row.action("Item library", "Opens all your saved items in full screen.", null, "Open…",
 				() -> de.cubenation.itemstudio.library.LibraryScreen.open(this));
 		} else {

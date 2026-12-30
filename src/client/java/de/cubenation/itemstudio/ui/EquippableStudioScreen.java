@@ -120,9 +120,9 @@ public class EquippableStudioScreen extends StudioScreen {
 		FormBuilder right = new FormBuilder(this.font, add, rightX + 8, rightY + 8 - scroll, rightW - 16);
 		right.heading("Behaviour");
 		right.toggle("Dispensable", "Dispensers can equip this item onto nearby entities.", dispensable, v -> dispensable = v);
-		right.toggle("Swappable", "Right-click with the item swaps it with the equipped one.", swappable, v -> swappable = v);
+		right.toggle("Swappable", HelpText.withKeys("Using the item ({use}) swaps it with the equipped one."), swappable, v -> swappable = v);
 		right.toggle("Damage on hurt", "Loses durability when the wearer takes damage (like armor).", damageOnHurt, v -> damageOnHurt = v);
-		right.toggle("Equip on interact", "Right-clicking an entity equips the item onto it (like saddles).", equipOnInteract, v -> equipOnInteract = v);
+		right.toggle("Equip on interact", HelpText.withKeys("Using the item on an entity ({use}) equips it there (like saddles)."), equipOnInteract, v -> equipOnInteract = v);
 		right.gap(4);
 		right.heading("Shearing");
 		right.toggle("Can be sheared off", "Shears can remove this item from an entity.", canBeSheared, v -> canBeSheared = v);

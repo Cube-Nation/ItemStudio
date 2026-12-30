@@ -3,7 +3,6 @@ package de.cubenation.itemstudio.editor;
 import de.cubenation.itemstudio.mixin.ClientLevelMapsAccessor;
 import de.cubenation.itemstudio.ui.Choices;
 import de.cubenation.itemstudio.ui.FormBuilder;
-import de.cubenation.itemstudio.ui.HolderSetEditor;
 import de.cubenation.itemstudio.ui.TextCapabilities;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -16,11 +15,12 @@ import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.contents.PlainTextContents;
+import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.BlockItemStateProperties;
-import net.minecraft.world.level.block.entity.BannerPattern;
 import net.minecraft.world.level.block.entity.SignText;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
@@ -162,7 +162,7 @@ final class SimpleValueModules {
 			BlockState def = bi.getBlock().defaultBlockState();
 			var all = bi.getBlock().getStateDefinition().getProperties();
 			if (all.isEmpty()) {
-				form.note(Choices.pretty(Choices.shortId(Choices.id(bi.getBlock().builtInRegistryHolder()))) + " has no block state properties.");
+				form.note(bi.getBlock().getName().getString() + " has no block state properties.");
 				extra(ctx, form, props, Map.of());
 				return;
 			}
@@ -210,8 +210,9 @@ final class SimpleValueModules {
 
 	// ---------------------------------------------------------------- provides_banner_patterns
 
+	/** The patterns as pictures; whether they come from a tag makes no difference in the loom, so tags are not mentioned. */
 	private static final class BannerPatternSetModule implements ComponentEditorModule {
-		private final HolderSetEditor<BannerPattern> editor = new HolderSetEditor<>(Registries.BANNER_PATTERN, "banner pattern");
+		private static final int TILE = 52, GAP = 4;
 
 		@Override
 		public boolean supports(DataComponentType<?> type, Object currentValue) {
@@ -219,14 +220,27 @@ final class SimpleValueModules {
 		}
 
 		@Override
-		@SuppressWarnings("unchecked")
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			HolderSet<BannerPattern> set = ctx.currentValue() instanceof HolderSet<?> s ? (HolderSet<BannerPattern>) s
-				: editor.resolveTag(ctx.registries(), "#minecraft:pattern_item/flower").orElseGet(() -> HolderSet.direct(List.of()));
+			List<String> current = ctx.currentValue() instanceof HolderSet<?> set ? set.stream().map(Choices::id).toList() : List.of();
+			var patterns = (de.cubenation.itemstudio.ui.PictureList) Choices.registry(ctx.registries(), Registries.BANNER_PATTERN);
+			Runnable choose = () -> Minecraft.getInstance().gui.setScreen(patterns.picker(Minecraft.getInstance().gui.screen(), "Loom patterns", "", false, e -> { })
+				.several(current, ids -> {
+					// the same patterns stay as they are, also as a tag
+					if (ids.equals(new java.util.HashSet<>(current))) return;
+					var registry = ctx.registries().lookupOrThrow(Registries.BANNER_PATTERN);
+					ctx.onValueChanged().accept(HolderSet.direct(ids.stream()
+						.map(id -> registry.getOrThrow(ResourceKey.create(Registries.BANNER_PATTERN, Identifier.parse(id)))).toList()));
+				}));
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
-			form.note("Put the item into a loom's pattern slot to unlock these patterns. Vanilla items use a tag, e.g. #pattern_item/flower.");
-			editor.build(ctx.font(), ctx.addWidget(), ctx.registries(), x, form.y(), width, y + height,
-				set, s -> ctx.onValueChanged().accept(s), ctx.requestRebuild());
+			form.button("Choose patterns…", "Choose any number of patterns by their pictures", 0xFF38BDF8, choose);
+			if (current.isEmpty()) {
+				form.note("No patterns yet");
+				return;
+			}
+			int cols = Math.max(1, (width + GAP) / (TILE + GAP));
+			for (int i = 0; i < current.size(); i++) {
+				ctx.addWidget().accept(patterns.tile(ctx.font(), current.get(i), x + i % cols * (TILE + GAP), form.y() + i / cols * (TILE + 10 + GAP), TILE, choose));
+			}
 		}
 	}
 
@@ -286,9 +300,9 @@ final class SimpleValueModules {
 			}
 			if (rich) form.note("⚠ Some lines have JSON formatting or click events; typing in a line replaces it with plain text.");
 			List<RegistrySearchList.Entry> colors = new ArrayList<>();
-			for (DyeColor c : DyeColor.values()) colors.add(RegistrySearchList.Entry.of(c.getSerializedName(), Choices.pretty(c.getSerializedName())));
+			for (DyeColor c : DyeColor.values()) colors.add(RegistrySearchList.Entry.of(c.getSerializedName(), Choices.name(c)));
 			form.dropdown("Text colour", "Dye colour of the text (black = normal).", colors, cur.getColor().getSerializedName(),
-				Choices.pretty(cur.getColor().getSerializedName()), false, e -> {
+				Choices.name(cur.getColor()), false, e -> {
 					DyeColor c = DyeColor.byName(e.id(), DyeColor.BLACK);
 					ctx.commitAndRebuild(state[0].withColor(c));
 				});

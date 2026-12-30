@@ -247,6 +247,12 @@ public class StyledButton extends AbstractButton {
 		} else if (rawLabel != null) {
 			net.minecraft.util.FormattedCharSequence seq = net.minecraft.util.FormattedCharSequence.forward(rawLabel, net.minecraft.network.chat.Style.EMPTY);
 			graphics.text(font, seq, x + (w - font.width(seq)) / 2, textY, textColor);
+		} else if (h >= 24 && font.width(this.getMessage()) > w - 6 && font.split(this.getMessage(), w - 6).size() == 2) {
+			// high enough for two lines
+			var lines = font.split(this.getMessage(), w - 6);
+			for (int i = 0; i < 2; i++) {
+				graphics.text(font, lines.get(i), x + (w - font.width(lines.get(i))) / 2, y + (h - 18) / 2 + i * 10, textColor);
+			}
 		} else if (font.width(this.getMessage()) > w - 6 && w > 16) {
 			// Label wider than the button (narrow windows): cut it with "…" instead of drawing over the neighbors
 			int ellipsisW = font.width("…");

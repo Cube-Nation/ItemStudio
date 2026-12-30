@@ -113,7 +113,7 @@ public final class ColorListEditor {
 		List<RegistrySearchList.Entry> out = new ArrayList<>();
 		for (DyeColor dc : DyeColor.values()) {
 			int rgb = dc.getFireworkColor() & 0xFFFFFF;
-			out.add(RegistrySearchList.Entry.ofColor(hex(rgb), Choices.pretty(dc.getSerializedName()) + "  " + hex(rgb), rgb));
+			out.add(RegistrySearchList.Entry.ofColor(hex(rgb), Choices.name(dc) + "  " + hex(rgb), rgb));
 		}
 		return out;
 	}
@@ -125,12 +125,12 @@ public final class ColorListEditor {
 	/** Dye name if the colour is a vanilla firework colour, otherwise the hex code. */
 	public static String shortName(int rgb) {
 		DyeColor dc = DyeColor.byFireworkColor(rgb & 0xFFFFFF);
-		return dc != null ? Choices.pretty(dc.getSerializedName()) : hex(rgb);
+		return dc != null ? Choices.name(dc) : hex(rgb);
 	}
 
 	public static String describe(int rgb) {
 		DyeColor dc = DyeColor.byFireworkColor(rgb & 0xFFFFFF);
-		return dc != null ? Choices.pretty(dc.getSerializedName()) + " (" + hex(rgb) + ")" : "Custom " + hex(rgb);
+		return dc != null ? Choices.name(dc) + " (" + hex(rgb) + ")" : "Custom " + hex(rgb);
 	}
 
 	/** Comma-separated short names, e.g. "Red, Blue, #FF8800". */

@@ -14,8 +14,11 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import static de.cubenation.itemstudio.ui.StudioColors.*;
@@ -59,6 +62,21 @@ public abstract class PicturePickerScreen extends PopupScreen {
 		this.selectedId = selectedId == null ? "" : selectedId;
 		this.allowCustomId = allowCustomId;
 		this.onPick = onPick;
+	}
+
+	/** Ids of the chosen options if several can be chosen, else null: a click then only marks an option, "Apply" takes them all. */
+	private Set<String> chosen;
+	private Consumer<Set<String>> onApply;
+
+	/** Lets the player choose any number of options; the ids are handed over in the order they were chosen. */
+	public PicturePickerScreen several(Collection<String> chosen, Consumer<Set<String>> onApply) {
+		this.chosen = new LinkedHashSet<>(chosen);
+		this.onApply = onApply;
+		return this;
+	}
+
+	private boolean isChosen(RegistrySearchList.Entry entry) {
+		return chosen != null ? chosen.contains(entry.id()) : entry.id().equals(selectedId);
 	}
 
 	/** Draws the option into a square of this size. */
@@ -129,7 +147,15 @@ public abstract class PicturePickerScreen extends PopupScreen {
 		titleOffset = 11;
 		this.addRenderableWidget(new StyledButton(px + pw - 66, py + 6, 58, 18, Component.literal("Cancel"), this::onClose));
 
-		int idW = allowCustomId ? 82 : 0;
+		if (chosen != null) {
+			this.addRenderableWidget(new StyledButton(px + pw - 66 - 62, py + 6, 58, 18, Component.literal("Apply"), () -> {
+				onApply.accept(chosen);
+				onClose();
+			}, COL_GREEN));
+			this.addRenderableWidget(new StyledButton(px + pw - 66, py + 28, 58, 18, Component.literal("Clear"), () -> chosen.clear(), COL_ERROR)
+				.withTooltipText("Choose none of the " + noun));
+		}
+		int idW = allowCustomId ? 82 : chosen != null ? 58 : 0;
 		search = new EditBox(this.font, px + 8, py + 28, pw - 16 - (idW > 0 ? idW + 4 : 0), 18, Component.literal("Search"));
 		search.setMaxLength(256);
 		search.setHint(Component.literal(searchHint));
@@ -166,10 +192,14 @@ public abstract class PicturePickerScreen extends PopupScreen {
 		int tileH = tile + nameH;
 		int cols = Math.max(1, (w - 12 + GAP) / (tile + GAP));
 		int left = x + 4 + (w - 12 - (cols * (tile + GAP) - GAP)) / 2;
+		// the option that stores nothing is a row of its own above the pictures, as the same value is also among them
+		RegistrySearchList.Entry keep = chosen == null && !found.isEmpty() && found.getFirst().id().isEmpty() && found.getFirst().note() != null ? found.getFirst() : null;
+		List<RegistrySearchList.Entry> tiles = keep == null ? found : found.subList(1, found.size());
+		int keepH = keep == null ? 0 : 18 + GAP;
 		if (showSelected) {
 			showSelected = false;
-			for (int i = 0; i < found.size(); i++) {
-				if (found.get(i).id().equals(selectedId)) scroll = Math.max(0, i / cols * (tileH + GAP) - (h - tileH) / 2);
+			for (int i = 0; i < tiles.size(); i++) {
+				if (tiles.get(i).id().equals(selectedId)) scroll = Math.max(0, keepH + i / cols * (tileH + GAP) - (h - tileH) / 2);
 			}
 		}
 		pane = new ScrollPane(x, y, w, h);
@@ -177,11 +207,18 @@ public abstract class PicturePickerScreen extends PopupScreen {
 			gridWidgets.add(widget);
 			this.addRenderableWidget(widget);
 		});
-		for (int i = 0; i < found.size(); i++) {
-			add.accept(new Tile(found.get(i), left + i % cols * (tile + GAP), y + 4 + i / cols * (tileH + GAP) - scroll, tile));
+		if (keep != null) {
+			int rowW = cols * (tile + GAP) - GAP;
+			String full = keep.displayName() + "  (" + keep.note() + ")";
+			add.accept(new StyledButton(left, y + 4 - scroll, rowW, 18, Component.literal(this.font.width(full) <= rowW - 10 ? full : keep.displayName()), () -> pick(keep), COL_ACCENT)
+				.setHighlighted(isChosen(keep))
+				.withTooltipText("Stores nothing in entity_data, so the value of the item's " + keep.note() + " stays.\nAn option below is stored in entity_data and wins over it."));
 		}
-		int rows = (found.size() + cols - 1) / cols;
-		int clamped = pane.finish(y + 4 + rows * (tileH + GAP) - GAP - 4 - scroll, scroll, this::scrollTo);
+		for (int i = 0; i < tiles.size(); i++) {
+			add.accept(new Tile(tiles.get(i), left + i % cols * (tile + GAP), y + 4 + keepH + i / cols * (tileH + GAP) - scroll, tile));
+		}
+		int rows = (tiles.size() + cols - 1) / cols;
+		int clamped = pane.finish(y + 4 + keepH + rows * (tileH + GAP) - GAP - 4 - scroll, scroll, this::scrollTo);
 		if (clamped != scroll) scrollTo(clamped);
 	}
 
@@ -191,6 +228,10 @@ public abstract class PicturePickerScreen extends PopupScreen {
 	}
 
 	private void pick(RegistrySearchList.Entry entry) {
+		if (chosen != null) {
+			if (!chosen.remove(entry.id())) chosen.add(entry.id());
+			return;
+		}
 		onPick.accept(entry);
 		onClose();
 	}
@@ -216,7 +257,7 @@ public abstract class PicturePickerScreen extends PopupScreen {
 
 	@Override
 	protected void renderPanel(GuiGraphicsExtractor graphics) {
-		graphics.text(this.font, found.size() + " " + noun, px + 8 + this.font.width(this.title) + 8, py + titleOffset, COL_MUTED);
+		graphics.text(this.font, chosen != null ? "choose any number · " + chosen.size() + " chosen" : found.size() + " " + noun, px + 8 + this.font.width(this.title) + 8, py + titleOffset, COL_MUTED);
 		StudioScreen.drawPanel(graphics, px + 8, py + 51, pw - 16, paneH(), COL_BG_PANE);
 		if (turned() != null) {
 			graphics.centeredText(this.font, "◀ Drag to turn all " + noun + " ▶", px + pw / 2, py + ph - 14, held && moved > 3 ? COL_TEXT : COL_LABEL);
@@ -255,11 +296,12 @@ public abstract class PicturePickerScreen extends PopupScreen {
 
 		@Override
 		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-			boolean selected = entry.id().equals(selectedId);
+			boolean selected = isChosen(entry);
 			boolean hovered = isHoveredOrFocused();
 			graphics.fill(getX(), getY(), getX() + width, getY() + height, hovered ? 0x883B82F6 : selected ? 0x552563EB : 0x440F172A);
 			if (hovered || selected) graphics.outline(getX(), getY(), width, height, selected ? COL_ACCENT : COL_HEADING);
 			drawPicture(graphics, entry, getX() + 4, getY() + 4, width - 8);
+			if (chosen != null) ItemComponentInspectorScreen.drawCheckbox(graphics, getX() + 3, getY() + 3, selected, hovered);
 			if (nameH > 0) {
 				graphics.centeredText(font, FormBuilder.cut(font, entry.displayName(), width - 4), getX() + width / 2, getY() + height - 11, hovered || selected ? COL_TEXT : COL_LABEL);
 			}

@@ -8,12 +8,9 @@ import de.cubenation.itemstudio.ui.StyledButton;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
@@ -21,6 +18,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicLong;
@@ -37,6 +35,8 @@ import static de.cubenation.itemstudio.ui.StudioColors.*;
  */
 public class SoundStudioScreen extends StudioScreen {
 	private final List<RegistrySearchList.Entry> entries;
+	/** Sound of each option if the options are not sounds themselves (goat horns, music discs), else null. */
+	private final Map<String, Identifier> sounds;
 	private final boolean allowCustomId;
 	private final Consumer<RegistrySearchList.Entry> onPick;
 
@@ -68,11 +68,12 @@ public class SoundStudioScreen extends StudioScreen {
 		super(parent, Component.literal("Sound Studio" + (title == null || title.isBlank() ? "" : " · " + title)));
 		this.allowCustomId = allowCustomId;
 		this.onPick = onPick;
+		this.sounds = given instanceof Choices.SoundList list ? list.sounds() : null;
 		// the given options, plus sounds only resource packs define
 		List<RegistrySearchList.Entry> all = new ArrayList<>(given);
 		Set<String> ids = new HashSet<>();
 		for (var e : given) ids.add(e.id());
-		List<Identifier> extra = new ArrayList<>(Minecraft.getInstance().getSoundManager().getAvailableSounds());
+		List<Identifier> extra = sounds != null ? new ArrayList<>() : new ArrayList<>(Minecraft.getInstance().getSoundManager().getAvailableSounds());
 		extra.sort(null);
 		for (Identifier id : extra) {
 			if (ids.add(id.toString())) all.add(RegistrySearchList.Entry.of(id.toString(), id.getPath() + "  (resource pack)"));
@@ -88,8 +89,9 @@ public class SoundStudioScreen extends StudioScreen {
 
 	// ---------------------------------------------------------------- model
 
-	private static Identifier soundId(RegistrySearchList.Entry e) {
+	private Identifier soundId(RegistrySearchList.Entry e) {
 		if (e == null) return null;
+		if (sounds != null) return sounds.get(e.id());
 		return Identifier.tryParse(e.id().contains(":") ? e.id() : "minecraft:" + e.id());
 	}
 
@@ -97,7 +99,7 @@ public class SoundStudioScreen extends StudioScreen {
 		current = e;
 		Identifier id = soundId(e);
 		variants = id == null ? List.of() : SoundClips.variants(id);
-		subtitle = id == null ? null : SoundClips.subtitle(id);
+		subtitle = id == null || sounds != null ? null : SoundClips.subtitle(id); // the same for every goat horn
 		variant = 0;
 		loadVariant(play);
 	}
@@ -146,16 +148,16 @@ public class SoundStudioScreen extends StudioScreen {
 		splitColumns(share(0.34, 150, 240));
 
 		this.addRenderableWidget(new StyledButton(panelX + panelW - 70, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose));
-		StyledButton use = new StyledButton(panelX + panelW - 70 - 98, panelY + 8, 92, 18, Component.literal("Use sound"), () -> {
+		StyledButton use = new StyledButton(panelX + panelW - 70 - 98, panelY + 8, 92, 18, Component.literal(sounds != null ? "Use" : "Use sound"), () -> {
 			if (current != null) pick(current);
-		}, COL_GREEN).withTooltipText("Use the selected sound");
+		}, COL_GREEN).withTooltipText(sounds != null ? "Use the selected option" : "Use the selected sound");
 		use.active = current != null;
 		this.addRenderableWidget(use);
 
 		// left: search + list
 		RegistrySearchList.SearchEditBox search = new RegistrySearchList.SearchEditBox(this.font, leftX, contentY, leftW, 18, Component.literal("Search"));
 		search.setMaxLength(256);
-		search.setHint(Component.literal("Search sounds…").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+		search.setHint(Component.literal(sounds != null ? "Search…" : "Search sounds…").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
 		search.setValue(query);
 		int listY = contentY + 22;
 		int listH = contentH - 22 - (allowCustomId ? 22 : 0);
@@ -218,7 +220,7 @@ public class SoundStudioScreen extends StudioScreen {
 		}
 		y += 12;
 		int waveH = Math.max(50, Math.min(110, contentH - (y - contentY) - 80));
-		wave = new Waveform(rightX, y, rightW, waveH);
+		wave = new Waveform(rightX, y, rightW, waveH, player, () -> clip, () -> loading != null ? "Decoding…" : loadError != null ? "No waveform" : "");
 		this.addRenderableWidget(wave);
 		y += waveH + 16;
 
@@ -326,9 +328,9 @@ public class SoundStudioScreen extends StudioScreen {
 	@Override
 	protected void renderBehind(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
 		if (current == null) {
-			g.text(this.font, "Pick a sound on the left to see and hear it.", rightX + 4, contentY + 6, COL_MUTED);
+			g.text(this.font, (sounds != null ? "Pick an entry" : "Pick a sound") + " on the left to see and hear it.", rightX + 4, contentY + 6, COL_MUTED);
 		} else {
-			g.text(this.font, FormBuilder.cut(this.font, Choices.pretty(Choices.shortId(current.id())), rightW - 8), rightX + 4, contentY + 2, COL_TEXT);
+			g.text(this.font, FormBuilder.cut(this.font, sounds != null ? current.displayName() : Choices.pretty(Choices.shortId(current.id())), rightW - 8), rightX + 4, contentY + 2, COL_TEXT);
 			String sub = current.id() + (subtitle != null ? "  ·  “" + subtitle + "”" : "");
 			g.text(this.font, FormBuilder.cut(this.font, sub, rightW - 8), rightX + 4, contentY + 14, COL_MUTED);
 			int vy = contentY + 30;
@@ -354,8 +356,8 @@ public class SoundStudioScreen extends StudioScreen {
 				: loading != null ? "Decoding… " + fmt(progress.get() / 44100.0) + " s"
 				: player.error() != null ? "⚠ " + player.error()
 				: clip == null ? ""
-				: time(player.position()) + " / " + time(player.duration())
-				+ (pitch != 1f ? "  ·  at pitch " + fmt(pitch) + ": " + time(player.duration() / pitch) : "")
+				: Waveform.time(player.position()) + " / " + Waveform.time(player.duration())
+				+ (pitch != 1f ? "  ·  at pitch " + fmt(pitch) + ": " + Waveform.time(player.duration() / pitch) : "")
 				+ (clip.channels == 1 ? "  ·  mono" : "  ·  stereo") + "  ·  " + clip.sampleRate + " Hz";
 			g.text(this.font, FormBuilder.cut(this.font, status, rightW - 8), rightX + 4, wave.getY() + wave.getHeight() + 4, loadError != null ? 0xFFFBBF24 : COL_MUTED);
 		}
@@ -365,89 +367,4 @@ public class SoundStudioScreen extends StudioScreen {
 		return String.format(Locale.ROOT, d == Math.floor(d) ? "%.0f" : "%.2f", d).replaceAll("0+$", "").replaceAll("\\.$", "");
 	}
 
-	private static String time(double s) {
-		int m = (int) (s / 60);
-		double r = s - m * 60;
-		return m > 0 ? String.format(Locale.ROOT, "%d:%04.1f", m, r) : String.format(Locale.ROOT, "%.1f s", r);
-	}
-
-	// ---------------------------------------------------------------- waveform
-
-	/** Peaks of the clip, played part highlighted, playhead; click or drag to jump. */
-	private final class Waveform extends AbstractWidget {
-		Waveform(int x, int y, int w, int h) {
-			super(x, y, w, h, Component.literal("Waveform"));
-		}
-
-		private double timeAt(double mx) {
-			return Math.max(0, Math.min(1, (mx - getX()) / (double) getWidth())) * player.duration();
-		}
-
-		@Override
-		public void onClick(MouseButtonEvent event, boolean doubleClick) {
-			if (player.ready()) player.seek(timeAt(event.x()));
-		}
-
-		@Override
-		protected void onDrag(MouseButtonEvent event, double dx, double dy) {
-			if (player.ready()) player.seek(timeAt(event.x()));
-		}
-
-		@Override
-		public void playDownSound(net.minecraft.client.sounds.SoundManager soundManager) {
-		}
-
-		@Override
-		protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-			int x = getX(), y = getY(), w = getWidth(), h = getHeight();
-			g.fill(x, y, x + w, y + h, 0xFF0B1120);
-			g.outline(x - 1, y - 1, w + 2, h + 2, COL_BORDER);
-			int mid = y + h / 2;
-			g.fill(x, mid, x + w, mid + 1, 0xFF1E293B);
-			if (clip == null) {
-				String msg = loading != null ? "Decoding…" : loadError != null ? "No waveform" : "";
-				g.centeredText(SoundStudioScreen.this.font, msg, x + w / 2, mid - 4, COL_MUTED);
-				return;
-			}
-			float[] peaks = clip.peaks;
-			double dur = player.duration();
-			double pos = player.position();
-			int playedX = (int) (x + (dur > 0 ? pos / dur : 0) * w);
-			for (int c = 0; c < w; c++) {
-				int i0 = (int) ((long) c * peaks.length / w), i1 = Math.max(i0 + 1, (int) ((long) (c + 1) * peaks.length / w));
-				float m = 0;
-				for (int i = i0; i < i1 && i < peaks.length; i++) m = Math.max(m, peaks[i]);
-				int bh = Math.max(1, Math.round(m * (h / 2f - 2)));
-				g.fill(x + c, mid - bh, x + c + 1, mid + bh, x + c < playedX ? 0xFF38BDF8 : 0xFF475569);
-			}
-			// time ticks
-			double[] steps = {0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120};
-			double tick = steps[steps.length - 1];
-			for (double s : steps) {
-				if (dur / s <= Math.max(2, w / 60)) {
-					tick = s;
-					break;
-				}
-			}
-			for (double t = 0; dur > 0 && t <= dur + 1e-6; t += tick) {
-				int tx = (int) (x + t / dur * w);
-				g.fill(tx, y + h - 3, tx + 1, y + h, 0xFF64748B);
-			}
-			// playhead and hover time
-			g.fill(playedX, y, playedX + 1, y + h, 0xFFF1F5F9);
-			if (isHovered()) {
-				int hx = Math.max(x, Math.min(x + w - 1, mouseX));
-				g.fill(hx, y, hx + 1, y + h, 0x88F1F5F9);
-				String t = time(timeAt(mouseX));
-				int tw = SoundStudioScreen.this.font.width(t);
-				int lx = Math.min(x + w - tw - 2, hx + 3);
-				g.fill(lx - 1, y + 1, lx + tw + 1, y + 11, 0xCC000000);
-				g.text(SoundStudioScreen.this.font, t, lx, y + 2, COL_TEXT);
-			}
-		}
-
-		@Override
-		protected void updateWidgetNarration(NarrationElementOutput output) {
-		}
-	}
 }

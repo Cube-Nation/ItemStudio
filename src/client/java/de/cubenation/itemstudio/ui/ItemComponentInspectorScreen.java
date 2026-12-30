@@ -451,24 +451,13 @@ public class ItemComponentInspectorScreen extends Screen {
 					setTypedComponent(workingStack, DataComponents.BUCKET_ENTITY_DATA, net.minecraft.world.item.component.CustomData.of(updated));
 					refreshComponentRows();
 					updateDirtyButtons();
-				}).onlyKeys(de.cubenation.itemstudio.entity.EntityFields.BUCKET_KEYS,
+				}).item(workingStack).onlyKeys(de.cubenation.itemstudio.entity.EntityFields.BUCKET_KEYS,
 					"A bucket only passes on AI, sounds, gravity, glow, invulnerability, health and despawning; variants have their own components."));
 				return;
 			}
 		}
 		if (setup.opensComponent() == DataComponents.ENTITY_DATA) {
-			net.minecraft.world.item.component.TypedEntityData<net.minecraft.world.entity.EntityType<?>> current = workingStack.get(DataComponents.ENTITY_DATA);
-			net.minecraft.world.entity.EntityType<?> type = current != null ? current.type() : de.cubenation.itemstudio.entity.EntityFields.impliedType(workingStack);
-			if (type != null) {
-				boolean egg = workingStack.getItem() instanceof net.minecraft.world.item.SpawnEggItem;
-				this.minecraft.gui.setScreen(new EntityDataStudioScreen(this, getRegistries(), type,
-					current != null ? current.copyTagWithoutId() : new net.minecraft.nbt.CompoundTag(), egg, (newType, updated) -> {
-						setTypedComponent(workingStack, DataComponents.ENTITY_DATA, net.minecraft.world.item.component.TypedEntityData.of(newType, updated));
-						refreshComponentRows();
-						updateDirtyButtons();
-					}));
-				return;
-			}
+			if (openEntityStudio()) return;
 		}
 		if (setup.opensComponent() != null) {
 			if (isComponentPresent(setup.opensComponent())) {
@@ -482,6 +471,28 @@ public class ItemComponentInspectorScreen extends Screen {
 			return;
 		}
 		this.minecraft.gui.setScreen(new ItemSetupScreen(this, this, setup, workingStack, getRegistries(), this::acceptMadeItem));
+	}
+
+	/** Everything about the entity that the item releases, stored in entity_data. False if it releases none. */
+	private boolean openEntityStudio() {
+		net.minecraft.world.item.component.TypedEntityData<net.minecraft.world.entity.EntityType<?>> stored = workingStack.get(DataComponents.ENTITY_DATA);
+		net.minecraft.world.entity.EntityType<?> type = de.cubenation.itemstudio.editor.ItemLimits.released(workingStack);
+		if (type == null && stored != null) type = stored.type();
+		if (type == null) return false;
+		boolean egg = workingStack.getItem() instanceof net.minecraft.world.item.SpawnEggItem;
+		this.minecraft.gui.setScreen(new EntityDataStudioScreen(this, getRegistries(), type,
+			stored != null && stored.type() == type ? stored.copyTagWithoutId() : new net.minecraft.nbt.CompoundTag(), egg, this::setEntityData).item(workingStack));
+		return true;
+	}
+
+	private void setEntityData(net.minecraft.world.entity.EntityType<?> type, net.minecraft.nbt.CompoundTag data) {
+		var own = workingStack.getPrototype().get(DataComponents.ENTITY_DATA);
+		// without data the item is as it was: an egg keeps its own mob, everything else needs no entity_data
+		if (data.isEmpty() && own != null && own.type() == type) workingStack.set(DataComponents.ENTITY_DATA, own);
+		else if (data.isEmpty() && own == null) workingStack.remove(DataComponents.ENTITY_DATA);
+		else setTypedComponent(workingStack, DataComponents.ENTITY_DATA, net.minecraft.world.item.component.TypedEntityData.of(type, data));
+		refreshComponentRows();
+		updateDirtyButtons();
 	}
 
 	private void acceptMadeItem(ItemStack result) {
@@ -981,6 +992,22 @@ public class ItemComponentInspectorScreen extends Screen {
 				.withHelp(setupHelp(setup, missing)));
 			editorBodyY += 22;
 		}
+		// what a component says about the entity is only a part of what can be set
+		var released = isRemoved ? null : de.cubenation.itemstudio.entity.ItemLook.entityFor(selectedType, workingStack);
+		if (released != null) {
+			this.addRenderableWidget(new StyledButton(editorBodyX, editorBodyY - 2, editorBodyW, 18, Component.literal("✦ Open Entity Studio…"), this::openEntityStudio, 0xFFA78BFA)
+				.withHelp(linkHelp("✦ Open Entity Studio", "Everything about this " + released.getDescription().getString() + " in one place: looks, name, behaviour, equipment and more. It is saved in entity_data.", null)));
+			editorBodyY += 22;
+			var data = de.cubenation.itemstudio.entity.ItemLook.withoutOverride(selectedType, workingStack);
+			if (data != null) {
+				String label = "⚠ entity_data wins: use this value";
+				this.addRenderableWidget(new StyledButton(editorBodyX, editorBodyY - 2, editorBodyW, 18, Component.literal(label), () -> {
+					setEntityData(released, data);
+					rebuild();
+				}, COL_WARN).withHelp(linkHelp("⚠ entity_data sets something else", "The game applies entity_data after this component, so the value here has no effect. This removes the other value from entity_data.", null)));
+				editorBodyY += 22;
+			}
+		}
 		editorBodyH = Math.max(60, rightY + rightH - 8 - editorBodyY); // the same gap as at the sides
 
 		if (isRemoved || registries == null) {
@@ -1015,6 +1042,13 @@ public class ItemComponentInspectorScreen extends Screen {
 			this::rebuild,
 			() -> workingStack
 		);
+		String limit = de.cubenation.itemstudio.editor.ItemLimits.warning(typeRef, workingStack);
+		if (limit != null) {
+			int top = editorBodyY - editorScroll;
+			int used = new FormBuilder(this.font, activeModuleCtx.addWidget(), editorBodyX, top, editorBodyW).warning(limit).y() + 2 - top;
+			editorBodyY += used;
+			editorBodyH = Math.max(60, editorBodyH - used);
+		}
 		activeModule.build(activeModuleCtx, editorBodyX, editorBodyY - editorScroll, editorBodyW, editorBodyH);
 		// the pane adds 8 px below its content; editors that fill their area already leave 8
 		int clamped = editorPane.finish(bottom[0] - 4, editorScroll, v -> {

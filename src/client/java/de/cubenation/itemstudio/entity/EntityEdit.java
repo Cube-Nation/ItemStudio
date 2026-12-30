@@ -3,6 +3,8 @@ package de.cubenation.itemstudio.entity;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * The entity data being edited plus the defaults of its type. Keys may be paths ("VillagerData.level"). Only values
@@ -13,11 +15,28 @@ public final class EntityEdit {
 	private final CompoundTag data;
 	private final EntityProbe probe;
 	private final HolderLookup.Provider registries;
+	private final ItemStack item;
 
 	public EntityEdit(CompoundTag data, EntityProbe probe, HolderLookup.Provider registries) {
+		this(data, probe, registries, ItemStack.EMPTY);
+	}
+
+	/** @param item the item with the data; its other components change the entity as well */
+	public EntityEdit(CompoundTag data, EntityProbe probe, HolderLookup.Provider registries, ItemStack item) {
 		this.data = data;
 		this.probe = probe;
 		this.registries = registries;
+		this.item = item;
+	}
+
+	/** The same entity with other data. */
+	public EntityEdit with(CompoundTag other) {
+		return new EntityEdit(other, probe, registries, item);
+	}
+
+	/** The entity with the data and the components of the item, or null. */
+	public Entity preview() {
+		return probe.preview(data, item);
 	}
 
 	public CompoundTag data() {
@@ -35,6 +54,38 @@ public final class EntityEdit {
 	/** The value the item sets, or null. */
 	public Tag stored(String path) {
 		return get(data, path);
+	}
+
+	private CompoundTag itemData;
+
+	/** The value the entity gets from the other components of the item (villager/variant …) as long as the data sets none, or null. */
+	public Tag fromItem(String path) {
+		if (item.isEmpty()) return null;
+		if (itemData == null) itemData = probe.savedWith(item);
+		Tag value = get(itemData, path);
+		return value == null || value.equals(get(probe.defaults(), path)) ? null : value;
+	}
+
+	/** Short id of the component that {@link #fromItem} comes from, or "components" if several belong together. */
+	public String itemSource(String path) {
+		Tag value = fromItem(path);
+		String source = null;
+		for (var component : item.getComponents()) {
+			if (!de.cubenation.itemstudio.editor.ItemLimits.changesEntity(component.type(), item)) continue;
+			net.minecraft.world.item.ItemStack without = item.copy();
+			without.remove(component.type());
+			if (java.util.Objects.equals(get(probe.savedWith(without), path), value)) continue;
+			if (source != null) return "components";
+			source = de.cubenation.itemstudio.ComponentCodecHelper.getShortComponentId(component.type());
+		}
+		return source == null ? "components" : source;
+	}
+
+	/** The option of a list that stores nothing, so the value of the item stays; its note names the component. */
+	public de.cubenation.itemstudio.editor.RegistrySearchList.Entry keepOption(String path, String valueName) {
+		String name = "Keep from item: " + valueName;
+		return new de.cubenation.itemstudio.editor.RegistrySearchList.Entry("", name, net.minecraft.world.item.ItemStack.EMPTY, 0,
+			name.toLowerCase(java.util.Locale.ROOT), itemSource(path));
 	}
 
 	/** The value the entity will have: the item's value, else the default. */

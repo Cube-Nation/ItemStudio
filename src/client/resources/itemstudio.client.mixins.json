@@ -5,6 +5,9 @@
 	"client": [
 		"AbstractContainerScreenMixin",
 		"CreativeModeInventoryScreenMixin",
+		"CreativeModeTabsAccessor",
+		"SpawnEggPictureMixin",
+		"TextDisplayAccessor",
 		"AbstractWidgetClipMixin",
 		"TextureAtlasAccessor",
 		"ChatScreenAccessor",

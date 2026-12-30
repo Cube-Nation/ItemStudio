@@ -168,6 +168,21 @@ public class ScreenshotTest implements FabricClientGameTest {
 			for (Profile profile : profiles()) {
 				shootAll(context, profile, sword, banner);
 			}
+			if (wanted("entity_types")) {
+				// what the pictures cost: the same number of ticks with and without them
+				long[] ms = new long[2];
+				int[] fps = new int[2];
+				for (int round = 0; round < 2; round++) {
+					boolean open = round == 1;
+					context.runOnClient(mc -> mc.gui.setScreen(open ? entityTypes("") : new de.cubenation.itemstudio.ui.TextStudioScreen(null)));
+					context.waitTicks(20);
+					long start = System.nanoTime();
+					context.waitTicks(60);
+					fps[round] = context.computeOnClient(Minecraft::getFps);
+					ms[round] = (System.nanoTime() - start) / 1_000_000;
+				}
+				System.out.println("[types-test] 60 ticks: " + ms[0] + " ms, " + fps[0] + " fps in Text Studio; " + ms[1] + " ms, " + fps[1] + " fps with entity pictures");
+			}
 		}
 		// The test world above is flat; the map needs real terrain (slow, so only when the map shot is wanted)
 		if (!wanted("map_studio")) return;
@@ -632,6 +647,150 @@ public class ScreenshotTest implements FabricClientGameTest {
 			options.addAll(0, de.cubenation.itemstudio.ui.Choices.tags(registries(), net.minecraft.core.registries.Registries.ITEM));
 			return new de.cubenation.itemstudio.ui.PickerScreen(null, "Select Repair with", null, options, "", true, e -> { });
 		});
+		// pickers with pictures and the menu for a group of patterns
+		for (var key : java.util.List.of(net.minecraft.core.registries.Registries.DECORATED_POT_PATTERN, net.minecraft.core.registries.Registries.TRIM_MATERIAL)) {
+			show.take(key == net.minecraft.core.registries.Registries.DECORATED_POT_PATTERN ? "pattern_pottery" : "studio_pictures_" + key.identifier().getPath(), () -> ((de.cubenation.itemstudio.ui.PicturePickerScreen.Pictures) de.cubenation.itemstudio.ui.Choices
+				.registry(registries(), (net.minecraft.resources.ResourceKey) key)).picker(null, "Select pattern", "", true, e -> { }));
+		}
+		// looks of mobs and previews of entities that are no mobs
+		for (var type : java.util.List.of(net.minecraft.world.entity.EntityTypes.OAK_BOAT, net.minecraft.world.entity.EntityTypes.ITEM_FRAME,
+			net.minecraft.world.entity.EntityTypes.PAINTING, net.minecraft.world.entity.EntityTypes.MINECART)) {
+			show.take("studio_look_" + net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(type).getPath(), () ->
+				new de.cubenation.itemstudio.ui.EntityDataStudioScreen(null, registries(), type, new net.minecraft.nbt.CompoundTag(), true, (t, data) -> { }));
+		}
+		show.take("studio_look_cushion", () -> inspector(new ItemStack(Items.CUSHION.pick(net.minecraft.world.item.DyeColor.RED)), DataComponents.CUSHION_COLOR));
+		show.take("studio_look_collar", () -> {
+			ItemStack egg = new ItemStack(Items.CAT_SPAWN_EGG);
+			egg.set(DataComponents.CAT_COLLAR, net.minecraft.world.item.DyeColor.LIME);
+			return inspector(egg, DataComponents.CAT_COLLAR);
+		});
+		show.take("egg_block_display", () -> {
+			var type = net.minecraft.world.entity.EntityTypes.BLOCK_DISPLAY;
+			var data = de.cubenation.itemstudio.SpawnEggs.egg(type, registries()).get(DataComponents.ENTITY_DATA).copyTagWithoutId();
+			var studio = new de.cubenation.itemstudio.ui.EntityDataStudioScreen(null, registries(), type, data, true, (t, d) -> { });
+			set(studio, studio.getClass(), "section", 1);
+			return studio;
+		});
+		show.take("egg_item_display", () -> {
+			var type = net.minecraft.world.entity.EntityTypes.ITEM_DISPLAY;
+			var data = de.cubenation.itemstudio.SpawnEggs.egg(type, registries()).get(DataComponents.ENTITY_DATA).copyTagWithoutId();
+			var studio = new de.cubenation.itemstudio.ui.EntityDataStudioScreen(null, registries(), type, data, true, (t, d) -> { });
+			set(studio, studio.getClass(), "section", 1);
+			return studio;
+		});
+		show.take("egg_text_display", () -> {
+			var type = net.minecraft.world.entity.EntityTypes.TEXT_DISPLAY;
+			var data = de.cubenation.itemstudio.SpawnEggs.egg(type, registries()).get(DataComponents.ENTITY_DATA).copyTagWithoutId();
+			var studio = new de.cubenation.itemstudio.ui.EntityDataStudioScreen(null, registries(), type, data, true, (t, d) -> { });
+			set(studio, studio.getClass(), "section", 1);
+			return studio;
+		});
+		for (String at : new String[]{"allay", "ender_dragon", "interaction", "lightning_bolt", "text_display", "zombie"}) {
+			show.take("entity_types_" + at, () -> entityTypes("minecraft:" + at));
+		}
+		show.take("entity_types_tooltip", () -> {
+			ItemStack egg = de.cubenation.itemstudio.SpawnEggs.egg(net.minecraft.world.entity.EntityTypes.CHEST_MINECART, registries());
+			egg.setCount(16);
+			return inspector(egg, DataComponents.ENTITY_DATA);
+		});
+		show.take("egg_transform", () -> {
+			var type = net.minecraft.world.entity.EntityTypes.BLOCK_DISPLAY;
+			var data = de.cubenation.itemstudio.SpawnEggs.egg(type, registries()).get(DataComponents.ENTITY_DATA).copyTagWithoutId();
+			var studio = new de.cubenation.itemstudio.ui.EntityDataStudioScreen(null, registries(), type, data, true, (t, d) -> { });
+			set(studio, studio.getClass(), "section", 2);
+			net.minecraft.client.Minecraft.getInstance().schedule(() -> {
+				var boxes = studio.children().stream().filter(c -> c instanceof net.minecraft.client.gui.components.EditBox)
+					.map(c -> (net.minecraft.client.gui.components.EditBox) c).toList();
+				boxes.get(0).setValue("2");
+				boxes.get(5).setValue("45");
+				System.out.println("[egg-test] " + ((net.minecraft.nbt.CompoundTag) PreviewInteractionTest.field(studio, studio.getClass(), "data")).get("transformation"));
+			});
+			return studio;
+		});
+		show.take("egg_tab", () -> {
+			var mc = net.minecraft.client.Minecraft.getInstance();
+			var screen = new net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen(mc.player, mc.level.enabledFeatures(), true);
+			set(null, net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen.class, "selectedTab",
+				net.minecraft.core.registries.BuiltInRegistries.CREATIVE_MODE_TAB.getValue(net.minecraft.resources.Identifier.withDefaultNamespace("spawn_eggs")));
+			mc.schedule(() -> {
+				screen.getMenu().scrollTo(1);
+				var search = mc.getConnection().searchTrees().creativeNameSearch();
+				if (search.search("block_display").size() != 1) throw new AssertionError("block_display finds " + search.search("block_display"));
+				if (search.search("minecart spawn egg").size() < 5) throw new AssertionError("minecart spawn egg finds " + search.search("minecart spawn egg"));
+				if (search.search("chicken_spawn_egg").size() != 1) throw new AssertionError("chicken_spawn_egg finds " + search.search("chicken_spawn_egg"));
+			});
+			return screen;
+		});
+		show.take("studio_look_conflict", () -> {
+			ItemStack egg = new ItemStack(Items.WOLF_SPAWN_EGG);
+			egg.set(DataComponents.WOLF_VARIANT, registries().lookupOrThrow(net.minecraft.core.registries.Registries.WOLF_VARIANT)
+				.getOrThrow(net.minecraft.world.entity.animal.wolf.WolfVariants.BLACK));
+			var data = new net.minecraft.nbt.CompoundTag();
+			data.putString("variant", "minecraft:snowy");
+			egg.set(DataComponents.ENTITY_DATA, net.minecraft.world.item.component.TypedEntityData.of(net.minecraft.world.entity.EntityTypes.WOLF, data));
+			return inspector(egg, DataComponents.WOLF_VARIANT);
+		});
+		show.take("studio_look_from_item", () -> {
+			ItemStack egg = new ItemStack(Items.WOLF_SPAWN_EGG);
+			egg.set(DataComponents.WOLF_VARIANT, registries().lookupOrThrow(net.minecraft.core.registries.Registries.WOLF_VARIANT)
+				.getOrThrow(net.minecraft.world.entity.animal.wolf.WolfVariants.BLACK));
+			var studio = new de.cubenation.itemstudio.ui.EntityDataStudioScreen(null, registries(), net.minecraft.world.entity.EntityTypes.WOLF,
+				new net.minecraft.nbt.CompoundTag(), true, (t, d) -> { }).item(egg);
+			set(studio, studio.getClass(), "section", 3);
+			return studio;
+		});
+		show.take("studio_look_horse", () -> {
+			ItemStack egg = new ItemStack(Items.HORSE_SPAWN_EGG);
+			egg.set(DataComponents.HORSE_VARIANT, net.minecraft.world.entity.animal.equine.Variant.CHESTNUT);
+			return inspector(egg, DataComponents.HORSE_VARIANT);
+		});
+		show.take("studio_look_salmon", () -> de.cubenation.itemstudio.ui.MobPickerScreen.forComponent(java.util.stream.Stream.of("small", "medium", "large")
+			.map(size -> de.cubenation.itemstudio.editor.RegistrySearchList.Entry.of(size, size)).toList(), DataComponents.SALMON_SIZE, new ItemStack(Items.SALMON_BUCKET), registries())
+			.picker(null, "Select Salmon Size", "medium", false, e -> { }));
+		show.take("studio_look_villager", () -> {
+			ItemStack egg = new ItemStack(Items.VILLAGER_SPAWN_EGG);
+			egg.set(DataComponents.VILLAGER_VARIANT, registries().lookupOrThrow(net.minecraft.core.registries.Registries.VILLAGER_TYPE)
+				.getOrThrow(net.minecraft.world.entity.npc.villager.VillagerType.DESERT));
+			var edit = new de.cubenation.itemstudio.entity.EntityEdit(new net.minecraft.nbt.CompoundTag(),
+				de.cubenation.itemstudio.entity.EntityProbe.of(net.minecraft.world.entity.EntityTypes.VILLAGER), registries(), egg);
+			return de.cubenation.itemstudio.ui.MobPickerScreen.forField(de.cubenation.itemstudio.ui.Choices.registry(registries(),
+				net.minecraft.core.registries.Registries.VILLAGER_PROFESSION), edit, "VillagerData.profession", net.minecraft.nbt.StringTag::valueOf)
+				.picker(null, "Select Profession", "minecraft:farmer", true, e -> { });
+		});
+		// the chosen picture beside the field
+		show.take("studio_chosen_sherd", () -> inspector(new ItemStack(Items.ANGLER_POTTERY_SHERD), DataComponents.PROVIDES_POTTERY_PATTERN));
+		show.take("studio_chosen_trim", () -> inspector(new ItemStack(Items.AMETHYST_SHARD), DataComponents.PROVIDES_TRIM_MATERIAL));
+		show.take("studio_chosen_horn", () -> inspector(new ItemStack(Items.GOAT_HORN), DataComponents.INSTRUMENT));
+		show.take("studio_chosen_damage", () -> {
+			ItemStack weapon = new ItemStack(Items.DIAMOND_SWORD);
+			weapon.set(DataComponents.DAMAGE_TYPE, registries().lookupOrThrow(net.minecraft.core.registries.Registries.DAMAGE_TYPE)
+				.getOrThrow(net.minecraft.world.damagesource.DamageTypes.SONIC_BOOM));
+			return inspector(weapon, DataComponents.DAMAGE_TYPE);
+		});
+		show.take("studio_chosen_damages", () -> ((de.cubenation.itemstudio.ui.PicturePickerScreen.Pictures) de.cubenation.itemstudio.ui.Choices.registry(registries(),
+			net.minecraft.core.registries.Registries.DAMAGE_TYPE)).picker(null, "Damage Type", "minecraft:explosion", true, e -> { }));
+		show.take("studio_chosen_filtered", () -> {
+			var picker = (de.cubenation.itemstudio.ui.DamagePickerScreen) ((de.cubenation.itemstudio.ui.PicturePickerScreen.Pictures) de.cubenation.itemstudio.ui.Choices
+				.registry(registries(), net.minecraft.core.registries.Registries.DAMAGE_TYPE)).picker(null, "Damage Type", "", true, e -> { });
+			picker.filter(0);
+			return picker;
+		});
+		show.take("studio_chosen_horns", () -> {
+			de.cubenation.itemstudio.ui.PickerScreen.open("Instrument", null, de.cubenation.itemstudio.ui.Choices.registry(registries(),
+				net.minecraft.core.registries.Registries.INSTRUMENT), "minecraft:ponder_goat_horn", true, e -> { });
+			return net.minecraft.client.Minecraft.getInstance().gui.screen();
+		});
+		show.take("studio_chosen_pot", () -> {
+			ItemStack pot = new ItemStack(Items.DECORATED_POT);
+			var sides = java.util.stream.Stream.of(Items.HEART_POTTERY_SHERD, Items.ANGLER_POTTERY_SHERD, Items.BLADE_POTTERY_SHERD, Items.HOWL_POTTERY_SHERD)
+				.map(sherd -> java.util.Optional.of(new net.minecraft.world.item.ItemStackTemplate(sherd))).toList();
+			pot.set(DataComponents.POT_DECORATIONS, new net.minecraft.world.level.block.entity.PotDecorations(sides.get(0), sides.get(1), sides.get(2), sides.get(3)));
+			return inspector(pot, DataComponents.POT_DECORATIONS);
+		});
+		show.take("studio_pictures_loom", () -> inspector(new ItemStack(Items.FLOWER_BANNER_PATTERN), DataComponents.PROVIDES_BANNER_PATTERNS));
+		show.take("pattern_picker", () -> ((de.cubenation.itemstudio.ui.PictureList) de.cubenation.itemstudio.ui.Choices
+			.registry(registries(), net.minecraft.core.registries.Registries.BANNER_PATTERN)).picker(null, "Loom patterns", "", false, e -> { })
+			.several(java.util.List.of("minecraft:creeper", "minecraft:flower", "minecraft:globe"), ids -> { }));
 		show.take("studio_paintings", () -> new de.cubenation.itemstudio.ui.PaintingPickerScreen(null, "Select Painting Variant",
 			(de.cubenation.itemstudio.ui.PaintingPickerScreen.PaintingList) de.cubenation.itemstudio.ui.Choices.registry(registries(),
 				net.minecraft.core.registries.Registries.PAINTING_VARIANT), "minecraft:sunflowers", true, e -> { }));
@@ -697,7 +856,7 @@ public class ScreenshotTest implements FabricClientGameTest {
 
 	static Screen trimPicker(net.minecraft.world.item.Item piece, java.util.function.Consumer<de.cubenation.itemstudio.editor.RegistrySearchList.Entry> onPick) {
 		return new de.cubenation.itemstudio.ui.TrimPickerScreen(null, "Select Pattern", new de.cubenation.itemstudio.ui.TrimPickerScreen.TrimList(
-			de.cubenation.itemstudio.ui.Choices.registry(registries(), net.minecraft.core.registries.Registries.TRIM_PATTERN), "patterns",
+			de.cubenation.itemstudio.ui.Choices.registry(registries(), net.minecraft.core.registries.Registries.TRIM_PATTERN), net.minecraft.core.registries.Registries.TRIM_PATTERN,
 			id -> trimmed(piece, id)), "minecraft:sentry", false, onPick);
 	}
 
@@ -823,6 +982,21 @@ public class ScreenshotTest implements FabricClientGameTest {
 			Field f = owner.getDeclaredField(name);
 			f.setAccessible(true);
 			f.set(null, value);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
+	private static net.minecraft.client.gui.screens.Screen entityTypes(String selected) {
+		return ((de.cubenation.itemstudio.ui.PicturePickerScreen.Pictures) de.cubenation.itemstudio.ui.EntityDataStudioScreen.entityTypeEntries())
+			.picker(null, "Entity type", selected, false, e -> { });
+	}
+
+	private static void set(Object target, Class<?> type, String name, Object value) {
+		try {
+			var f = type.getDeclaredField(name);
+			f.setAccessible(true);
+			f.set(target, value);
 		} catch (ReflectiveOperationException e) {
 			throw new IllegalStateException(e);
 		}

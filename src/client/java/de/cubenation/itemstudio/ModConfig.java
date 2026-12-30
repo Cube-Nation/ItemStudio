@@ -70,6 +70,8 @@ public class ModConfig {
 	public boolean inventoryMiddleClick = true;
 	/** The creative / recipe book search also matches item ids without a colon. */
 	public boolean idSearch = true;
+	/** Spawn eggs of the entities the game has none for, in the creative spawn egg tab. */
+	public boolean allSpawnEggs = true;
 	/**
 	 * Map centres, keyed "world|mapId" (the server never sends them to the client). {@code kind}: "detected" (found
 	 * exactly once and remembered), "world" (read from the singleplayer world) or "manual" (set by the user).

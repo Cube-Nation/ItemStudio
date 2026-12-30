@@ -201,14 +201,17 @@ public final class DataComponentModules {
 			PotDecorations cur = ctx.currentValue() instanceof PotDecorations p ? p : PotDecorations.EMPTY;
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
 			form.note("Pattern on each side of a decorated pot. Brick = plain side.");
-			List<RegistrySearchList.Entry> options = sherds();
+			// the side itself beside its field
+			form = new FormBuilder(ctx.font(), ctx.addWidget(), x, form.y(), width - 22);
+			de.cubenation.itemstudio.ui.PictureList options = sherds();
 			String[] names = {"Back", "Left", "Right", "Front"};
 			List<Function<PotDecorations, Optional<ItemStackTemplate>>> getters = List.of(
 				PotDecorations::back, PotDecorations::left, PotDecorations::right, PotDecorations::front);
 			for (int i = 0; i < 4; i++) {
 				final int side = i;
 				String id = getters.get(i).apply(cur).map(t -> BuiltInRegistries.ITEM.getKey(t.typeHolder().value()).toString()).orElse("minecraft:brick");
-				form.dropdown(names[i], names[i] + " side of the pot", options, id, Choices.pretty(Choices.shortId(id)), false, e -> {
+				ctx.addWidget().accept(options.preview(id, x + width - 17, form.y() + 1, 16));
+				form.dropdown(names[i], names[i] + " side of the pot", options, id, Choices.name(ctx.registries(), Registries.ITEM, id), false, e -> {
 					Optional<ItemStackTemplate>[] sides = new Optional[4];
 					for (int k = 0; k < 4; k++) sides[k] = getters.get(k).apply(cur);
 					Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse(e.id()));
@@ -218,13 +221,16 @@ public final class DataComponentModules {
 			}
 		}
 
-		private static List<RegistrySearchList.Entry> sherds() {
+		private static de.cubenation.itemstudio.ui.PictureList sherds() {
 			List<RegistrySearchList.Entry> out = new ArrayList<>();
 			for (RegistrySearchList.Entry e : Choices.items()) {
 				if (e.id().equals("minecraft:brick") || e.id().endsWith("_pottery_sherd")) out.add(e);
 			}
 			out.sort((a, b) -> a.id().equals("minecraft:brick") ? -1 : b.id().equals("minecraft:brick") ? 1 : a.id().compareTo(b.id()));
-			return out;
+			return de.cubenation.itemstudio.ui.PictureList.potSides(out, "sides", id -> {
+				var pattern = new net.minecraft.world.item.ItemStack(BuiltInRegistries.ITEM.getValue(Identifier.parse(id))).get(DataComponents.PROVIDES_POTTERY_PATTERN);
+				return pattern == null ? null : pattern.value().assetId();
+			});
 		}
 	}
 
@@ -383,7 +389,7 @@ public final class DataComponentModules {
 			items.add(RegistrySearchList.Entry.of("", "Any item"));
 			items.addAll(Choices.withTags(Choices.items(), ctx.registries(), Registries.ITEM));
 			form.dropdown("Key item", "Item type or tag the key must be. \"Any item\" = only the name counts.", items, item,
-				item.isEmpty() ? "Any item" : Choices.pretty(Choices.shortId(item)), true, e -> {
+				item.isEmpty() ? "Any item" : Choices.name(ctx.registries(), Registries.ITEM, item), true, e -> {
 					if (e.id().isEmpty()) tag.remove("items");
 					else tag.putString("items", e.id());
 					commitTag(ctx, tag, true);

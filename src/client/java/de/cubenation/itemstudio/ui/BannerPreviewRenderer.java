@@ -42,8 +42,9 @@ public final class BannerPreviewRenderer extends PictureInPictureRenderer<Banner
 							int x, int y, int width) {
 		int x1 = x + width;
 		int y1 = y + width * 2;
+		ScreenRectangle scissor = ((de.cubenation.itemstudio.mixin.GuiGraphicsExtractorAccessor) graphics).itemstudio$getScissorStack().peek();
 		graphics.guiRenderState.addPicturesInPictureState(new State(flag, base, layers, x, y, x1, y1,
-			BASE_SCALE * width / 20.0F, null, PictureInPictureRenderState.getBounds(x, y, x1, y1, null)));
+			BASE_SCALE * width / 20.0F, scissor, PictureInPictureRenderState.getBounds(x, y, x1, y1, scissor)));
 	}
 
 	public record State(BannerFlagModel flag, DyeColor baseColor, BannerPatternLayers layers, int x0, int y0, int x1, int y1,

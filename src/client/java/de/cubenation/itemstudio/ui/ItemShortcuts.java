@@ -1,6 +1,7 @@
 package de.cubenation.itemstudio.ui;
 
 import de.cubenation.itemstudio.ComponentCodecHelper;
+import de.cubenation.itemstudio.editor.ItemLimits;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
@@ -147,6 +148,11 @@ public final class ItemShortcuts {
 		return b != null && !b.getStateDefinition().getProperties().isEmpty();
 	}
 
+	/** The look or voice of a mob: on every item that releases this mob. */
+	private static Shortcut variant(String name, String description, String iconItem, DataComponentType<?> type) {
+		return new Shortcut(name, description, iconItem, type, s -> ItemLimits.fits(type, s));
+	}
+
 	private static final List<Shortcut> ALL = List.of(
 		new Shortcut("Head Owner", "Player name or skin", "minecraft:player_head", DataComponents.PROFILE,
 			items(Items.PLAYER_HEAD)),
@@ -216,18 +222,42 @@ public final class ItemShortcuts {
 			items(Items.SHIELD)),
 		new Shortcut("Painting", "Which motive", "minecraft:painting", DataComponents.PAINTING_VARIANT,
 			items(Items.PAINTING)),
-		new Shortcut("Axolotl Color", "Variant in the bucket", "minecraft:axolotl_bucket", DataComponents.AXOLOTL_VARIANT,
-			items(Items.AXOLOTL_BUCKET)),
+		new Shortcut("Axolotl Color", "Which axolotl", "minecraft:axolotl_bucket", DataComponents.AXOLOTL_VARIANT,
+			s -> ItemLimits.fits(DataComponents.AXOLOTL_VARIANT, s)),
 		new Shortcut("Fish Pattern", "Tropical fish shape", "minecraft:tropical_fish_bucket", DataComponents.TROPICAL_FISH_PATTERN,
-			items(Items.TROPICAL_FISH_BUCKET)),
+			s -> ItemLimits.fits(DataComponents.TROPICAL_FISH_PATTERN, s)),
 		new Shortcut("Fish Base Color", "Main fish color", "minecraft:tropical_fish_bucket", DataComponents.TROPICAL_FISH_BASE_COLOR,
-			items(Items.TROPICAL_FISH_BUCKET)),
+			s -> ItemLimits.fits(DataComponents.TROPICAL_FISH_BASE_COLOR, s)),
 		new Shortcut("Fish Pattern Color", "Second fish color", "minecraft:tropical_fish_bucket", DataComponents.TROPICAL_FISH_PATTERN_COLOR,
-			items(Items.TROPICAL_FISH_BUCKET)),
+			s -> ItemLimits.fits(DataComponents.TROPICAL_FISH_PATTERN_COLOR, s)),
 		new Shortcut("Salmon Size", "Small, medium, large", "minecraft:salmon_bucket", DataComponents.SALMON_SIZE,
-			items(Items.SALMON_BUCKET)),
+			s -> ItemLimits.fits(DataComponents.SALMON_SIZE, s)),
 		new Shortcut("Sulfur Cube Content", "Block the cube has absorbed", "minecraft:sulfur_cube_bucket", DataComponents.SULFUR_CUBE_CONTENT,
-			items(Items.SULFUR_CUBE_BUCKET)),
+			s -> ItemLimits.fits(DataComponents.SULFUR_CUBE_CONTENT, s)),
+		variant("Cat Breed", "Fur of the cat", "minecraft:cat_spawn_egg", DataComponents.CAT_VARIANT),
+		variant("Cat Collar", "Shown on tamed cats", "minecraft:cat_spawn_egg", DataComponents.CAT_COLLAR),
+		variant("Cat Voice", "Which sounds it makes", "minecraft:cat_spawn_egg", DataComponents.CAT_SOUND_VARIANT),
+		variant("Wolf Breed", "Fur of the wolf", "minecraft:wolf_spawn_egg", DataComponents.WOLF_VARIANT),
+		variant("Wolf Collar", "Shown on tamed wolves", "minecraft:wolf_spawn_egg", DataComponents.WOLF_COLLAR),
+		variant("Wolf Voice", "Which sounds it makes", "minecraft:wolf_spawn_egg", DataComponents.WOLF_SOUND_VARIANT),
+		variant("Cow Type", "Temperate, warm, cold", "minecraft:cow_spawn_egg", DataComponents.COW_VARIANT),
+		variant("Cow Voice", "Which sounds it makes", "minecraft:cow_spawn_egg", DataComponents.COW_SOUND_VARIANT),
+		variant("Chicken Type", "Temperate, warm, cold", "minecraft:chicken_spawn_egg", DataComponents.CHICKEN_VARIANT),
+		variant("Chicken Voice", "Which sounds it makes", "minecraft:chicken_spawn_egg", DataComponents.CHICKEN_SOUND_VARIANT),
+		variant("Pig Type", "Temperate, warm, cold", "minecraft:pig_spawn_egg", DataComponents.PIG_VARIANT),
+		variant("Pig Voice", "Which sounds it makes", "minecraft:pig_spawn_egg", DataComponents.PIG_SOUND_VARIANT),
+		variant("Frog Type", "Temperate, warm, cold", "minecraft:frog_spawn_egg", DataComponents.FROG_VARIANT),
+		variant("Nautilus Type", "Temperate or warm", "minecraft:zombie_nautilus_spawn_egg", DataComponents.ZOMBIE_NAUTILUS_VARIANT),
+		variant("Villager Biome", "Clothes of the villager", "minecraft:villager_spawn_egg", DataComponents.VILLAGER_VARIANT),
+		variant("Fox Color", "Red or snow", "minecraft:fox_spawn_egg", DataComponents.FOX_VARIANT),
+		variant("Parrot Color", "Feathers of the parrot", "minecraft:parrot_spawn_egg", DataComponents.PARROT_VARIANT),
+		variant("Mooshroom Color", "Red or brown", "minecraft:mooshroom_spawn_egg", DataComponents.MOOSHROOM_VARIANT),
+		variant("Rabbit Fur", "Color of the rabbit", "minecraft:rabbit_spawn_egg", DataComponents.RABBIT_VARIANT),
+		variant("Horse Color", "Coat of the horse", "minecraft:horse_spawn_egg", DataComponents.HORSE_VARIANT),
+		variant("Llama Color", "Coat of the llama", "minecraft:llama_spawn_egg", DataComponents.LLAMA_VARIANT),
+		variant("Sheep Color", "Color of the wool", "minecraft:sheep_spawn_egg", DataComponents.SHEEP_COLOR),
+		variant("Shulker Color", "Color of the shell", "minecraft:shulker_spawn_egg", DataComponents.SHULKER_COLOR),
+		variant("Cushion Color", "Color when placed", "minecraft:white_cushion", DataComponents.CUSHION_COLOR),
 		new Shortcut("Horn Sound", "Which goat horn", "minecraft:goat_horn", DataComponents.INSTRUMENT,
 			WHEN_PRESENT),
 		new Shortcut("Loom Patterns", "Unlocked in the loom", "minecraft:flower_banner_pattern", DataComponents.PROVIDES_BANNER_PATTERNS,

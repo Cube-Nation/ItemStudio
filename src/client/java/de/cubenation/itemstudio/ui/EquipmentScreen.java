@@ -53,7 +53,7 @@ public class EquipmentScreen extends SlotScreen {
 
 	public EquipmentScreen(Screen parent, EntityEdit source, boolean armorStand, Consumer<CompoundTag> onDone) {
 		super(parent, Component.literal("Equipment"));
-		this.edit = new EntityEdit(source.data().copy(), source.probe(), source.registries());
+		this.edit = source.with(source.data().copy());
 		this.armorStand = armorStand;
 		this.onDone = onDone;
 		for (String id : ORDER) {

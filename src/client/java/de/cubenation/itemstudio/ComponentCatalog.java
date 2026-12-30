@@ -31,6 +31,11 @@ public final class ComponentCatalog {
 		}
 
 		public String description() {
+			// the keys are filled in here, as the player can change them at any time
+			return de.cubenation.itemstudio.ui.HelpText.withKeys(text());
+		}
+
+		private String text() {
 			if (descriptionKey != null) {
 				String fallback = DESCRIPTION_FALLBACKS.get(type);
 				if (fallback != null) {
@@ -84,15 +89,15 @@ public final class ComponentCatalog {
 		template(DataComponents.USE_EFFECTS, "ici.cat.gameplay", "Movement speed, sprinting and vibrations while using the item", "{can_sprint:false,interact_vibrations:true,speed_multiplier:0.2f}");
 		template(DataComponents.USE_REMAINDER, "ici.cat.food", "Item left behind after use (e.g. bowl after stew)", "{id:\"minecraft:bowl\"}");
 		template(DataComponents.MINIMUM_ATTACK_CHARGE, "ici.cat.combat", "Attack charge needed before the item can attack", "0.9f");
-		template(DataComponents.DAMAGE_TYPE, "ici.cat.combat", "Damage type dealt by this item", "\"minecraft:player_attack\"");
+		template(DataComponents.DAMAGE_TYPE, "ici.cat.combat", "Kind of damage a hit with this item deals", "\"minecraft:player_attack\"");
 		template(DataComponents.DAMAGE_RESISTANT, "ici.cat.gameplay", "Item entity is immune to these damage types (e.g. fire)", "{types:\"#minecraft:is_fire\"}");
 		template(DataComponents.TOOL, "ici.cat.gameplay", "Mining rules, speeds and durability cost per block", "{rules:[],default_mining_speed:1.0f,damage_per_block:1}");
 		template(DataComponents.REPAIRABLE, "ici.cat.gameplay", "Items that repair this one in an anvil", "{items:\"minecraft:diamond\"}");
 		template(DataComponents.BLOCKS_ATTACKS, "ici.cat.combat", "Shield-like blocking behaviour", "{}");
 		template(DataComponents.PIERCING_WEAPON, "ici.cat.combat", "Spear-like piercing attack", "{}");
 		template(DataComponents.KINETIC_WEAPON, "ici.cat.combat", "Charged spear attack based on movement speed", "{}");
-		template(DataComponents.ATTACK_ANIMATION, "ici.cat.visual", "Arm animation when attacking", "{type:\"whack\",duration:6}");
-		template(DataComponents.INTERACT_ANIMATION, "ici.cat.visual", "Arm animation when interacting", "{type:\"whack\",duration:6}");
+		template(DataComponents.ATTACK_ANIMATION, "ici.cat.visual", "Arm animation when hitting or mining ({attack})", "{type:\"whack\",duration:6}");
+		template(DataComponents.INTERACT_ANIMATION, "ici.cat.visual", "Arm animation when using or placing ({use})", "{type:\"whack\",duration:6}");
 		template(DataComponents.ADDITIONAL_TRADE_COST, "ici.cat.gameplay", "Extra emerald cost when traded to villagers", "1");
 		template(DataComponents.CREATIVE_SLOT_LOCK, "ici.cat.other", "Locks the item in its creative inventory slot", "{}");
 		template(DataComponents.INTANGIBLE_PROJECTILE, "ici.cat.combat", "Projectile cannot be picked up", "{}");
@@ -108,11 +113,11 @@ public final class ComponentCatalog {
 		template(DataComponents.ENTITY_DATA, "ici.cat.data", "Entity spawned by this item (spawn eggs, armor stands)", "{id:\"minecraft:pig\"}");
 		template(DataComponents.BLOCK_ENTITY_DATA, "ici.cat.data", "Block entity data applied when placed", "{id:\"minecraft:chest\"}");
 		template(DataComponents.BUCKET_ENTITY_DATA, "ici.cat.data", "Mob data stored in a bucket", "{}");
-		template(DataComponents.INSTRUMENT, "ici.cat.other", "Goat horn sound", "\"minecraft:ponder_goat_horn\"");
+		template(DataComponents.INSTRUMENT, "ici.cat.other", "Sound of a goat horn", "\"minecraft:ponder_goat_horn\"");
 		template(DataComponents.PROVIDES_TRIM_MATERIAL, "ici.cat.visual", "Trim material this item provides at the smithing table", "\"minecraft:gold\"");
 		template(DataComponents.OMINOUS_BOTTLE_AMPLIFIER, "ici.cat.food", "Bad Omen level of an ominous bottle (0-4)", "0");
 		template(DataComponents.JUKEBOX_PLAYABLE, "ici.cat.other", "Music disc song", "\"minecraft:cat\"");
-		template(DataComponents.PROVIDES_BANNER_PATTERNS, "ici.cat.visual", "Banner patterns this item unlocks in the loom", "\"#minecraft:pattern_item/flower\"");
+		template(DataComponents.PROVIDES_BANNER_PATTERNS, "ici.cat.visual", "Banner patterns this item unlocks in the loom", "[]");
 		template(DataComponents.RECIPES, "ici.cat.other", "Recipes unlocked by a knowledge book", "[]");
 		template(DataComponents.LODESTONE_TRACKER, "ici.cat.other", "Lodestone compass target", "{}");
 		template(DataComponents.FIREWORK_EXPLOSION, "ici.cat.visual", "Firework star explosion", "{shape:\"small_ball\",colors:[I;16711680]}");
@@ -136,13 +141,39 @@ public final class ComponentCatalog {
 		template(DataComponents.VILLAGER_FOOD, "ici.cat.food", "Villagers pick up and eat this item", "{nutrition:1}");
 		template(DataComponents.SULFUR_CUBE_CONTENT, "ici.cat.data", "Block item absorbed by a sulfur cube", "{id:\"minecraft:stone\"}");
 		template(DataComponents.MOB_VISIBILITY, "ici.cat.gameplay", "Changes how visible the wearer is to certain mobs", "{targeting_entity_types:[],visibility:0.5f}");
-		template(DataComponents.BLOCK_TRANSFORMER, "ici.cat.gameplay", "Right-click converts blocks (axe stripping, shovel paths, hoe tilling)", "\"minecraft:axe\"");
+		template(DataComponents.BLOCK_TRANSFORMER, "ici.cat.gameplay", "Converts blocks with {use} (axe stripping, shovel paths, hoe tilling)", "\"minecraft:axe\"");
 		template(DataComponents.PAINTING_VARIANT, "ici.cat.visual", "Motive of the painting when placed", "\"minecraft:kebab\"");
 		template(DataComponents.AXOLOTL_VARIANT, "ici.cat.visual", "Axolotl color (bucket)", "\"lucy\"");
 		template(DataComponents.TROPICAL_FISH_PATTERN, "ici.cat.visual", "Tropical fish shape (bucket)", "\"kob\"");
 		template(DataComponents.TROPICAL_FISH_BASE_COLOR, "ici.cat.visual", "Tropical fish main color (bucket)", "\"white\"");
 		template(DataComponents.TROPICAL_FISH_PATTERN_COLOR, "ici.cat.visual", "Tropical fish second color (bucket)", "\"white\"");
 		template(DataComponents.SALMON_SIZE, "ici.cat.visual", "Salmon size (bucket)", "\"medium\"");
+		template(DataComponents.CAT_VARIANT, "ici.cat.visual", "Breed of the spawned cat", "\"minecraft:tabby\"");
+		template(DataComponents.CAT_COLLAR, "ici.cat.visual", "Collar color of the spawned cat (shown once it is tamed)", "\"red\"");
+		template(DataComponents.CAT_SOUND_VARIANT, "ici.cat.visual", "Voice of the spawned cat", "\"minecraft:classic\"");
+		template(DataComponents.WOLF_VARIANT, "ici.cat.visual", "Breed of the spawned wolf", "\"minecraft:pale\"");
+		template(DataComponents.WOLF_COLLAR, "ici.cat.visual", "Collar color of the spawned wolf (shown once it is tamed)", "\"red\"");
+		template(DataComponents.WOLF_SOUND_VARIANT, "ici.cat.visual", "Voice of the spawned wolf", "\"minecraft:classic\"");
+		template(DataComponents.COW_VARIANT, "ici.cat.visual", "Climate look of the spawned cow", "\"minecraft:temperate\"");
+		template(DataComponents.COW_SOUND_VARIANT, "ici.cat.visual", "Voice of the spawned cow", "\"minecraft:classic\"");
+		template(DataComponents.CHICKEN_VARIANT, "ici.cat.visual", "Climate look of the chicken from a spawn egg or thrown egg", "\"minecraft:temperate\"");
+		template(DataComponents.CHICKEN_SOUND_VARIANT, "ici.cat.visual", "Voice of the spawned chicken", "\"minecraft:classic\"");
+		template(DataComponents.PIG_VARIANT, "ici.cat.visual", "Climate look of the spawned pig", "\"minecraft:temperate\"");
+		template(DataComponents.PIG_SOUND_VARIANT, "ici.cat.visual", "Voice of the spawned pig", "\"minecraft:classic\"");
+		template(DataComponents.FROG_VARIANT, "ici.cat.visual", "Climate look of the spawned frog", "\"minecraft:temperate\"");
+		template(DataComponents.ZOMBIE_NAUTILUS_VARIANT, "ici.cat.visual", "Climate look of the spawned zombie nautilus", "\"minecraft:temperate\"");
+		template(DataComponents.VILLAGER_VARIANT, "ici.cat.visual", "Biome clothes of the spawned villager", "\"minecraft:plains\"");
+		template(DataComponents.FOX_VARIANT, "ici.cat.visual", "Fur color of the spawned fox", "\"red\"");
+		template(DataComponents.PARROT_VARIANT, "ici.cat.visual", "Color of the spawned parrot", "\"red_blue\"");
+		template(DataComponents.MOOSHROOM_VARIANT, "ici.cat.visual", "Color of the spawned mooshroom", "\"red\"");
+		template(DataComponents.RABBIT_VARIANT, "ici.cat.visual", "Fur of the spawned rabbit", "\"brown\"");
+		template(DataComponents.HORSE_VARIANT, "ici.cat.visual", "Coat color of the spawned horse", "\"brown\"");
+		template(DataComponents.LLAMA_VARIANT, "ici.cat.visual", "Coat color of the spawned llama", "\"creamy\"");
+		template(DataComponents.SHEEP_COLOR, "ici.cat.visual", "Wool color of the spawned sheep", "\"white\"");
+		template(DataComponents.SHULKER_COLOR, "ici.cat.visual", "Shell color of the spawned shulker", "\"purple\"");
+		template(DataComponents.CUSHION_COLOR, "ici.cat.visual", "Color of the placed cushion", "\"white\"");
+		template(DataComponents.STORED_ENCHANTMENTS, "ici.cat.combat", "Enchantments a book passes on in an anvil", "{}");
+		template(DataComponents.DEBUG_STICK_STATE, "ici.cat.data", "Block property the debug stick has selected per block", "{}");
 		template(DataComponents.WAXED, "ici.cat.other", "Marks the item as waxed", "{}");
 	}
 

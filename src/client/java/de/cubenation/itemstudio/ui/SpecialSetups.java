@@ -542,7 +542,7 @@ final class SpecialSetups {
 		@Override
 		public void build(FormBuilder form, SetupContext ctx) {
 			form.dropdown("Song", "Jukebox song (also sets the comparator signal and tooltip line).",
-				Choices.registry(ctx.registries(), Registries.JUKEBOX_SONG), song, Choices.pretty(Choices.shortId(song)), true,
+				Choices.registry(ctx.registries(), Registries.JUKEBOX_SONG), song, Choices.name(ctx.registries(), Registries.JUKEBOX_SONG, song), true,
 				e -> song = e.id());
 		}
 

@@ -291,7 +291,7 @@ public class CustomModelDataStudioScreen extends StudioScreen {
 		List<RegistrySearchList.Entry> out = new ArrayList<>();
 		for (DyeColor d : DyeColor.values()) {
 			int c = d.getTextureDiffuseColor() & 0xFFFFFF;
-			out.add(RegistrySearchList.Entry.ofColor(hex(c), Choices.pretty(d.getSerializedName()) + "  " + hex(c), c));
+			out.add(RegistrySearchList.Entry.ofColor(hex(c), Choices.name(d) + "  " + hex(c), c));
 		}
 		out.add(RegistrySearchList.Entry.ofColor("#FFFFFF", "Pure white  #FFFFFF", 0xFFFFFF));
 		out.add(RegistrySearchList.Entry.ofColor("#000000", "Pure black  #000000", 0x000000));

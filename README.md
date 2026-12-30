@@ -20,7 +20,7 @@ A client-side Fabric mod for Minecraft 26.3 that lets you inspect and edit items
 | --- | --- |
 | **Text** | Rich text with gradients, shadows, sprites, hover and click events; exports to `/tellraw`, `/title`, JSON, SNBT, MiniMessage, `&` and `§` codes. Also opens from the chat |
 | **Lore, Book, Sign** | Text Studio with a live preview of the real thing |
-| **Entity** | Spawn eggs, armor stands and more: equipment, and poses set by dragging the 3D model |
+| **Entity** | Spawn eggs (also for displays, minecarts, TNT and everything else without one), armor stands and more: equipment, and poses set by dragging the 3D model |
 | **Sound** | Search and listen to every sound, including those from resource packs |
 | **Map Marker** | Drag icons onto the real map picture |
 | **Gear** | Enchantments, Attributes, Equippable, Tool, Blocks attacks, Kinetic weapon |
@@ -44,6 +44,8 @@ A client-side Fabric mod for Minecraft 26.3 that lets you inspect and edit items
 | ![Entity Studio](docs/screenshots/entity_studio.png) | ![Pose Studio](docs/screenshots/entity_pose.png) |
 | **Armor trim with 3D preview** | **Every trim pattern to compare** |
 | ![Armor trim editor](docs/screenshots/trim_editor.png) | ![Trim patterns on a chestplate](docs/screenshots/trim_patterns.png) |
+| **Banner patterns, several at once** | **Pottery patterns** |
+| ![Choosing banner patterns by their pictures](docs/screenshots/pattern_picker.png) | ![Choosing a pottery pattern](docs/screenshots/pattern_pottery.png) |
 | **Sound Studio** | **Map Marker Studio** |
 | ![Sound Studio](docs/screenshots/sound_studio.png) | ![Map Marker Studio](docs/screenshots/map_studio.png) |
 | **Item library** | **Container with the library below** |

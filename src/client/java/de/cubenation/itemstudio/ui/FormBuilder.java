@@ -113,6 +113,15 @@ public class FormBuilder {
 	}
 
 	public FormBuilder note(String text) {
+		return note(text, COL_MUTED);
+	}
+
+	/** A note in amber: something does not work as it is set. */
+	public FormBuilder warning(String text) {
+		return note("⚠ " + text, StudioColors.COL_WARN);
+	}
+
+	private FormBuilder note(String text, int color) {
 		List<net.minecraft.util.FormattedCharSequence> lines = font.split(Component.literal(text), width);
 		for (var line : lines) {
 			StringBuilder sb = new StringBuilder();
@@ -120,7 +129,7 @@ public class FormBuilder {
 				sb.appendCodePoint(cp);
 				return true;
 			});
-			adder.accept(new TextLabel(x, y, width, 10, Component.literal(sb.toString()), COL_MUTED));
+			adder.accept(new TextLabel(x, y, width, 10, Component.literal(sb.toString()), color));
 			y += 10;
 		}
 		y += 4;

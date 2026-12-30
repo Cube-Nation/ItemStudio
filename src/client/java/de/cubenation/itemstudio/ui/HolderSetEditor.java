@@ -69,13 +69,11 @@ public final class HolderSetEditor<T> {
 		boolean tagMode = current.unwrapKey().isPresent();
 		String plural = noun + "s";
 
-		// --- mode row
-		int labelW = Math.min(44, w / 5);
-		add.accept(new TextLabel(x, y, labelW, 18, Component.literal("Mode"), COL_LABEL));
-		int bw = (w - labelW - 4 - 4) / 2;
-		int bx = x + labelW + 4;
-		StyledButton tagBtn = FormBuilder.dropdownButton(font, bx, y, bw, noun + " tag", tagEntries(registries),
-			current.unwrapKey().map(t -> "#" + t.location()).orElse(""), "Tag", true, e -> {
+		// --- a ready-made group or an own list
+		int bw = (w - 4) / 2;
+		String tag = current.unwrapKey().map(t -> "#" + Choices.shortId(t.location().toString())).orElse("");
+		StyledButton tagBtn = FormBuilder.dropdownButton(font, x, y, bw, noun + " tag", tagEntries(registries),
+			current.unwrapKey().map(t -> "#" + t.location()).orElse(""), tagMode ? tag : "Use a Tag…", true, e -> {
 				Optional<HolderSet<T>> set = resolveTag(registries, e.id());
 				if (set.isPresent()) {
 					page = 0;
@@ -84,26 +82,24 @@ public final class HolderSetEditor<T> {
 				}
 			});
 		tagBtn.setHighlighted(tagMode);
-		tagBtn.withTooltipText("Use one tag: a named group of " + plural + " defined by the game or a datapack (e.g. #logs). "
-			+ "Picking a tag replaces the current list.");
+		tagBtn.withTooltipText((tagMode ? tag + "\n" : "") + "A tag is a ready-made group of " + plural + " from the game or a datapack. "
+			+ (tagMode ? "Click to use another one." : "Picking one replaces your list."));
 		add.accept(tagBtn);
-		StyledButton listBtn = new StyledButton(bx + bw + 4, y, w - labelW - 4 - bw - 4, 18, Component.literal("List"), () -> {
+		StyledButton listBtn = new StyledButton(x + bw + 4, y, w - bw - 4, 18, Component.literal(tagMode ? "Edit as List" : "Own List"), () -> {
 			if (current.unwrapKey().isEmpty()) return;
 			page = 0;
 			onChange.accept(HolderSet.direct(current.stream().toList()));
 			rebuild.run();
 		}, COL_ACCENT).setHighlighted(!tagMode);
 		listBtn.withTooltipText(tagMode
-			? "Switch to an explicit list. The " + plural + " currently in the tag are copied into the list so you can edit them."
-			: "Explicit list of individual " + plural + " (current mode)");
+			? "Copies the " + plural + " of the tag into a list of your own that you can change"
+			: "You choose every " + noun + " yourself");
 		add.accept(listBtn);
 		y += 22;
 
 		if (tagMode) {
-			add.accept(new TextLabel(x, y, w, 12, Component.literal("Tag: #" + Choices.shortId(current.unwrapKey().get().location().toString())), COL_TEXT));
-			y += 12;
 			List<String> names = current.stream().map(HolderSetEditor::displayName).toList();
-			String members = names.isEmpty() ? "(tag is empty or unknown to the client)" : names.size() + " " + plural + ": " + String.join(", ", names);
+			String members = names.isEmpty() ? "(tag is empty or unknown to the client)" : names.size() + " " + (names.size() == 1 ? noun : plural) + ": " + String.join(", ", names);
 			for (var line : font.split(Component.literal(members), w)) {
 				if (y + 10 > maxY) break;
 				StringBuilder sb = new StringBuilder();
@@ -221,17 +217,7 @@ public final class HolderSetEditor<T> {
 	// ---------------------------------------------------------------- display helpers
 
 	public static String displayName(Holder<?> h) {
-		Object v;
-		try {
-			v = h.value();
-		} catch (RuntimeException e) {
-			return Choices.shortId(h);
-		}
-		if (v instanceof Block b) return b.getName().getString();
-		if (v instanceof Item i) return new ItemStack(i).getHoverName().getString();
-		if (v instanceof EntityType<?> t) return t.getDescription().getString();
-		String id = Choices.id(h);
-		return id.isEmpty() ? "custom" : Choices.pretty(id);
+		return Choices.name(h);
 	}
 
 	/** One-line description: "#tag" or "a, b, c" (truncated after {@code max} names). */

@@ -63,7 +63,7 @@ final class TypedEntityDataModule implements ComponentEditorModule {
 		int typeW = Math.min(width, 200);
 		boolean locked = typeLocked(ctx);
 		StyledButton typeBtn = new StyledButton(x, y + 12, typeW, 18,
-			Component.literal(typeId == null ? "Choose type…" : Choices.pretty(Choices.shortId(typeId)) + "  ▾"), () ->
+			Component.literal(typeId == null ? "Choose type…" : (isEntity(ctx) ? Choices.name(ctx.registries(), net.minecraft.core.registries.Registries.ENTITY_TYPE, typeId) : Choices.pretty(Choices.shortId(typeId))) + "  ▾"), () ->
 			PickerScreen.open(isEntity(ctx) ? "Entity type" : "Block entity type", "Search…", typeEntries(ctx), typeId, false, pick -> {
 				typeId = pick.id();
 				commit(ctx, true);
@@ -99,7 +99,7 @@ final class TypedEntityDataModule implements ComponentEditorModule {
 					typeId = idOf(BuiltInRegistries.ENTITY_TYPE, newType);
 					data = updated.copy();
 					commit(ctx, true);
-				}));
+				}).item(ctx.stack().get()));
 			}, 0xFFA78BFA).withTooltipText("Name, behaviour, size, variants, armor stand and mannequin settings with a live preview"));
 		}
 		int boxY = y + 58 + extra;
@@ -197,20 +197,11 @@ final class TypedEntityDataModule implements ComponentEditorModule {
 	}
 
 	private static List<de.cubenation.itemstudio.editor.RegistrySearchList.Entry> typeEntries(EditorContext ctx) {
+		if (isEntity(ctx)) return de.cubenation.itemstudio.ui.EntityDataStudioScreen.entityTypeEntries();
 		List<RegistrySearchList.Entry> out = new ArrayList<>();
-		if (isEntity(ctx)) {
-			for (EntityType<?> type : BuiltInRegistries.ENTITY_TYPE) {
-				Identifier id = BuiltInRegistries.ENTITY_TYPE.getKey(type);
-				String name = type.getDescription().getString();
-				ItemStack icon = SpawnEggItem.byId(type).map(h -> new ItemStack(h.value()))
-					.orElseGet(() -> new ItemStack(BuiltInRegistries.ITEM.getValue(id)));
-				out.add(icon.isEmpty() ? RegistrySearchList.Entry.of(id.toString(), name) : RegistrySearchList.Entry.ofItem(id.toString(), name, icon));
-			}
-		} else {
-			for (BlockEntityType<?> type : BuiltInRegistries.BLOCK_ENTITY_TYPE) {
-				Identifier id = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(type);
-				out.add(RegistrySearchList.Entry.of(id.toString(), Choices.pretty(id.getPath())));
-			}
+		for (BlockEntityType<?> type : BuiltInRegistries.BLOCK_ENTITY_TYPE) {
+			Identifier id = BuiltInRegistries.BLOCK_ENTITY_TYPE.getKey(type);
+			out.add(RegistrySearchList.Entry.of(id.toString(), Choices.pretty(id.getPath())));
 		}
 		out.sort((a, b) -> a.displayName().compareToIgnoreCase(b.displayName()));
 		return out;

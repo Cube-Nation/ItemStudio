@@ -16,6 +16,7 @@ import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
@@ -339,13 +340,35 @@ public final class ContainerTools {
 	static boolean buttonsLeft(AbstractContainerScreen<?> screen) {
 		AbstractContainerScreenAccessor acc = (AbstractContainerScreenAccessor) screen;
 		boolean book = acc.itemstudio$leftPos() > (screen.width - acc.itemstudio$imageWidth()) / 2 + 2;
-		return !book && acc.itemstudio$leftPos() - 18 - GAP >= FRAME;
+		return !book && leftColumn(screen) >= FRAME;
 	}
 
 	/** Left edge of the column of buttons beside the window: from the hotbar row up library, trash can, controls. */
 	static int buttonX(AbstractContainerScreen<?> screen) {
 		AbstractContainerScreenAccessor acc = (AbstractContainerScreenAccessor) screen;
-		return buttonsLeft(screen) ? acc.itemstudio$leftPos() - 18 - GAP : acc.itemstudio$leftPos() + acc.itemstudio$imageWidth() + GAP;
+		if (buttonsLeft(screen)) return leftColumn(screen);
+		int beside = acc.itemstudio$leftPos() + acc.itemstudio$imageWidth() + GAP;
+		int x = beside;
+		for (AbstractWidget other; (other = inColumn(screen, x)) != null; ) x = other.getRight() + GAP;
+		return x + 18 + FRAME <= screen.width ? x : beside;
+	}
+
+	/** The free place next to the window, further left if another mod has its buttons there (Axiom in Creative). */
+	private static int leftColumn(AbstractContainerScreen<?> screen) {
+		int x = ((AbstractContainerScreenAccessor) screen).itemstudio$leftPos() - 18 - GAP;
+		for (AbstractWidget other; (other = inColumn(screen, x)) != null; ) x = other.getX() - 18 - GAP;
+		return x;
+	}
+
+	/** A button of the screen or another mod where the column of our three buttons would be, or null. */
+	private static AbstractWidget inColumn(AbstractContainerScreen<?> screen, int x) {
+		int bottom = hotbarY(screen) + 18 + FRAME, top = bottom - 2 * STEP - 18 - 2 * FRAME;
+		for (var child : screen.children()) {
+			// large widgets are areas, not buttons
+			if (child instanceof AbstractWidget w && w.visible && w.getWidth() > 0 && w.getWidth() <= 100 && w.getX() < x + 18 + FRAME && w.getRight() > x - FRAME
+				&& w.getY() < bottom && w.getBottom() > top) return w;
+		}
+		return null;
 	}
 
 	/** Top of the hotbar row's slot frames: where the lowest button sits. */

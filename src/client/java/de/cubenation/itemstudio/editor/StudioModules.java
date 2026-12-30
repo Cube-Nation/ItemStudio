@@ -5,12 +5,12 @@ import de.cubenation.itemstudio.ui.Choices;
 import de.cubenation.itemstudio.ui.ConsumableStudioScreen;
 import de.cubenation.itemstudio.ui.EquippableStudioScreen;
 import de.cubenation.itemstudio.ui.FormBuilder;
+import de.cubenation.itemstudio.ui.HelpText;
 import de.cubenation.itemstudio.ui.StyledButton;
 import de.cubenation.itemstudio.ui.TextLabel;
 import de.cubenation.itemstudio.ui.EntityPreview;
 import de.cubenation.itemstudio.ui.TrimPickerScreen;
 import de.cubenation.itemstudio.ui.WornArmor;
-import de.cubenation.itemstudio.ui.WornArmorWidget;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
@@ -327,9 +327,9 @@ public final class StudioModules {
 			boolean worn = WornArmor.slotOf(item) != null;
 			// an item without a look on the body gets a sample, so the pickers still show the options
 			ItemStack base = worn ? item : new ItemStack(net.minecraft.world.item.Items.IRON_CHESTPLATE);
-			var patterns = new TrimPickerScreen.TrimList(Choices.registry(ctx.registries(), Registries.TRIM_PATTERN), "patterns",
+			var patterns = new TrimPickerScreen.TrimList(Choices.registry(ctx.registries(), Registries.TRIM_PATTERN), Registries.TRIM_PATTERN,
 				id -> trimmed(base, fMat, patLookup.get(ResourceKey.create(Registries.TRIM_PATTERN, Identifier.parse(id))).orElse(null)));
-			var materials = new TrimPickerScreen.TrimList(Choices.registry(ctx.registries(), Registries.TRIM_MATERIAL), "materials",
+			var materials = new TrimPickerScreen.TrimList(Choices.registry(ctx.registries(), Registries.TRIM_MATERIAL), Registries.TRIM_MATERIAL,
 				id -> trimmed(base, matLookup.get(ResourceKey.create(Registries.TRIM_MATERIAL, Identifier.parse(id))).orElse(null), fPat));
 
 			WornArmor armor = worn ? WornArmor.of(trimmed(item, mat, pat)) : null;
@@ -337,17 +337,17 @@ public final class StudioModules {
 			int previewW = armor == null ? 0 : width * 2 / 5;
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, armor == null ? width : width - previewW - 6);
 			form.dropdown("Pattern", "Shape of the trim, from the smithing template.",
-				patterns, Choices.id(pat), Choices.pretty(Choices.id(pat)), false, e -> {
+				patterns, Choices.id(pat), Choices.name(pat), false, e -> {
 					patLookup.get(ResourceKey.create(Registries.TRIM_PATTERN, Identifier.parse(e.id())))
 						.ifPresent(p -> ctx.onValueChanged().accept(new ArmorTrim(fMat, p)));
 				});
 			form.dropdown("Material", "Color of the trim.",
-				materials, Choices.id(mat), Choices.pretty(Choices.id(mat)), false, e -> {
+				materials, Choices.id(mat), Choices.name(mat), false, e -> {
 					matLookup.get(ResourceKey.create(Registries.TRIM_MATERIAL, Identifier.parse(e.id())))
 						.ifPresent(m -> ctx.onValueChanged().accept(new ArmorTrim(m, fPat)));
 				});
 			if (armor != null) {
-				ctx.addWidget().accept(new WornArmorWidget(x + width - previewW, y, previewW, Math.max(70, height), armor, view));
+				ctx.addWidget().accept(new de.cubenation.itemstudio.ui.ModelWidget(x + width - previewW, y, previewW, Math.max(70, height), armor, view));
 			} else if (!worn) {
 				form.note("Not visible on this item: only armor that is worn shows its trim. The pictures in the lists use an iron chestplate.");
 			}
@@ -528,7 +528,8 @@ public final class StudioModules {
 			duration = cur.duration();
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
 			form.heading(ctx.type() == DataComponents.ATTACK_ANIMATION ? "Attack animation" : "Interact animation");
-			form.dropdown("Animation", "Arm animation played on swing.", Choices.ofEnum(SwingAnimationType.values()),
+			form.dropdown("Animation", HelpText.withKeys(ctx.type() == DataComponents.ATTACK_ANIMATION
+				? "Movement of the arm when you hit or mine with the item ({attack})." : "Movement of the arm when you use or place the item ({use})."), Choices.ofEnum(SwingAnimationType.values()),
 				type.getSerializedName(), Choices.pretty(type.getSerializedName()), false,
 				e -> ctx.onValueChanged().accept(new SwingAnimation(Choices.findEnum(SwingAnimationType.values(), e.id(), type), duration)));
 			form.number("Duration (ticks)", "Length of the swing animation in ticks (20 ticks = 1 s). Vanilla: 6.",
@@ -747,6 +748,9 @@ public final class StudioModules {
 	 * instrument, jukebox_playable, entity variants, ...): one searchable dropdown over that registry.
 	 */
 	private static final class HolderModule implements ComponentEditorModule {
+		/** Keeps how the preview is turned. */
+		private static final EntityPreview view = new EntityPreview();
+
 		@Override
 		public boolean supports(DataComponentType<?> type, Object currentValue) {
 			return registryOf(currentValue) != null;
@@ -771,10 +775,24 @@ public final class StudioModules {
 			ResourceKey<? extends Registry<?>> reg = registryOf(ctx.currentValue());
 			if (h == null || reg == null) return;
 			List<RegistrySearchList.Entry> options = reg.equals(Registries.SOUND_EVENT) ? Choices.sounds() : Choices.registry(ctx.registries(), reg);
-			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
+			// options with pictures show the chosen one beside the field
+			var mobs = de.cubenation.itemstudio.ui.MobPickerScreen.forComponent(options, ctx.type(), ctx.stack().get(), ctx.registries());
+			if (mobs != null) options = mobs;
+			int previewW = width * 2 / 5;
+			net.minecraft.client.gui.components.AbstractWidget preview = null;
+			if (options instanceof de.cubenation.itemstudio.ui.PictureList pictures) {
+				int size = Math.max(48, Math.min(previewW, height));
+				preview = pictures.preview(Choices.id(h), x + width - (previewW + size) / 2, y, size);
+			} else if (options instanceof TrimPickerScreen.TrimList trims) {
+				WornArmor armor = WornArmor.of(trims.stack(Choices.id(h)));
+				if (armor != null) preview = new de.cubenation.itemstudio.ui.ModelWidget(x + width - previewW, y, previewW, Math.max(70, height), armor, view);
+			}
+			if (mobs != null) preview = new de.cubenation.itemstudio.ui.ModelWidget(x + width - previewW, y, previewW, Math.max(70, height), mobs.model(Choices.id(h)), view);
+			if (preview != null) ctx.addWidget().accept(preview);
+			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, preview == null ? width : width - previewW - 6);
 			String label = Choices.pretty(reg.identifier().getPath());
 			form.dropdown(label, "Pick an entry of the " + reg.identifier().getPath() + " registry.", options, Choices.id(h),
-				h.value() instanceof PaintingVariant p && p.title().isPresent() ? p.title().get().getString() : Choices.pretty(Choices.id(h)), true, e -> {
+				Choices.name(h), true, e -> {
 					var parsed = ComponentCodecHelper.decodeFromSnbt(ctx.type(), "\"" + e.id() + "\"", ctx.registries());
 					if (parsed.result().isPresent()) {
 						ctx.commitAndRebuild(parsed.result().get());
@@ -785,12 +803,28 @@ public final class StudioModules {
 			if (h.value() instanceof PaintingVariant p) {
 				form.note(p.author().map(a -> "By " + a.getString() + ", ").orElse("") + p.width() + "×" + p.height());
 			}
+			Identifier sound = Choices.soundOf(h.value());
+			if (sound != null) {
+				de.cubenation.itemstudio.ui.sound.InlineSound.add(ctx.addWidget(), sound, x, form.y(), width);
+				return;
+			}
+			if (h.value() instanceof net.minecraft.world.damagesource.DamageType type) {
+				@SuppressWarnings("unchecked")
+				String effects = de.cubenation.itemstudio.ui.DamageInfo.sentence((Holder<net.minecraft.world.damagesource.DamageType>) h);
+				form.note(effects);
+				String missing = de.cubenation.itemstudio.ui.DamageInfo.missingMessage(type, ctx.stack().get());
+				if (missing == null) form.note("Death message: “" + de.cubenation.itemstudio.ui.DamageInfo.deathMessage(type) + "”");
+				else form.warning("The death message will only be “" + missing + "”, as the game has no text for this damage with a custom_name. Name the item with item_name instead.");
+				return;
+			}
 			form.note(options.size() + " options, other ids can be typed.");
 		}
 	}
 
 	/** Components whose value is a plain enum (fox/parrot/axolotl variants, ...). */
 	private static final class EnumModule implements ComponentEditorModule {
+		private static final EntityPreview view = new EntityPreview();
+
 		@Override
 		public boolean supports(DataComponentType<?> type, Object currentValue) {
 			return currentValue instanceof Enum<?> && currentValue instanceof StringRepresentable;
@@ -805,7 +839,15 @@ public final class StudioModules {
 				options.add(RegistrySearchList.Entry.of(id, Choices.pretty(id)));
 			}
 			String curId = ((StringRepresentable) cur).getSerializedName();
-			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
+			int formW = width;
+			var mobs = de.cubenation.itemstudio.ui.MobPickerScreen.forComponent(options, ctx.type(), ctx.stack().get(), ctx.registries());
+			if (mobs != null) {
+				options = mobs;
+				int previewW = width * 2 / 5;
+				formW -= previewW + 6;
+				ctx.addWidget().accept(new de.cubenation.itemstudio.ui.ModelWidget(x + width - previewW, y, previewW, Math.max(70, height), mobs.model(curId), view));
+			}
+			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, formW);
 			form.dropdown("Variant", "Choose one of " + options.size() + " values.", options, curId, Choices.pretty(curId), false, e -> {
 				for (Object c : cur.getDeclaringClass().getEnumConstants()) {
 					if (((StringRepresentable) c).getSerializedName().equals(e.id())) {

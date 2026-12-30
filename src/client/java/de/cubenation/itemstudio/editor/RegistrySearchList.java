@@ -22,7 +22,12 @@ import java.util.function.Consumer;
  * optional ItemStack icon preview, optional color dot, and Tab/Arrow/Enter keyboard support.
  */
 public class RegistrySearchList extends AbstractWidget {
-	public record Entry(String id, String displayName, ItemStack icon, int colorDot, String searchBlob) {
+	/** @param note text at the right end in place of the id, e.g. what a tag contains, or null */
+	public record Entry(String id, String displayName, ItemStack icon, int colorDot, String searchBlob, String note) {
+		public Entry(String id, String displayName, ItemStack icon, int colorDot, String searchBlob) {
+			this(id, displayName, icon, colorDot, searchBlob, null);
+		}
+
 		public static Entry of(String id, String displayName) {
 			return new Entry(id, displayName, ItemStack.EMPTY, 0, (displayName + " " + id).toLowerCase(Locale.ROOT));
 		}
@@ -233,6 +238,10 @@ public class RegistrySearchList extends AbstractWidget {
 			if (bar >= 0 && e.displayName().startsWith(shortId.substring(0, bar))) shortId = shortId.substring(bar + 1);
 			// real ids always, "eat" beside "Eat" says nothing new
 			boolean showId = e.id().contains(":") ? !shortId.equals(e.displayName()) : !shortId.equalsIgnoreCase(e.displayName());
+			if (e.note() != null) {
+				shortId = e.note();
+				showId = true;
+			}
 			Component mark = marks.apply(e);
 			if (mark != null) showId = false;
 			// the name has priority (up to 60 % of the row); the id gets the rest and is cut with "…" if needed

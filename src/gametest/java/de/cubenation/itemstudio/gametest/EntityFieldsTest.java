@@ -54,12 +54,23 @@ public class EntityFieldsTest implements FabricClientGameTest {
 			context.waitFor(mc -> mc.player != null && mc.level != null);
 			context.waitTicks(10);
 			Report report = context.computeOnClient(mc -> run(mc));
+			world.getServer().runOnServer(server -> checkEggs(server, report));
 			Path file = context.computeOnClient(mc -> mc.gameDirectory.toPath().resolve("entity-fields-report.txt"));
 			try {
 				Files.writeString(file, report.text());
 			} catch (Exception e) {
 				System.out.println("[fields-test] could not write report: " + e);
 			}
+			// the preview draws every entity: a renderer that can't do without a real world would end the game here
+			List<EntityType<?>> types = new ArrayList<>();
+			BuiltInRegistries.ENTITY_TYPE.forEach(types::add);
+			for (EntityType<?> type : types) {
+				context.runOnClient(mc -> mc.gui.setScreen(new de.cubenation.itemstudio.ui.EntityDataStudioScreen(null, mc.level.registryAccess(), type,
+					new CompoundTag(), true, (t, data) -> { })));
+				context.waitTicks(2);
+			}
+			context.runOnClient(mc -> mc.gui.setScreen(null));
+			System.out.println("[fields-test] " + types.size() + " previews drawn");
 			System.out.println("[fields-test] " + report.summary());
 			report.problems.forEach(p -> System.out.println("[fields-test] FAIL " + p));
 			if (!report.problems.isEmpty()) {
@@ -129,7 +140,104 @@ public class EntityFieldsTest implements FabricClientGameTest {
 		}
 		checkBuckets(report);
 		checkItems(report);
+		checkLooks(report, registries);
 		return report;
+	}
+
+	/** What every component about an entity sets can also be set in the Entity Studio, and entity_data that says something else is noticed. */
+	@SuppressWarnings({"unchecked", "rawtypes"})
+	private static void checkLooks(Report report, HolderLookup.Provider registries) {
+		int looks = 0;
+		for (net.minecraft.core.component.DataComponentType type : BuiltInRegistries.DATA_COMPONENT_TYPE) {
+			for (String mob : de.cubenation.itemstudio.editor.ItemLimits.mobsOf(type)) {
+				EntityType<?> entity = BuiltInRegistries.ENTITY_TYPE.getValue(net.minecraft.resources.Identifier.withDefaultNamespace(mob));
+				EntityProbe probe = EntityProbe.of(entity);
+				Object first = de.cubenation.itemstudio.ComponentCodecHelper.decodeFromSnbt(type, de.cubenation.itemstudio.ComponentCatalog.getInfo(type).defaultSnbt(), registries).result().orElse(null);
+				List<Object> values = new ArrayList<>();
+				if (first instanceof Enum<?> e) values.addAll(List.of(e.getDeclaringClass().getEnumConstants()));
+				else if (first instanceof net.minecraft.core.Holder<?> h) registries.lookupOrThrow((ResourceKey) h.unwrapKey().orElseThrow().registryKey()).listElements().forEach(values::add);
+				else if (first != null) values.add(first);
+				CompoundTag seen = null;
+				Object seenValue = null;
+				for (Object value : values) {
+					report.checked++;
+					ItemStack egg = de.cubenation.itemstudio.SpawnEggs.egg(entity, registries);
+					egg.set(type, value);
+					CompoundTag saved = probe.savedWith(egg);
+					EntityEdit savedEdit = new EntityEdit(saved, probe, registries);
+					// the value as the studio would store it: every key it knows, defaults too as the lists store them
+					CompoundTag studio = new CompoundTag();
+					EntityEdit studioEdit = new EntityEdit(studio, probe, registries);
+					for (EntityField f : EntityFields.applicable(probe)) {
+						Tag t = savedEdit.stored(f.key());
+						if (t != null) studioEdit.put(f.key(), t.copy());
+					}
+					var shown = probe.preview(studio);
+					if (shown == null || !java.util.Objects.equals(shown.get(type), value)) {
+						report.problems.add(type + " = " + value + ": the Entity Studio can't set this on " + mob);
+						break;
+					}
+					if (seen != null && !studio.equals(seen)) {
+						// this value as component, the one before as data
+						egg.set(net.minecraft.core.component.DataComponents.ENTITY_DATA, net.minecraft.world.item.component.TypedEntityData.of(entity, seen));
+						CompoundTag free = de.cubenation.itemstudio.entity.ItemLook.withoutOverride(type, egg);
+						if (!seen.isEmpty() && (free == null || !java.util.Objects.equals(probe.preview(free, egg).get(type), value))) {
+							report.problems.add(type + ": entity_data with " + seenValue + " wins over " + value + " unnoticed");
+							break;
+						}
+					}
+					seen = studio;
+					seenValue = value;
+				}
+				looks++;
+			}
+		}
+		System.out.println("[fields-test] " + looks + " components about entities checked");
+	}
+
+	/** Every added spawn egg spawns its entity on the server, with the data to start with, and has a picture. */
+	private static void checkEggs(net.minecraft.server.MinecraftServer server, Report report) {
+		var level = server.overworld();
+		var player = server.getPlayerList().getPlayers().getFirst();
+		var pos = player.blockPosition().offset(6, 0, 6);
+		List<EntityType<?>> types = de.cubenation.itemstudio.SpawnEggs.missing();
+		for (EntityType<?> type : types) {
+			report.checked++;
+			String name = BuiltInRegistries.ENTITY_TYPE.getKey(type).getPath();
+			ItemStack egg = de.cubenation.itemstudio.SpawnEggs.egg(type, level.registryAccess());
+			if (de.cubenation.itemstudio.SpawnEggs.icon(type).isEmpty()) report.problems.add("egg " + name + ": no picture");
+			try {
+				var entity = type.spawn(level, egg, player, pos, net.minecraft.world.entity.EntitySpawnReason.SPAWN_ITEM_USE, true, false);
+				if (entity == null) {
+					report.problems.add("egg " + name + ": spawns nothing");
+					continue;
+				}
+				var out = net.minecraft.world.level.storage.TagValueOutput.createWithContext(net.minecraft.util.ProblemReporter.DISCARDING, level.registryAccess());
+				entity.saveWithoutId(out);
+				CompoundTag saved = out.buildResult();
+				CompoundTag wanted = egg.get(net.minecraft.core.component.DataComponents.ENTITY_DATA).copyTagWithoutId();
+				for (String key : wanted.keySet()) {
+					if (!covers(saved.get(key), wanted.get(key))) report.problems.add("egg " + name + "." + key + ": set " + wanted.get(key) + ", entity has " + saved.get(key));
+				}
+				if (entity.isRemoved()) System.out.println("[fields-test] egg " + name + ": gone at once");
+				entity.discard();
+			} catch (RuntimeException e) {
+				report.problems.add("egg " + name + ": " + e);
+			}
+		}
+		// buckets take entity_data as well, and it wins over the component
+		ItemStack bucket = new ItemStack(Items.SALMON_BUCKET);
+		bucket.set(net.minecraft.core.component.DataComponents.SALMON_SIZE, net.minecraft.world.entity.animal.fish.Salmon.Variant.SMALL);
+		CompoundTag large = new CompoundTag();
+		large.putString("type", "large");
+		bucket.set(net.minecraft.core.component.DataComponents.ENTITY_DATA, net.minecraft.world.item.component.TypedEntityData.of(net.minecraft.world.entity.EntityTypes.SALMON, large));
+		((MobBucketItem) Items.SALMON_BUCKET).checkExtraContent(player, level, bucket, pos);
+		var salmon = level.getEntitiesOfClass(net.minecraft.world.entity.animal.fish.Salmon.class, new net.minecraft.world.phys.AABB(pos).inflate(3));
+		if (salmon.size() != 1 || salmon.getFirst().getVariant() != net.minecraft.world.entity.animal.fish.Salmon.Variant.LARGE) {
+			report.problems.add("salmon bucket: entity_data large and component small gave " + salmon.stream().map(x -> x.getVariant().toString()).toList());
+		}
+		salmon.forEach(net.minecraft.world.entity.Entity::discard);
+		System.out.println("[fields-test] " + types.size() + " spawn eggs added: " + types.stream().map(t -> BuiltInRegistries.ENTITY_TYPE.getKey(t).getPath()).toList());
 	}
 
 	/** The mob keeps every key the studio offers for buckets when it is poured out. */
@@ -160,6 +268,37 @@ public class EntityFieldsTest implements FabricClientGameTest {
 
 	/** Items that place an entity and mob buckets still map to an entity type. */
 	private static void checkItems(Report report) {
+		// "+ Add" must be able to start every component with a value
+		var registries = net.minecraft.client.Minecraft.getInstance().level.registryAccess();
+		// the biome of a villager can come from the item and the profession from the entity data
+		ItemStack egg = new ItemStack(Items.VILLAGER_SPAWN_EGG);
+		egg.set(net.minecraft.core.component.DataComponents.VILLAGER_VARIANT, registries.lookupOrThrow(net.minecraft.core.registries.Registries.VILLAGER_TYPE)
+			.getOrThrow(net.minecraft.world.entity.npc.villager.VillagerType.DESERT));
+		CompoundTag job = new CompoundTag();
+		job.putString("profession", "minecraft:farmer");
+		CompoundTag data = new CompoundTag();
+		data.put("VillagerData", job);
+		var villager = (net.minecraft.world.entity.npc.villager.Villager) EntityProbe.of(net.minecraft.world.entity.EntityTypes.VILLAGER).preview(data, egg);
+		if (!villager.getVillagerData().type().is(net.minecraft.world.entity.npc.villager.VillagerType.DESERT)
+			|| !villager.getVillagerData().profession().is(net.minecraft.world.entity.npc.villager.VillagerProfession.FARMER)) {
+			report.problems.add("villager: biome and profession don't show together: " + villager.getVillagerData());
+		}
+		for (var type : BuiltInRegistries.DATA_COMPONENT_TYPE) {
+			if (type.codec() == null) continue;
+			report.checked++;
+			var entry = de.cubenation.itemstudio.ComponentCatalog.getInfo(type);
+			if (entry.descriptionKey() == null) report.problems.add(type + ": no entry in ComponentCatalog");
+			de.cubenation.itemstudio.ComponentCodecHelper.decodeFromSnbt(type, entry.defaultSnbt(), registries).error()
+				.ifPresent(e -> report.problems.add(type + ": the start value " + entry.defaultSnbt() + " is refused: " + e.message()));
+			// components that change the look of a mob are shown on it
+			ItemStack none = new ItemStack(Items.STICK);
+			EntityType<?> mob = de.cubenation.itemstudio.editor.ItemLimits.lookOf(type, none);
+			if (mob == null) continue;
+			String value = entry.defaultSnbt().replace("\"", "");
+			if (!de.cubenation.itemstudio.ui.MobPickerScreen.forComponent(List.of(), type, none, registries).shows(value)) {
+				report.problems.add(type + ": no picture of " + value);
+			}
+		}
 		for (Item item : BuiltInRegistries.ITEM) {
 			ItemStack stack = new ItemStack(item);
 			String id = BuiltInRegistries.ITEM.getKey(item).toString();
@@ -169,6 +308,12 @@ public class EntityFieldsTest implements FabricClientGameTest {
 			if (item instanceof MobBucketItem && EntityFields.bucketType(stack) == null) {
 				report.problems.add(id + ": mob bucket without a known mob");
 			}
+			// what an item has by default works on it
+			stack.getPrototype().forEach(c -> {
+				report.checked++;
+				String warning = de.cubenation.itemstudio.editor.ItemLimits.warning(c.type(), stack);
+				if (warning != null) report.problems.add(id + " has " + c.type() + ", but the editor says: " + warning);
+			});
 		}
 	}
 
@@ -201,6 +346,14 @@ public class EntityFieldsTest implements FabricClientGameTest {
 			.map(k -> ((ResourceKey<?>) k).identifier().toString());
 	}
 
+	private static Tag parse(String snbt) {
+		try {
+			return net.minecraft.nbt.TagParser.parseCompoundFully(snbt);
+		} catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+
 	/** Samples for custom fields whose stored format is fixed; others are reported as not checked. */
 	private static Tag customSample(String key, EntityProbe probe, HolderLookup.Provider registries) {
 		var ops = registries.createSerializationContext(NbtOps.INSTANCE);
@@ -209,6 +362,11 @@ public class EntityFieldsTest implements FabricClientGameTest {
 				ListTag tags = new ListTag();
 				tags.add(StringTag.valueOf("itemstudio_test"));
 				return tags;
+			}
+			case "Variant" -> {
+				if (probe.type() != net.minecraft.world.entity.EntityTypes.TROPICAL_FISH) return null;
+				return net.minecraft.world.entity.animal.fish.TropicalFish.Variant.CODEC.encodeStart(NbtOps.INSTANCE,
+					net.minecraft.world.entity.animal.fish.TropicalFish.COMMON_VARIANTS.get(1)).result().orElse(null);
 			}
 			case "DisabledSlots" -> {
 				return IntTag.valueOf(0x3F3F3F);
@@ -219,11 +377,20 @@ public class EntityFieldsTest implements FabricClientGameTest {
 				pose.put("RightArm", EntityFields.poseTag(EntityFields.POSES[1]).get("RightArm").copy());
 				return pose;
 			}
-			case "DisplayState" -> {
+			case "transformation" -> {
+				return parse("{translation:[-1f,0f,-1f],left_rotation:[0f,0f,0f,1f],scale:[2f,2f,2f],right_rotation:[0f,0f,0f,1f]}");
+			}
+			case "text_opacity" -> {
+				return ByteTag.valueOf((byte) -128);
+			}
+			case "background", "glow_color_override" -> {
+				return IntTag.valueOf(0x80112233);
+			}
+			case "DisplayState", "block_state" -> {
 				return net.minecraft.world.level.block.state.BlockState.CODEC.encodeStart(NbtOps.INSTANCE,
 					net.minecraft.world.level.block.Blocks.STONE.defaultBlockState()).result().orElse(null);
 			}
-			case "Item" -> {
+			case "Item", "item" -> {
 				return ItemStack.CODEC.encodeStart(ops, new ItemStack(Items.DIAMOND)).result().orElse(null);
 			}
 			case "equipment" -> {

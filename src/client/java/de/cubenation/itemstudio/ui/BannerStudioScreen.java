@@ -177,7 +177,7 @@ public class BannerStudioScreen extends StudioScreen {
 				if (p != null) replace(new BannerPatternLayers.Layer(p, current().color()));
 			});
 		form.dropdown("Colour", "Dye colour of this pattern layer.", colorOptions(), layer.color().getSerializedName(),
-			Choices.pretty(layer.color().getSerializedName()), false, e -> {
+			Choices.name(layer.color()), false, e -> {
 				DyeColor c = Choices.findEnum(DyeColor.values(), e.id(), current().color());
 				replace(new BannerPatternLayers.Layer(current().pattern(), c));
 			});
@@ -204,7 +204,7 @@ public class BannerStudioScreen extends StudioScreen {
 	public static List<RegistrySearchList.Entry> colorOptions() {
 		List<RegistrySearchList.Entry> out = new ArrayList<>();
 		for (DyeColor dc : DyeColor.values()) {
-			out.add(RegistrySearchList.Entry.ofColor(dc.getSerializedName(), Choices.pretty(dc.getSerializedName()), dc.getTextureDiffuseColor() & 0xFFFFFF));
+			out.add(RegistrySearchList.Entry.ofColor(dc.getSerializedName(), Choices.name(dc), dc.getTextureDiffuseColor() & 0xFFFFFF));
 		}
 		return out;
 	}
@@ -219,13 +219,12 @@ public class BannerStudioScreen extends StudioScreen {
 	}
 
 	public static String patternName(Holder<BannerPattern> pattern) {
-		String id = Choices.id(pattern);
-		return id.isEmpty() ? "custom" : Choices.pretty(id);
+		return Choices.name(pattern);
 	}
 
 	/** One-line description, e.g. "Black Stripe Bottom". */
 	public static String summary(BannerPatternLayers.Layer layer) {
-		return Choices.pretty(layer.color().getSerializedName()) + " " + patternName(layer.pattern());
+		return layer.description().getString();
 	}
 
 	// ---------------------------------------------------------------- rendering
@@ -240,7 +239,7 @@ public class BannerStudioScreen extends StudioScreen {
 			BannerPreviewRenderer.draw(graphics, flag, baseColor, new BannerPatternLayers(List.copyOf(layers)),
 				previewX, previewY, previewW);
 		}
-		String base = Choices.pretty(baseColor.getSerializedName());
+		String base = Choices.name(baseColor);
 		int bw = this.font.width(base);
 		if (bw <= previewColW) {
 			graphics.text(this.font, base, previewX + previewW / 2 - bw / 2, previewY + previewH + 6, COL_MUTED);

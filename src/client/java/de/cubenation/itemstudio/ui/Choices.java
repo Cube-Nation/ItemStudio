@@ -26,6 +26,8 @@ import java.util.Optional;
 public final class Choices {
 	private static List<RegistrySearchList.Entry> itemCache;
 	private static List<RegistrySearchList.Entry> blockCache;
+	/** Language of the names in the caches. */
+	private static net.minecraft.locale.Language cacheLanguage;
 
 	private Choices() {
 	}
@@ -94,6 +96,30 @@ public final class Choices {
 
 	/** Sound options: pickers given this list open the Sound Studio (waveform and preview) instead of a plain list. */
 	public static final class SoundList extends ArrayList<RegistrySearchList.Entry> {
+		private final java.util.Map<String, Identifier> sounds;
+
+		public SoundList() {
+			this(null);
+		}
+
+		/** @param sounds id of each option to the sound it plays, for options that are not sounds themselves; null = they are */
+		SoundList(java.util.Map<String, Identifier> sounds) {
+			this.sounds = sounds;
+		}
+
+		public java.util.Map<String, Identifier> sounds() {
+			return sounds;
+		}
+	}
+
+	/** The sound that a sound event, goat horn or music disc plays, or null. */
+	public static Identifier soundOf(Object value) {
+		return switch (value) {
+			case net.minecraft.sounds.SoundEvent sound -> sound.location();
+			case net.minecraft.world.item.Instrument horn -> horn.soundEvent().value().location();
+			case net.minecraft.world.item.JukeboxSong song -> song.soundEvent().value().location();
+			case null, default -> null;
+		};
 	}
 
 	public static List<RegistrySearchList.Entry> sounds() {
@@ -105,7 +131,16 @@ public final class Choices {
 		return out;
 	}
 
+	/** The player can change the language while the game runs. */
+	private static void checkLanguage() {
+		if (cacheLanguage == net.minecraft.locale.Language.getInstance()) return;
+		cacheLanguage = net.minecraft.locale.Language.getInstance();
+		itemCache = null;
+		blockCache = null;
+	}
+
 	public static List<RegistrySearchList.Entry> items() {
+		checkLanguage();
 		if (itemCache == null) {
 			List<RegistrySearchList.Entry> out = new ArrayList<>();
 			for (Item item : BuiltInRegistries.ITEM) {
@@ -119,6 +154,7 @@ public final class Choices {
 	}
 
 	public static List<RegistrySearchList.Entry> blocks() {
+		checkLanguage();
 		if (blockCache == null) {
 			List<RegistrySearchList.Entry> out = new ArrayList<>();
 			for (Block block : BuiltInRegistries.BLOCK) {
@@ -130,9 +166,11 @@ public final class Choices {
 		return blockCache;
 	}
 
-	/** All entries of a (built-in or data-driven) registry; paintings as the list that opens the {@link PaintingPickerScreen}. */
+	/** All entries of a (built-in or data-driven) registry; some as lists that open a picker with pictures or sounds. */
 	public static <T> List<RegistrySearchList.Entry> registry(HolderLookup.Provider registries, ResourceKey<? extends Registry<? extends T>> key) {
-		List<RegistrySearchList.Entry> out = key.equals(Registries.PAINTING_VARIANT) ? new PaintingPickerScreen.PaintingList() : new ArrayList<>();
+		List<RegistrySearchList.Entry> out = key.equals(Registries.PAINTING_VARIANT) ? new PaintingPickerScreen.PaintingList()
+			: key.equals(Registries.INSTRUMENT) || key.equals(Registries.JUKEBOX_SONG) ? new SoundList(new java.util.HashMap<>())
+			: key.equals(Registries.DAMAGE_TYPE) ? new DamagePickerScreen.DamageList() : new ArrayList<>();
 		if (registries == null) {
 			return out;
 		}
@@ -140,15 +178,32 @@ public final class Choices {
 		Optional<HolderLookup.RegistryLookup<T>> lookup = (Optional) registries.lookup((ResourceKey) key);
 		lookup.ifPresent(l -> l.listElements().forEach(ref -> {
 			Identifier id = ref.key().identifier();
-			String name = ref.value() instanceof PaintingVariant painting ? GameNames.line(painting) : pretty(id.getPath());
+			String name = ref.value() instanceof PaintingVariant painting ? GameNames.line(painting) : GameNames.of(ref);
 			// the search also finds the id and the name in the player's language
 			String search = name + " " + pretty(id.getPath()) + " " + id + " " + GameNames.entry(key.identifier(), id);
-			RegistrySearchList.Entry entry = new RegistrySearchList.Entry(id.toString(), name, ItemStack.EMPTY, 0, search.toLowerCase(Locale.ROOT));
+			@SuppressWarnings("unchecked")
+			var damage = ref.value() instanceof net.minecraft.world.damagesource.DamageType ? (Holder<net.minecraft.world.damagesource.DamageType>) (Holder<?>) ref : null;
+			String note = damage == null ? null : DamageInfo.effects(damage);
+			RegistrySearchList.Entry entry = new RegistrySearchList.Entry(id.toString(), name, ItemStack.EMPTY, 0, (note == null ? search : search + " " + note).toLowerCase(Locale.ROOT), note);
 			if (out instanceof PaintingPickerScreen.PaintingList paintings && ref.value() instanceof PaintingVariant p) paintings.add(entry, p);
+			else if (out instanceof DamagePickerScreen.DamageList list) list.add(entry, damage);
 			else out.add(entry);
+			if (out instanceof SoundList list) list.sounds.put(entry.id(), soundOf(ref.value()));
 		}));
-		out.sort((a, b) -> a.id().compareTo(b.id()));
-		return out;
+		out.sort((a, b) -> a.displayName().compareToIgnoreCase(b.displayName()));
+		return withPictures(out, registries, key);
+	}
+
+	/** Patterns and trims are picked by their pictures. */
+	private static List<RegistrySearchList.Entry> withPictures(List<RegistrySearchList.Entry> entries, HolderLookup.Provider registries, ResourceKey<?> key) {
+		if (key.equals(Registries.BANNER_PATTERN)) return PictureList.banners(entries, registries.lookupOrThrow(Registries.BANNER_PATTERN));
+		if (key.equals(Registries.DECORATED_POT_PATTERN)) {
+			var patterns = registries.lookupOrThrow(Registries.DECORATED_POT_PATTERN);
+			return PictureList.potSides(entries, "patterns",
+				id -> patterns.get(ResourceKey.create(Registries.DECORATED_POT_PATTERN, Identifier.parse(id))).map(p -> p.value().assetId()).orElse(null));
+		}
+		if (key.equals(Registries.TRIM_MATERIAL) || key.equals(Registries.TRIM_PATTERN)) return TrimPickerScreen.TrimList.sample(entries, registries, key.equals(Registries.TRIM_PATTERN));
+		return entries;
 	}
 
 	/** All tags of a registry, as "#namespace:path" ids. */
@@ -161,7 +216,11 @@ public final class Choices {
 		Optional<HolderLookup.RegistryLookup<T>> lookup = (Optional) registries.lookup((ResourceKey) key);
 		lookup.ifPresent(l -> l.listTags().forEach(named -> {
 			Identifier id = named.key().location();
-			out.add(RegistrySearchList.Entry.of("#" + id, "#" + id.getPath()));
+			// what is in it, as the name alone often says little
+			List<String> names = named.stream().limit(12).map(GameNames::of).toList();
+			String note = (named.size() > 3 ? named.size() + ": " : "") + String.join(", ", names.subList(0, Math.min(3, names.size()))) + (named.size() > 3 ? ", …" : "");
+			out.add(new RegistrySearchList.Entry("#" + id, "#" + id.getPath(), ItemStack.EMPTY, 0,
+				("#" + id + " " + String.join(" ", names)).toLowerCase(Locale.ROOT), names.isEmpty() ? "empty" : note));
 		}));
 		out.sort((a, b) -> a.id().compareTo(b.id()));
 		return out;
@@ -173,6 +232,25 @@ public final class Choices {
 		List<RegistrySearchList.Entry> out = new ArrayList<>(options);
 		out.addAll(tags(registries, key));
 		return out;
+	}
+
+	/** Name to show for an entry, in the player's language if the game has one. */
+	public static String name(Holder<?> holder) {
+		return GameNames.of(holder);
+	}
+
+	/** {@link #name(Holder)} by id; "#tag" stays as it is, unknown ids give a readable form of the id. */
+	public static <T> String name(HolderLookup.Provider registries, ResourceKey<? extends Registry<? extends T>> key, String id) {
+		if (id.startsWith("#")) return shortId(id);
+		Identifier parsed = Identifier.tryParse(id);
+		if (registries == null || parsed == null) return pretty(id);
+		@SuppressWarnings({"unchecked", "rawtypes"})
+		Optional<HolderLookup.RegistryLookup<T>> lookup = (Optional) registries.lookup((ResourceKey) key);
+		return lookup.flatMap(l -> l.listElements().filter(ref -> ref.key().identifier().equals(parsed)).findFirst()).map(GameNames::of).orElseGet(() -> pretty(id));
+	}
+
+	public static String name(net.minecraft.world.item.DyeColor color) {
+		return net.minecraft.locale.Language.getInstance().getOrDefault("color.minecraft." + color.getSerializedName(), pretty(color.getSerializedName()));
 	}
 
 	public static String id(Holder<?> holder) {

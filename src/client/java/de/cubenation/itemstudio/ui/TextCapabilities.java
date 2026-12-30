@@ -72,6 +72,11 @@ public record TextCapabilities(String targetName, Set<Feature> supported, Map<Fe
 			Feature.SPRITE, Feature.KEYBIND, Feature.TRANSLATE, Feature.NEWLINE, Feature.HOVER_CLICK),
 		map(), false, false);
 
+	/** Text display entity: score and selector are resolved when it spawns; nothing reacts to the mouse. */
+	public static final TextCapabilities TEXT_DISPLAY = new TextCapabilities("Text display",
+		EnumSet.complementOf(EnumSet.of(Feature.HOVER_CLICK)),
+		map(Feature.HOVER_CLICK, "Text displays are not interactive: hover and click events are ignored."), false, false);
+
 	/** All lore lines in one text: a line break starts the next lore line. */
 	public static final TextCapabilities LORE = new TextCapabilities("Lore",
 		EnumSet.of(Feature.FORMATTING, Feature.COLOR, Feature.HEX_COLOR, Feature.SHADOW, Feature.FONT,

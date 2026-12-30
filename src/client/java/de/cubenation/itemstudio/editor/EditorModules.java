@@ -842,8 +842,9 @@ public final class EditorModules {
 		}
 	}
 
-	// --- DyeColor (sheep_color, shulker_color, cat_collar, cushion_color) ---
+	// --- DyeColor (sheep_color, shulker_color, cat_collar, wolf_collar, cushion_color) ---
 	private static final class DyeColorModule implements ComponentEditorModule {
+		private static final de.cubenation.itemstudio.ui.EntityPreview view = new de.cubenation.itemstudio.ui.EntityPreview();
 		private DyeColor current = DyeColor.WHITE;
 
 		@Override
@@ -861,8 +862,18 @@ public final class EditorModules {
 			DyeColor[] colors = DyeColor.values();
 			StyledButton[] buttons = new StyledButton[colors.length];
 
-			int cols = 4;
+			// the mob with the chosen color, for components that color one
+			List<RegistrySearchList.Entry> options = java.util.Arrays.stream(colors).map(c -> RegistrySearchList.Entry.of(c.getSerializedName(), c.getSerializedName())).toList();
+			var mobs = de.cubenation.itemstudio.ui.MobPickerScreen.forComponent(options, ctx.type(), ctx.stack().get(), ctx.registries());
+			if (mobs != null) {
+				int previewW = width * 2 / 5;
+				ctx.addWidget().accept(new de.cubenation.itemstudio.ui.ModelWidget(x + width - previewW, y, previewW, Math.max(70, height),
+					(graphics, v, x0, y0, x1, y1) -> mobs.model(current.getSerializedName()).draw(graphics, v, x0, y0, x1, y1), view));
+				width -= previewW + 6;
+			}
+
 			int gap = 4;
+			int cols = Math.max(2, Math.min(4, (width + gap) / (48 + gap)));
 			int bw = Math.max(48, (width - gap * (cols - 1)) / cols);
 			int startY = y + 14;
 

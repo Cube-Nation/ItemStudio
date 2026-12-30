@@ -105,7 +105,7 @@ public final class ColorPickerScreen extends PopupScreen {
 		y += 18 + FIELD_H + 18;
 		DyeColor[] all = DyeColor.values();
 		for (int i = 0; i < all.length; i++) {
-			swatch(x + i * (pw - 16) / all.length, y, dyes.applyAsInt(all[i]) & 0xFFFFFF, Choices.pretty(all[i].getSerializedName()));
+			swatch(x + i * (pw - 16) / all.length, y, dyes.applyAsInt(all[i]) & 0xFFFFFF, Choices.name(all[i]));
 		}
 		if (!hasRecent) return;
 		y += 18;

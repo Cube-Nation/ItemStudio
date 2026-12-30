@@ -22,7 +22,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
-import net.minecraft.world.entity.LivingEntity;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -58,6 +57,8 @@ public class EntityDataStudioScreen extends EntityPreviewStudio {
 		this(parent, registries, type, data, false, (t, d) -> onSave.accept(d));
 	}
 
+	private net.minecraft.world.item.ItemStack item = net.minecraft.world.item.ItemStack.EMPTY;
+
 	/** With {@code typeChangeable}, the General tab starts with a "Spawns" picker and Save reports the chosen type. */
 	public EntityDataStudioScreen(Screen parent, HolderLookup.Provider registries, EntityType<?> type, CompoundTag data, boolean typeChangeable,
 			java.util.function.BiConsumer<EntityType<?>, CompoundTag> onSave) {
@@ -79,6 +80,13 @@ public class EntityDataStudioScreen extends EntityPreviewStudio {
 		this.section = 0;
 	}
 
+	/** The item with the data: its other components (villager/variant, cat/collar …) show in the pictures as well. */
+	public EntityDataStudioScreen item(net.minecraft.world.item.ItemStack stack) {
+		this.item = stack.copy();
+		setData(data);
+		return this;
+	}
+
 	/** Offers only the fields with these keys, with a note at the end of the first tab. */
 	public EntityDataStudioScreen onlyKeys(java.util.Set<String> keys, String note) {
 		this.onlyKeys = keys;
@@ -87,23 +95,22 @@ public class EntityDataStudioScreen extends EntityPreviewStudio {
 		return this;
 	}
 
-	/** All entity types, with their spawn egg as icon where there is one. */
+	/** All entity types; the picker shows them in 3D, or their spawn egg or a fitting item. */
 	public static List<RegistrySearchList.Entry> entityTypeEntries() {
 		List<RegistrySearchList.Entry> out = new ArrayList<>();
 		for (EntityType<?> t : BuiltInRegistries.ENTITY_TYPE) {
 			Identifier id = BuiltInRegistries.ENTITY_TYPE.getKey(t);
 			String name = t.getDescription().getString();
-			net.minecraft.world.item.ItemStack icon = net.minecraft.world.item.SpawnEggItem.byId(t).map(h -> new net.minecraft.world.item.ItemStack(h.value()))
-				.orElseGet(() -> new net.minecraft.world.item.ItemStack(BuiltInRegistries.ITEM.getValue(id)));
+			net.minecraft.world.item.ItemStack icon = de.cubenation.itemstudio.SpawnEggs.icon(t);
 			out.add(icon.isEmpty() ? RegistrySearchList.Entry.of(id.toString(), name) : RegistrySearchList.Entry.ofItem(id.toString(), name, icon));
 		}
 		out.sort((a, b) -> a.displayName().compareToIgnoreCase(b.displayName()));
-		return out;
+		return MobPickerScreen.allTypes(out);
 	}
 
 	private void setData(CompoundTag tag) {
 		this.data = EntityFields.clean(typePath, tag);
-		this.edit = new EntityEdit(this.data, probe, registries);
+		this.edit = new EntityEdit(this.data, probe, registries, item);
 		this.previewDirty = true;
 	}
 
@@ -195,6 +202,16 @@ public class EntityDataStudioScreen extends EntityPreviewStudio {
 		this.init();
 	}
 
+	/** Options that change the look of this kind of mob are shown on it. */
+	private List<RegistrySearchList.Entry> pictures(EntityField f, List<RegistrySearchList.Entry> options, java.util.function.Function<String, Tag> tag) {
+		boolean look = !List.of(EntityFields.GENERAL, EntityFields.LIVING, EntityFields.MOB).contains(f.section())
+			&& !List.of("billboard", "brightness").contains(f.key())
+			&& !f.key().equals("sound_variant") && !f.key().equals("main_hand");
+		// a turned item is only seen with an item in the frame, and a block can be moved without a picture
+		if (f.key().equals("ItemRotation") && !edit.has("Item") || f.key().equals("DisplayOffset")) look = false;
+		return look ? MobPickerScreen.forField(options, edit, f.key(), tag) : options;
+	}
+
 	private void buildField(FormBuilder form, EntityField f) {
 		switch (f.kind()) {
 			case TOGGLE -> {
@@ -222,9 +239,13 @@ public class EntityDataStudioScreen extends EntityPreviewStudio {
 			case CHOICE -> {
 				List<EntityField.Choice> choices = f.choices();
 				List<RegistrySearchList.Entry> opts = new ArrayList<>();
-				opts.add(RegistrySearchList.Entry.of("", "Default"));
+				Tag fromItem = edit.fromItem(f.key());
+				String itemValue = null;
+				for (EntityField.Choice c : choices) if (c.tag().equals(fromItem)) itemValue = c.label();
+				String none = itemValue == null ? "Default" : itemValue + " (from item)";
+				opts.add(itemValue == null ? RegistrySearchList.Entry.of("", none) : edit.keepOption(f.key(), itemValue));
 				String sel = "";
-				String shown = "Default";
+				String shown = none;
 				Tag stored = edit.stored(f.key());
 				for (int i = 0; i < choices.size(); i++) {
 					opts.add(RegistrySearchList.Entry.of(Integer.toString(i), choices.get(i).label()));
@@ -234,7 +255,7 @@ public class EntityDataStudioScreen extends EntityPreviewStudio {
 					}
 				}
 				if (stored != null && sel.isEmpty()) shown = "Custom: " + stored;
-				form.dropdown(f.label(), f.tooltip(), opts, sel, shown, false, e -> {
+				form.dropdown(f.label(), f.tooltip(), pictures(f, opts, id -> id.isEmpty() ? null : choices.get(Integer.parseInt(id)).tag()), sel, shown, false, e -> {
 					if (e.id().isEmpty()) edit.remove(f.key());
 					else edit.put(f.key(), choices.get(Integer.parseInt(e.id())).tag().copy());
 					rebuild();
@@ -242,10 +263,12 @@ public class EntityDataStudioScreen extends EntityPreviewStudio {
 			}
 			case REGISTRY -> {
 				List<RegistrySearchList.Entry> opts = new ArrayList<>();
-				opts.add(RegistrySearchList.Entry.of("", "Default"));
+				String itemValue = edit.fromItem(f.key()) instanceof StringTag s ? Choices.name(registries, f.registry(), s.value()) : null;
+				String none = itemValue == null ? "Default" : itemValue + " (from item)";
+				opts.add(itemValue == null ? RegistrySearchList.Entry.of("", none) : edit.keepOption(f.key(), itemValue));
 				opts.addAll(Choices.registry(registries, f.registry()));
 				String sel = edit.stored(f.key()) instanceof StringTag s ? s.value() : "";
-				form.dropdown(f.label(), f.tooltip(), opts, sel, sel.isEmpty() ? "Default" : Choices.pretty(Choices.shortId(sel)), true, e -> {
+				form.dropdown(f.label(), f.tooltip(), pictures(f, opts, id -> id.isEmpty() ? null : StringTag.valueOf(id)), sel, sel.isEmpty() ? none : Choices.name(registries, f.registry(), sel), true, e -> {
 					if (e.id().isEmpty()) edit.remove(f.key());
 					else edit.put(f.key(), StringTag.valueOf(e.id()));
 					rebuild();
@@ -258,7 +281,7 @@ public class EntityDataStudioScreen extends EntityPreviewStudio {
 					Component current = stored == null ? Component.empty() : net.minecraft.network.chat.ComponentSerialization.CODEC
 						.parse(registries.createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE), stored).result().orElse(Component.empty());
 					Minecraft.getInstance().gui.setScreen(new TextStudioScreen(this, RichTextDocument.itemComponentToMiniMessage(current),
-						TextCapabilities.ITEM_NAME, updated -> {
+						f.key().equals("text") ? TextCapabilities.TEXT_DISPLAY : TextCapabilities.ITEM_NAME, updated -> {
 							Tag tag = updated.getString().isEmpty() ? null : EntityFields.componentEncoder(edit).apply(updated);
 							if (tag == null) edit.remove(f.key());
 							else edit.put(f.key(), tag);
@@ -285,20 +308,22 @@ public class EntityDataStudioScreen extends EntityPreviewStudio {
 
 	@Override
 	protected Entity createPreview() {
-		return probe.preview(data);
+		return edit.preview();
 	}
 
 	@Override
-	protected int previewScale(LivingEntity living) {
-		float size = Math.max(living.getBbHeight(), living.getBbWidth() * 1.2f);
-		return (int) Math.max(4, Math.min(80, Math.min((contentH - 34) / Math.max(0.5f, size) * 0.75f,
-			(previewW - 12) / Math.max(0.9f, living.getBbWidth() * 1.8f))));
+	protected float previewScale(Entity entity) {
+		return Math.min(80, EntityPreview.Bounds.of(entity).scale(previewW - 8, contentH - 20));
 	}
 
 	@Override
-	protected void drawNoPreview(GuiGraphicsExtractor graphics, Entity preview) {
-		String msg = preview == null ? "No preview" : "Preview only for mobs";
-		graphics.centeredText(this.font, FormBuilder.cut(this.font, msg, previewW - 6), previewX + previewW / 2, contentY + contentH / 2 - 4, COL_MUTED);
+	protected float previewMiddle(Entity entity) {
+		return EntityPreview.Bounds.of(entity).middle();
+	}
+
+	@Override
+	protected void drawNoPreview(GuiGraphicsExtractor graphics) {
+		graphics.centeredText(this.font, FormBuilder.cut(this.font, "No preview", previewW - 6), previewX + previewW / 2, contentY + contentH / 2 - 4, COL_MUTED);
 	}
 
 	@Override

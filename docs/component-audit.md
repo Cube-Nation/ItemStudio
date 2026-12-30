@@ -25,8 +25,8 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 | `trim` | Pattern + Material (Registries) | 🟡 Cycle-Buttons, Weiterschalten funktionierte nur einmal | ✅ Dropdowns mit Bildern (`TrimPickerScreen`: jede Möglichkeit am getragenen Rüstungsteil), drehbare Vorschau des Items; ohne sichtbare Rüstung ein Hinweis |
 | `custom_model_data` | floats / flags / strings / colors | 🔶 | 📘 Studio mit 4 Tabs, Index pro Eintrag, Farb-Swatches |
 | `attack_animation`, `interact_animation` | Typ (Enum) + Dauer | 🔶 (neu in 26.x) | ✅ |
-| `provides_trim_material`, `provides_pottery_pattern`, `instrument`, `jukebox_playable`, `break_sound`, `damage_type`, `note_block_sound` | ein Registry-Eintrag | 🔶 (außer `note_block_sound`) | ✅ generisches Registry-Dropdown; Sounds öffnen das Sound Studio (siehe unten) |
-| Entity-Varianten (`*_variant`, `*_color`, `*_collar`) | Registry-Eintrag bzw. Enum | 🟡 nur Farben | ✅ Registry-/Enum-Dropdown |
+| `provides_trim_material`, `provides_pottery_pattern`, `instrument`, `jukebox_playable`, `break_sound`, `damage_type`, `note_block_sound` | ein Registry-Eintrag | 🔶 (außer `note_block_sound`) | ✅ generisches Registry-Dropdown, Muster und Trim-Material mit Bildern (`PictureList`, `TrimPickerScreen`) und dem gewählten Bild daneben; `instrument`, `jukebox_playable` und `break_sound` abspielbar im Editor (`InlineSound`) und in der Auswahl (Sound Studio); `damage_type` zeigt Wirkung und Todesnachricht (`DamageInfo`), Auswahl als Tabelle mit Filter (`DamagePickerScreen`); Sounds öffnen das Sound Studio (siehe unten) |
+| Entity-Varianten (`*_variant`, `*_color`, `*_collar`) | Registry-Eintrag bzw. Enum | 🟡 nur Farben | ✅ Auswahl mit 3D-Bildern des Mobs (`MobPickerScreen`), Vorschau neben dem Feld; ebenso im Entity Studio (Varianten, Farben, Villager-Berufe) |
 
 ## Gameplay
 
@@ -86,13 +86,13 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 | `bundle_contents` | 🔶 | 📘 Studio als Liste mit Füllstand x/64 und Warnung bei nicht erlaubten Items |
 | `container_loot` | 🔶 | ✅ Loot-Tabellen-Dropdown (Truhen zuerst), Seed, Zufalls-Seed |
 | `recipes` | 🔶 | ✅ Liste mit ×, Hinzufügen per Item-ID oder eigener Rezept-ID |
-| `pot_decorations` | 🔶 (Vorlage war ungültig) | ✅ vier Seiten mit Scherben-Dropdown |
+| `pot_decorations` | 🔶 (Vorlage war ungültig) | ✅ vier Seiten mit Scherben-Auswahl in Bildern |
 | `lodestone_tracker` | 🔶 | ✅ Ziel an/aus, Dimension, X/Y/Z, „Use my position“, Lodestone nötig |
 | `map_decorations` | 🔶 | ✅ Map Marker Studio: Markerliste, Details, große Karte (echtes Kartenbild, wenn geladen), Icon-Palette (aufs Feld ziehen = neuer Marker), Ziehen, Mausrad dreht, Rechtsklick-Menü, Pfeiltasten/Entf/Strg+D/R. Mehrfachauswahl: Strg/Shift+Klick (Karte und Liste), Rahmen ziehen, Strg+A; Ziehen, Drehen, Icon, Duplizieren, Entfernen und Pfeiltasten wirken auf alle. Marker, die nur auf der Server-Karte stehen (der Server übernimmt Item-Marker nur per neuem Namen und räumt bis zum Neustart nie auf), werden halb durchsichtig mit orangem Rahmen gezeigt; Rechtsklick kopiert sie aufs Item. Kartenmitte: der Server schickt sie dem Client nie (Client-Kartendaten sagen immer 0,0), daher wird sie rückwärts aus Icons mit bekannter Weltposition errechnet (eigenes Spieler-Icon, Rahmen-Icon eines geladenen Item Frames mit der Karte, vom Server übernommene Item-Marker per Abstimmung; Ergebnis muss aufs Kartenraster passen), im Einzelspieler direkt aus den Welt-Kartendaten gelesen und pro Welt/Server + Karten-ID in der Config gemerkt. Sonst Schätzung (Marker bzw. Spielerposition). Infozeile zeigt ✔ exakt / ⚠ geschätzt / ✎ selbst gesetzt mit Quelle; Menü „Map centre“ (Studio-Knopf und Rechtsklick): eigene Kartenzelle, eine Karte nach N/S/W/O, Maßstab (ohne Kartenbild), Einstellung vergessen, Marker außerhalb um ganze Kartenbreiten auf die Karte holen. Inline: kleine Karte mit denselben Gesten |
 | `lock` | 🔶 | ✅ Schlüssel-Item und exakter Name; weitere Bedingungen bleiben erhalten |
 | `map_id` | 🔶 | ✅ Zahlenfeld (statt SNBT), Dropdown „Known maps“ (alle Karten, die der Client empfangen hat, mit Maßstab/Dimension/gesperrt), Kartenbild-Vorschau |
 | `block_state` | 🔶 | ✅ ein Dropdown pro Eigenschaft des Blocks des Items („Default (…)“ = nicht gesetzt); unbekannte Einträge mit Entfernen-Knopf |
-| `provides_banner_patterns` | 🔶 | ✅ HolderSet-Editor (Tag oder Liste von Mustern) |
+| `provides_banner_patterns` | 🔶 | ✅ gewählte Muster als Bilder, Popup mit Mehrfachauswahl (keine Tags in der Oberfläche) |
 | `sign_text_front`, `sign_text_back` | 🔶 | ✅ vier Zeilen (mit Text-Studio-Knopf), Textfarbe, Leuchten; neu im Katalog. Live-Vorschau als echtes Schild (`SignPreview`: GUI-Textur der Holzart, auch hängend, Zeilenbreite 90/60 px, Farbe und Leuchtrand wie im Spiel, Klick-Ziel). „Edit all lines“ öffnet alle vier Zeilen in einem Text Studio (Formatierung, Klick-Events), Schild-Vorschau in der Seitenspalte |
 | `bees`, `debug_stick_state` | 🔶 | 🔶 bewusst SNBT (`bees` enthält entity_data; Debug-Stick-Zustand ist selten) |
 
@@ -138,7 +138,8 @@ Kacheln für häufige Ziele. Jede schreibt alle nötigen Komponenten auf einmal 
   - Krug `pot_decorations`, Wissensbuch `recipes`
   - Blöcke werden über den Code des Spiels gefiltert, nicht über Item-Listen: eine Probe-Block-Entity pro Item zeigt, welche Komponenten der gesetzte Block liest. `container` (Container-Blöcke, Krug, Bücherregal, Lagerfeuer, Regal), `container_loot` (RandomizableContainer), `lock` (BaseContainerBlockEntity), `sign_text_front`/`_back` (SignBlock, auch hängende Schilder), `block_state` (alle Block-Items mit Eigenschaften, steht als letzte Kachel)
   - Bündel `bundle_contents`, Armbrust `charged_projectiles`, Karte `map_id`, Spielerkopf `note_block_sound`, Schild `base_color`, Gemälde `painting_variant` (Popup `PaintingPickerScreen` mit Bildern, Suche nach Titel, Künstler und Größe)
-  - Eimer: Axolotl `axolotl_variant`, Tropenfisch `tropical_fish_pattern`/`_base_color`/`_pattern_color`, Lachs `salmon_size`
+  - Eimer: Axolotl `axolotl_variant`, Tropenfisch `tropical_fish_pattern`/`_base_color`/`_pattern_color`, Lachs `salmon_size` (auch auf den Spawn-Eiern)
+  - Spawn-Eier: alle Varianten, Farben, Halsbänder und Stimmen des Mobs (`cat/variant`, `wolf/collar`, `cow/sound_variant` …), Kissen `cushion/color`
   - Nur wenn als Standard vorhanden: Ziegenhorn `instrument`, Schallplatte `jukebox_playable`, Bannervorlage `provides_banner_patterns`, Scherbe `provides_pottery_pattern`, Trim-Material `provides_trim_material`
   - Neue Katalog-Vorlagen mit gültigen Startwerten für die Varianten-Kacheln
   - Spawn-Eier („Spawned Mob“), Rüstungsständer, Rahmen, Boote/Minecarts („Vehicle“) und andere platzierte Entities wie Gemälde und Kissen („Placed Entity“) öffnen direkt das Entity Studio; immer nur die Kachel, die zum Item passt.
@@ -159,6 +160,10 @@ Ersetzt jede Sound-Auswahl (alle Listen aus `Choices.sounds()`, erkannt am Typ `
 
 ## Entity Studio (`ui/EntityDataStudioScreen`, Paket `entity`)
 
+- Zusätzliche Spawn-Eier (`SpawnEggs`, Einstellung „All spawn eggs“) am Ende des Creative-Tabs für jede beschwörbare Entity ohne eigenes Ei: Hühner-Eier mit anderem `entity_data` und `item_name`, funktionieren also auch ohne die Mod. Displays haben einen Startinhalt. Was ein Ei wirklich spawnt, steht klein in der Ecke (`SpawnEggPictureMixin`, auch bei selbst geänderten Eiern); die ID der Entity zeigt der Tooltip unter dem Namen (nicht als Lore gespeichert); die Suche findet sie über die Entity-ID (`block_display`), nicht als „chicken“.
+- Auswahl der Entity („Spawns“, `MobPickerScreen.allTypes`): jede Entity als drehbares 3D-Bild, gezeichnet wird nur das Sichtbare; was das Spiel nicht zeichnet (Marker, Interaction, Blitz, Magierzähne …), zeigt sein Icon.
+- Eigene Felder für Block-, Item- und Text-Displays (Tabs Display: Inhalt, Texthintergrund, Deckkraft; Transform: Ausrichtung zum Spieler, Größe, Drehung, Versatz – Blöcke wachsen und drehen sich um ihre Mitte; Effects: Licht, Leuchtfarbe, Schatten, Sichtweite, weiche Bewegung), Interaction und gezündetes TNT. Text Displays können alles aus Text Studio außer Klick und Hover; Score und Selector löst der Server beim Spawnen auf.
+
 Formular für `entity_data` mit Tabs pro Bereich und 3D-Vorschau rechts (Drehen und Kippen per Ziehen um die Körpermitte, Doppelklick setzt zurück; liest die Maustaste auch direkt über SDL, falls andere Mods die Zieh-Ereignisse abfangen). Bei Spawn-Eiern wählt „Spawns“ den Typ. Felder stehen als Tabelle in `EntityFields`; ob ein Feld passt, entscheidet eine Probe-Entity des Typs (`EntityProbe`), die auch die echten Standardwerte liefert. Gespeichert werden nur Werte, die vom Standard abweichen; Auswahlfelder haben „Default“ (Schlüssel entfernt, das Spiel entscheidet beim Spawnen).
 
 - Allgemein: Name (Text Studio), Name immer sichtbar, Leuchten, Lautlos, Ohne Schwerkraft, Unverwundbar, Brennt optisch, Tags, Blickrichtung (Mobs)
@@ -168,7 +173,8 @@ Formular für `entity_data` mit Tabs pro Bereich und 3D-Vorschau rechts (Drehen 
 - Rahmen: Item (Item-Feld), Drehung, Unsichtbar, Fixiert, Drop-Chance
 - Mannequin: Profil (gleiches Formular wie Spielerkopf, `ProfileForm`; ein neuer Besitzer ersetzt auch einen eingefügten Skin), Skin-Teile, Haupthand, Pose, Unbeweglich, Beschreibung. Der Skin lädt auch in der Vorschau (Mixin `ClientMannequinMixin`, weil Vorschau-Entities nie ticken)
 - Minecart: Block im Wagen (über den Codec des Spiels gespeichert, 26.3 heißt der Schlüssel `id` statt `Name`), Blockhöhe, TNT-Zündzeit und Sprengkraft
-- Varianten: Wolf, Katze, Schwein, Kuh, Huhn, Frosch, Zombie-Nautilus, Schaf, Pferd, Lama, Papagei, Axolotl, Kaninchen, Fuchs, Mooshroom, Panda, Schleim/Magmawürfel, Creeper, Dorfbewohner, Shulker, Ziege, Schneegolem, Eisengolem
+- Varianten: Wolf, Katze, Schwein, Kuh, Huhn, Frosch, Zombie-Nautilus, Schaf, Pferd, Lama, Papagei, Axolotl, Kaninchen, Fuchs, Mooshroom, Panda, Schleim/Magmawürfel, Creeper, Dorfbewohner, Shulker, Ziege, Schneegolem, Eisengolem, Lachs (Größe), Tropenfisch (Muster und beide Farben), Gemälde, Kissen. Damit hat jede Varianten-Komponente ein Feld (Test `checkLooks` in `EntityFieldsTest`); ist nur die Komponente gesetzt, zeigt das Feld ihren Wert mit „(from item)“ und die Auswahl beginnt mit der eigenen Zeile „Keep from item: …“.
+- Varianten-Komponenten auf passenden Items haben oben einen breiten Knopf „Open Entity Studio…“. `entity_data` wird nach den Komponenten angewendet und gewinnt; setzt es einen anderen Wert, entfernt ein gelber Knopf ihn dort (`ItemLook`)
 - Regressionstest nach Minecraft-Updates: `EntityFieldsTest` (`runClientGameTest -Pshots=fields`) setzt jedes Feld auf jedem Typ, lädt und speichert die Entity und meldet Werte, die nicht zurückkommen.
 - Beim Speichern entfernt: `Pos`, `Motion`, `UUID`, `Passengers`; bei Rahmen/Gemälde `block_pos`/`Facing`/`facing`, beim Rüstungsständer `Rotation` (sonst wird die Entity verschoben oder gar nicht platziert).
 
@@ -215,3 +221,9 @@ Alle Stellen mit Itemstacks bedienen sich gleich, wie das Kreativ-Inventar: Cont
 - `bees` (könnte das Entity Studio nutzen), `debug_stick_state`. `map_post_processing` ist nicht speicherbar (nur Netzwerk), daher kein Editor. `map_color` gibt es in 26.3 nicht mehr.
 - Potion Studio: der versteckte Effekt (`hidden_effect`) einer `MobEffectInstance` geht beim Bearbeiten verloren (war vorher auch so).
 - Nichts davon wurde im Spiel getestet, nur kompiliert.
+
+## Hinweis bei unpassenden Items
+
+Viele Komponenten liest das Spiel nur bei bestimmten Items (Klasse des Items, Block, Entity oder Tag). `ItemLimits` kennt sie und
+zeigt über dem Editor einen gelben Hinweis, wenn die Komponente auf dem Item nichts bewirkt. `-Pshots=fields` prüft, dass kein
+Item für seine eigenen Standard-Komponenten einen Hinweis bekommt.

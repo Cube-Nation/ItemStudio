@@ -335,7 +335,7 @@ final class GearSetups {
 			if (!durability.unbreakable()) {
 				form.toggle("Damaged when hit", "Loses durability when the wearer takes damage.", damageOnHurt, v -> damageOnHurt = v);
 			}
-			form.toggle("Swap by right-click", "Right-click in hand swaps it with the worn item.", swappable, v -> swappable = v);
+			form.toggle("Swap from the hand", HelpText.withKeys("Using it in the hand ({use}) swaps it with the worn item."), swappable, v -> swappable = v);
 			form.heading("Enchanting & repair");
 			er.build(form, ctx);
 		}
@@ -456,7 +456,7 @@ final class GearSetups {
 
 		@Override
 		public String note() {
-			return "Works on any item. Picking a type also sets its right-click: axes strip logs, hoes till, shovels make paths.";
+			return "Works on any item. Picking a type also sets what it does to blocks when used: axes strip logs, hoes till, shovels make paths.";
 		}
 
 		@Override

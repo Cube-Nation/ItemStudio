@@ -275,16 +275,16 @@ public class PoseScreen extends EntityPreviewStudio {
 
 	@Override
 	protected Entity createPreview() {
-		return edit.probe().preview(previewData());
+		return edit.with(previewData()).preview();
 	}
 
 	@Override
-	protected int previewScale(LivingEntity living) {
+	protected float previewScale(Entity living) {
 		return (int) Math.max(8, Math.min(90, Math.min((contentH - 18) * 0.75f / Math.max(0.5f, living.getBbHeight()), (previewW - 12) / 1.6f)));
 	}
 
 	@Override
-	protected void drawNoPreview(GuiGraphicsExtractor graphics, Entity preview) {
+	protected void drawNoPreview(GuiGraphicsExtractor graphics) {
 		graphics.centeredText(this.font, "No preview", previewX + previewW / 2, contentY + contentH / 2, COL_MUTED);
 	}
 }

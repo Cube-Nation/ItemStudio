@@ -10,7 +10,7 @@ import net.minecraft.world.entity.decoration.ArmorStand;
 import net.minecraft.world.item.ItemStack;
 
 /** A piece of armor as it looks when worn, without the one wearing it: an invisible armor stand has it on. */
-public final class WornArmor {
+public final class WornArmor implements EntityPreview.Model {
 	private final ArmorStand stand;
 	private final EquipmentSlot slot;
 	private boolean failed;
@@ -42,6 +42,7 @@ public final class WornArmor {
 	}
 
 	/** Draws the piece as large as it fits, also while it is turned. */
+	@Override
 	public void draw(GuiGraphicsExtractor graphics, EntityPreview view, int x0, int y0, int x1, int y1) {
 		if (failed) return;
 		// middle of the piece on the body and the room it takes, both in blocks

@@ -87,6 +87,27 @@ public final class HelpText {
 		return english().getOrDefault(key.getName(), shown);
 	}
 
+	/**
+	 * Puts the player's keys into a text: {attack} and {use} become "left-click" and "right-click", or for example
+	 * "the G key" if the player has set another one.
+	 */
+	public static String withKeys(String text) {
+		if (!text.contains("{attack}") && !text.contains("{use}")) return text;
+		var options = net.minecraft.client.Minecraft.getInstance().options;
+		return text.replace("{attack}", press(options.keyAttack)).replace("{use}", press(options.keyUse));
+	}
+
+	private static String press(net.minecraft.client.KeyMapping mapping) {
+		if (mapping.isUnbound()) return "no key set";
+		String id = net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper.getBoundKeyOf(mapping).getName();
+		return switch (id) {
+			case "key.mouse.left" -> "left-click";
+			case "key.mouse.right" -> "right-click";
+			case "key.mouse.middle" -> "middle-click";
+			default -> id.startsWith("key.mouse.") ? key(mapping) : "the " + key(mapping) + " key";
+		};
+	}
+
 	/** A message of the game in English, whatever language the game is set to. */
 	public static String english(com.mojang.brigadier.Message message) {
 		if (message instanceof Component c && c.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents t) {

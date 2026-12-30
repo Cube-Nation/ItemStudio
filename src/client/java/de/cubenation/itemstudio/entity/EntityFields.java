@@ -1,5 +1,6 @@
 package de.cubenation.itemstudio.entity;
 
+import com.mojang.math.Transformation;
 import com.mojang.serialization.Codec;
 import de.cubenation.itemstudio.editor.RegistrySearchList;
 import de.cubenation.itemstudio.entity.EntityField.Choice;
@@ -8,6 +9,7 @@ import de.cubenation.itemstudio.ui.Choices;
 import de.cubenation.itemstudio.ui.FormBuilder;
 import de.cubenation.itemstudio.ui.ProfileForm;
 import de.cubenation.itemstudio.ui.StyledButton;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -26,6 +28,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.StringRepresentable;
 import net.minecraft.world.entity.AgeableMob;
+import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attribute;
@@ -34,6 +37,8 @@ import net.minecraft.world.entity.animal.cow.MushroomCow;
 import net.minecraft.world.entity.animal.equine.Llama;
 import net.minecraft.world.entity.animal.equine.Markings;
 import net.minecraft.world.entity.animal.equine.Variant;
+import net.minecraft.world.entity.animal.fish.Salmon;
+import net.minecraft.world.entity.animal.fish.TropicalFish;
 import net.minecraft.world.entity.animal.fox.Fox;
 import net.minecraft.world.entity.animal.panda.Panda;
 import net.minecraft.world.entity.animal.parrot.Parrot;
@@ -41,13 +46,18 @@ import net.minecraft.world.entity.animal.rabbit.Rabbit;
 import net.minecraft.world.entity.monster.piglin.Piglin;
 import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.item.DyeColor;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.state.BlockState;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -61,6 +71,9 @@ public final class EntityFields {
 	public static final String GENERAL = "General";
 	public static final String LIVING = "Living";
 	public static final String MOB = "Mob";
+	public static final String DISPLAY = "Display";
+	public static final String TRANSFORM = "Transform";
+	public static final String LOOK = "Effects";
 
 	private static final Predicate<EntityProbe> ALL = p -> true;
 	private static final Predicate<EntityProbe> IS_LIVING = p -> p.is(LivingEntity.class);
@@ -159,7 +172,7 @@ public final class EntityFields {
 		f.add(toggle(GENERAL, "Invulnerable", "Invulnerable", "Takes no damage except from players in creative mode and /kill.", ALL));
 		f.add(toggle(GENERAL, "HasVisualFire", "Looks on fire", "Shows fire without burning.", ALL));
 		f.add(custom(GENERAL, "Tags", "Scoreboard tags, for commands like @e[tag=…].", ALL, EntityFields::tags));
-		f.add(choice(GENERAL, "Rotation", "Facing", "Direction the mob faces when spawned. Default: random.", IS_MOB, () -> List.of(
+		f.add(choice(GENERAL, "Rotation", "Facing", "Direction it faces when spawned. Default: random.", IS_MOB.or(p -> p.is(Display.class)), () -> List.of(
 			new Choice("South", rotation(0)), new Choice("West", rotation(90)), new Choice("North", rotation(180)), new Choice("East", rotation(-90)))));
 
 		// ---- Living
@@ -195,7 +208,7 @@ public final class EntityFields {
 		// ---- Item frame
 		String frame = "Item frame";
 		Predicate<EntityProbe> isFrame = type("item_frame", "glow_item_frame");
-		f.add(custom(frame, "Item", "Item shown in the frame.", isFrame, EntityFields::frameItem));
+		f.add(custom(frame, "Item", "Item shown in the frame.", isFrame, itemField("Item", "Item shown in the frame (one item; it keeps all its components).")));
 		f.add(choice(frame, "ItemRotation", "Item rotation", "Rotation of the item in 45° steps.", isFrame, () -> {
 			List<Choice> out = new ArrayList<>();
 			for (int i = 0; i < 8; i++) out.add(new Choice(i * 45 + "°", ByteTag.valueOf((byte) i)));
@@ -223,7 +236,7 @@ public final class EntityFields {
 		// ---- Minecart (AbstractMinecart, MinecartTNT)
 		String cart = "Minecart";
 		Predicate<EntityProbe> isCart = p -> p.is(net.minecraft.world.entity.vehicle.minecart.AbstractMinecart.class);
-		f.add(custom(cart, "DisplayState", "Block shown inside the minecart; any block works.", isCart, EntityFields::minecartBlock));
+		f.add(custom(cart, "DisplayState", "Block shown inside the minecart; any block works.", isCart, blockField("DisplayState", "Block inside", "Block shown inside the minecart; any block works. Default: the minecart's own (chest, hopper, …).")));
 		f.add(choice(cart, "DisplayOffset", "Block height", "How high the block sits, in pixels. Only used with a custom block.", isCart, () -> {
 			List<Choice> out = new ArrayList<>();
 			for (int px : new int[]{-8, 0, 2, 4, 6, 8, 10, 12, 16, 24}) out.add(new Choice(px + " px" + (px == 6 ? " (normal)" : ""), IntTag.valueOf(px)));
@@ -232,6 +245,48 @@ public final class EntityFields {
 		f.add(number(cart, "fuse", "Lit fuse", "Ticks until it explodes after being placed (20 = 1 s). -1 = not lit, explodes only when activated.",
 			type("tnt_minecart"), Kind.INT, -1, 2000));
 		f.add(number(cart, "explosion_power", "Explosion power", "Strength of the explosion (normal: 4).", type("tnt_minecart"), Kind.FLOAT, 0, 128));
+
+		// ---- Displays (Display and its three kinds)
+		Predicate<EntityProbe> isDisplay = p -> p.is(Display.class);
+		Predicate<EntityProbe> isText = p -> p.is(Display.TextDisplay.class);
+		f.add(custom(DISPLAY, "block_state", "Block that is shown; any block works.", p -> p.is(Display.BlockDisplay.class),
+			blockField("block_state", "Block", "Block that is shown; any block works. Without one nothing is visible.")));
+		f.add(custom(DISPLAY, "item", "Item that is shown.", p -> p.is(Display.ItemDisplay.class),
+			itemField("item", "Item that is shown (it keeps all its components). Without one nothing is visible.")));
+		f.add(choice(DISPLAY, "item_display", "Shown like", "How the item is held: like in an item frame, on the ground, in a hand …", p -> p.is(Display.ItemDisplay.class),
+			codecChoices(ItemDisplayContext.CODEC, ItemDisplayContext.values())));
+		f.add(text(DISPLAY, "text", "Text", "Text that is shown, also with several lines.", isText));
+		f.add(choice(DISPLAY, "alignment", "Alignment", "Where lines of different length start.", isText, codecChoices(Display.TextDisplay.Align.CODEC, Display.TextDisplay.Align.values())));
+		f.add(number(DISPLAY, "line_width", "Line width", "Longer lines are wrapped, in pixels of the font (normal: 200).", isText, Kind.INT, 1, 10000));
+		f.add(custom(DISPLAY, "background", "Box behind the text.", isText, EntityFields::textBackground));
+		f.add(toggle(DISPLAY, "default_background", "Chat background", "Uses the background each player has set for the chat instead of the one above.", isText));
+		f.add(custom(DISPLAY, "text_opacity", "How solid the text is.", isText, EntityFields::textOpacity));
+		f.add(toggle(DISPLAY, "shadow", "Text shadow", "Shadow like in the chat.", isText));
+		f.add(toggle(DISPLAY, "see_through", "See through walls", "The text is visible through blocks.", isText));
+		f.add(choice(TRANSFORM, "billboard", "Turns to player", "Whether it always faces whoever looks at it. Default: no.", isDisplay, () -> List.of(
+			new Choice("No", StringTag.valueOf("fixed")), new Choice("Fully", StringTag.valueOf("center")),
+			new Choice("Left and right", StringTag.valueOf("vertical")), new Choice("Up and down", StringTag.valueOf("horizontal")))));
+		f.add(custom(TRANSFORM, "transformation", "Size, rotation and offset.", isDisplay, EntityFields::displayTransformation));
+		f.add(choice(LOOK, "brightness", "Light", "Default: as bright as its surroundings.", isDisplay, () -> List.of(
+			new Choice("Always bright", light(15)), new Choice("Dim", light(7)), new Choice("Dark", light(0)))));
+		f.add(custom(LOOK, "glow_color_override", "Color of the outline.", isDisplay, EntityFields::glowColor));
+		f.add(number(LOOK, "view_range", "View range", "How far away it is visible (1 = normal, 2 = twice as far).", isDisplay, Kind.FLOAT, 0, 128));
+		f.add(number(LOOK, "shadow_radius", "Shadow size", "Radius of the shadow on the ground (0 = none).", isDisplay, Kind.FLOAT, 0, 64));
+		f.add(number(LOOK, "shadow_strength", "Shadow strength", "How dark the shadow is (1 = normal).", isDisplay, Kind.FLOAT, 0, 64));
+		f.add(number(LOOK, "teleport_duration", "Smooth teleport", "Ticks it glides to a new place when a command teleports it (0 = jumps, 20 = 1 s).", isDisplay, Kind.INT, 0, 59));
+		f.add(number(LOOK, "interpolation_duration", "Smooth changes", "Ticks a later change of size, rotation or colors by command takes (0 = at once, 20 = 1 s).", isDisplay, Kind.INT, 0, 72000));
+
+		// ---- Interaction
+		String inter = "Interaction";
+		f.add(number(inter, "width", "Width", "Width of the invisible hitbox in blocks.", type("interaction"), Kind.FLOAT, 0, 64));
+		f.add(number(inter, "height", "Height", "Height of the invisible hitbox in blocks.", type("interaction"), Kind.FLOAT, 0, 64));
+		f.add(toggle(inter, "response", "Hand swings", "The player's hand swings when clicking it.", type("interaction")));
+
+		// ---- TNT
+		String tnt = "Primed TNT";
+		f.add(custom(tnt, "block_state", "Block the TNT looks like.", type("tnt"), blockField("block_state", "Looks like", "Any block. Default: TNT.")));
+		f.add(number(tnt, "fuse", "Fuse (ticks)", "Ticks until it explodes (20 = 1 s, normal: 80).", type("tnt"), Kind.SHORT, 0, 32767));
+		f.add(number(tnt, "explosion_power", "Explosion power", "Strength of the explosion (normal: 4).", type("tnt"), Kind.FLOAT, 0, 128));
 
 		// ---- Variants of popular mobs (section named after the mob)
 		f.add(registry("variant", "Variant", "wolf", Registries.WOLF_VARIANT));
@@ -271,6 +326,10 @@ public final class EntityFields {
 		f.add(registry("VillagerData.profession", "Profession", "zombie_villager", Registries.VILLAGER_PROFESSION));
 		f.add(registry("VillagerData.type", "Biome type", "zombie_villager", Registries.VILLAGER_TYPE));
 		f.add(choice("Color", "Color", "shulker", dyes(false)));
+		f.add(choice("type", "Size", "salmon", codecChoices(Salmon.Variant.CODEC, Salmon.Variant.values())));
+		f.add(custom(variantSection("tropical_fish"), "Variant", "Pattern and its two colors.", type("tropical_fish"), EntityFields::tropicalFish));
+		f.add(registry("variant", "Picture", "painting", Registries.PAINTING_VARIANT));
+		f.add(choice("color", "Color", "cushion", codecChoices(DyeColor.CODEC, DyeColor.values())));
 		f.add(toggle(variantSection("goat"), "HasLeftHorn", "Left horn", "Has its left horn.", type("goat")));
 		f.add(toggle(variantSection("goat"), "HasRightHorn", "Right horn", "Has its right horn.", type("goat")));
 		f.add(toggle(variantSection("goat"), "IsScreamingGoat", "Screaming goat", "Uses the screaming sounds.", type("goat")));
@@ -469,26 +528,69 @@ public final class EntityFields {
 	private static void horseVariant(FormBuilder form, EntityEdit edit, Runnable changed, Runnable rebuild) {
 		boolean set = edit.has("Variant");
 		int v = set ? ((NumericTag) edit.stored("Variant")).intValue() : 0;
+		String itemValue = edit.fromItem("Variant") instanceof NumericTag n ? nameOf(Variant.byId(n.intValue() & 0xFF)) : null;
+		String none = itemValue == null ? "Random" : itemValue + " (from item)";
 		Variant color = Variant.byId(v & 0xFF);
 		Markings markings = Markings.byId((v >> 8) & 0xFF);
 		List<RegistrySearchList.Entry> colors = new ArrayList<>();
-		colors.add(RegistrySearchList.Entry.of("", "Random"));
+		colors.add(itemValue == null ? RegistrySearchList.Entry.of("", none) : edit.keepOption("Variant", itemValue));
 		for (Variant c : Variant.values()) colors.add(RegistrySearchList.Entry.of(Integer.toString(c.getId()), nameOf(c)));
 		List<RegistrySearchList.Entry> marks = new ArrayList<>();
 		for (Markings m : Markings.values()) marks.add(RegistrySearchList.Entry.of(Integer.toString(m.getId()), Choices.pretty(m.name().toLowerCase(Locale.ROOT))));
-		form.dropdown("Coat", "Coat color. Random = as the game decides.", colors, set ? Integer.toString(color.getId()) : "",
-			set ? nameOf(color) : "Random", false, e -> {
+		form.dropdown("Coat", "Coat color. Random = as the game decides.", de.cubenation.itemstudio.ui.MobPickerScreen.forField(colors, edit, "Variant",
+			id -> id.isEmpty() ? null : IntTag.valueOf(Integer.parseInt(id) | (markings.getId() << 8))), set ? Integer.toString(color.getId()) : "",
+			set ? nameOf(color) : none, false, e -> {
 				if (e.id().isEmpty()) edit.remove("Variant");
 				else edit.put("Variant", IntTag.valueOf(Integer.parseInt(e.id()) | (markings.getId() << 8)));
 				rebuild.run();
 			});
 		if (set) {
-			form.dropdown("Markings", "White patches on the coat.", marks, Integer.toString(markings.getId()),
+			form.dropdown("Markings", "White patches on the coat.", de.cubenation.itemstudio.ui.MobPickerScreen.forField(marks, edit, "Variant",
+				id -> IntTag.valueOf(color.getId() | (Integer.parseInt(id) << 8))), Integer.toString(markings.getId()),
 				Choices.pretty(markings.name().toLowerCase(Locale.ROOT)), false, e -> {
 					edit.put("Variant", IntTag.valueOf(color.getId() | (Integer.parseInt(e.id()) << 8)));
 					rebuild.run();
 				});
 		}
+	}
+
+	private static void tropicalFish(FormBuilder form, EntityEdit edit, Runnable changed, Runnable rebuild) {
+		Tag stored = edit.stored("Variant");
+		Tag fromItem = edit.fromItem("Variant");
+		Tag now = stored != null ? stored : fromItem != null ? fromItem : edit.effective("Variant");
+		TropicalFish.Variant fish = now == null ? TropicalFish.DEFAULT_VARIANT
+			: TropicalFish.Variant.CODEC.parse(NbtOps.INSTANCE, now).result().orElse(TropicalFish.DEFAULT_VARIANT);
+		fishPart(form, edit, rebuild, "Pattern", TropicalFish.Pattern.values(), fish.pattern(),
+			p -> new TropicalFish.Variant(p, fish.baseColor(), fish.patternColor()));
+		fishPart(form, edit, rebuild, "Body color", DyeColor.values(), fish.baseColor(),
+			c -> new TropicalFish.Variant(fish.pattern(), c, fish.patternColor()));
+		fishPart(form, edit, rebuild, "Pattern color", DyeColor.values(), fish.patternColor(),
+			c -> new TropicalFish.Variant(fish.pattern(), fish.baseColor(), c));
+	}
+
+	/** Pattern and colors are one number, so setting one of them sets all three. */
+	private static <E extends StringRepresentable> void fishPart(FormBuilder form, EntityEdit edit, Runnable rebuild, String label, E[] values, E now,
+			Function<E, TropicalFish.Variant> with) {
+		E current = edit.has("Variant") ? now : null;
+		boolean ofItem = edit.fromItem("Variant") != null;
+		// what the item says is only known here while the data sets nothing
+		String none = !ofItem ? "Random" : current == null ? nameOf(now) + " (from item)" : "From item";
+		List<RegistrySearchList.Entry> options = new ArrayList<>();
+		options.add(ofItem ? edit.keepOption("Variant", current == null ? nameOf(now) : "pattern and colors") : RegistrySearchList.Entry.of("", none));
+		for (E v : values) options.add(RegistrySearchList.Entry.of(v.getSerializedName(), nameOf(v)));
+		Function<String, Tag> tag = id -> {
+			for (E v : values) {
+				if (v.getSerializedName().equals(id)) return TropicalFish.Variant.CODEC.encodeStart(NbtOps.INSTANCE, with.apply(v)).result().orElse(null);
+			}
+			return null;
+		};
+		form.dropdown(label, "The first option of the list sets pattern and both colors back.", de.cubenation.itemstudio.ui.MobPickerScreen.forField(options, edit, "Variant", tag),
+			current == null ? "" : current.getSerializedName(), current == null ? none : nameOf(current), false, e -> {
+				Tag value = tag.apply(e.id());
+				if (value == null) edit.remove("Variant");
+				else edit.put("Variant", value);
+				rebuild.run();
+			});
 	}
 
 	private static final int LOCK_ALL = 0x3F3F3F;
@@ -562,47 +664,145 @@ public final class EntityFields {
 		});
 	}
 
-	private static void minecartBlock(FormBuilder form, EntityEdit edit, Runnable changed, Runnable rebuild) {
-		// block states go through the game's codec: their key names changed in 26.3 (Name -> id)
-		Tag stored = edit.stored("DisplayState");
-		String current = stored == null ? "" : net.minecraft.world.level.block.state.BlockState.CODEC.parse(NbtOps.INSTANCE, stored).result()
-			.map(state -> BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString()).orElse("");
-		List<RegistrySearchList.Entry> opts = new ArrayList<>();
-		opts.add(RegistrySearchList.Entry.of("", "Default"));
-		opts.addAll(Choices.blocks());
-		form.dropdown("Block inside", "Block shown inside the minecart; any block works. Default: the minecart's own (chest, hopper, …).",
-			opts, current, current.isEmpty() ? "Default" : Choices.pretty(Choices.shortId(current)), true, e -> {
+	private static EntityField.Custom blockField(String key, String label, String tip) {
+		return (form, edit, changed, rebuild) -> {
+			// block states go through the game's codec: their key names changed in 26.3 (Name -> id)
+			Tag stored = edit.stored(key);
+			String current = stored == null ? "" : BlockState.CODEC.parse(NbtOps.INSTANCE, stored).result()
+				.map(state -> BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString()).orElse("");
+			List<RegistrySearchList.Entry> opts = new ArrayList<>();
+			opts.add(RegistrySearchList.Entry.of("", "Default"));
+			opts.addAll(Choices.blocks());
+			form.dropdown(label, tip, opts, current, current.isEmpty() ? "Default" : BuiltInRegistries.BLOCK.getValue(Identifier.parse(current)).getName().getString(), true, e -> {
+				Identifier blockId = Identifier.tryParse(e.id());
 				if (e.id().isEmpty()) {
-					edit.remove("DisplayState");
-				} else {
-					Identifier blockId = Identifier.tryParse(e.id());
-					if (blockId != null) {
-						net.minecraft.world.level.block.state.BlockState.CODEC.encodeStart(NbtOps.INSTANCE,
-								BuiltInRegistries.BLOCK.getValue(blockId).defaultBlockState()).result()
-							.ifPresent(tag -> edit.put("DisplayState", tag));
-					}
+					edit.remove(key);
+				} else if (blockId != null) {
+					BlockState.CODEC.encodeStart(NbtOps.INSTANCE, BuiltInRegistries.BLOCK.getValue(blockId).defaultBlockState()).result()
+						.ifPresent(tag -> edit.put(key, tag));
 				}
 				rebuild.run();
 			});
+		};
 	}
 
-	private static void frameItem(FormBuilder form, EntityEdit edit, Runnable changed, Runnable rebuild) {
-		ItemStack current = edit.stored("Item") instanceof CompoundTag c
-			? ItemStack.CODEC.parse(edit.registries().createSerializationContext(NbtOps.INSTANCE), c).result().orElse(ItemStack.EMPTY)
-			: ItemStack.EMPTY;
-		form.item("Item", "Item shown in the frame (one item; it keeps all its components).", current, 1, true, picked -> {
-			setFrameItem(edit, picked);
-			rebuild.run();
+	private static EntityField.Custom itemField(String key, String tip) {
+		return (form, edit, changed, rebuild) -> {
+			var ops = edit.registries().createSerializationContext(NbtOps.INSTANCE);
+			ItemStack current = edit.stored(key) instanceof CompoundTag c ? ItemStack.CODEC.parse(ops, c).result().orElse(ItemStack.EMPTY) : ItemStack.EMPTY;
+			form.item("Item", tip, current, 1, true, picked -> {
+				if (picked.isEmpty()) edit.remove(key);
+				else ItemStack.CODEC.encodeStart(ops, picked).result().ifPresent(tag -> edit.put(key, tag));
+				rebuild.run();
+			});
+		};
+	}
+
+	/** Size, rotation and offset of a display. A rotation set before the scaling (right_rotation) is kept as it is. */
+	private static void displayTransformation(FormBuilder form, EntityEdit edit, Runnable changed, Runnable rebuild) {
+		Transformation now = edit.stored("transformation") instanceof Tag t
+			? Transformation.EXTENDED_CODEC.parse(NbtOps.INSTANCE, t).result().orElse(Transformation.IDENTITY) : Transformation.IDENTITY;
+		Vector3f scale = new Vector3f(now.scale());
+		Vector3f offset = new Vector3f(now.translation());
+		Vector3f angles = new Quaternionf(now.leftRotation()).getEulerAnglesYXZ(new Vector3f()).mul((float) (180 / Math.PI));
+		Quaternionf rotation = new Quaternionf(now.leftRotation());
+		boolean block = edit.probe().is(Display.BlockDisplay.class);
+		EditBox[] sizes = new EditBox[3], offsets = new EditBox[3];
+		// fields that change together must not answer each other
+		boolean[] syncing = {false};
+		Runnable store = () -> {
+			Transformation next = new Transformation(offset, rotation, scale, now.rightRotation());
+			if (next.equals(Transformation.IDENTITY)) edit.remove("transformation");
+			else Transformation.EXTENDED_CODEC.encodeStart(NbtOps.INSTANCE, next).result().ifPresent(tag -> edit.put("transformation", tag));
+			changed.run();
+		};
+		// blocks grow and turn from their corner: the offset follows so that a point inside the block (the anchor) stays where it is
+		BiConsumer<Vector3f, Runnable> around = (anchor, change) -> {
+			Function<Vector3f, Vector3f> place = p -> new Quaternionf(rotation).transform(new Quaternionf(now.rightRotation()).transform(new Vector3f(p)).mul(scale));
+			Vector3f before = place.apply(anchor);
+			change.run();
+			if (block) offset.add(before).sub(place.apply(anchor));
+			store.run();
+			syncing[0] = true;
+			for (int i = 0; i < 3; i++) {
+				if (sizes[i] != null && !sizes[i].isFocused()) sizes[i].setValue(FormBuilder.fmt(scale.get(i), false));
+				if (offsets[i] != null) offsets[i].setValue(FormBuilder.fmt(Math.round(offset.get(i) * 1000) / 1000.0, false));
+			}
+			syncing[0] = false;
+		};
+		Vector3f bottom = new Vector3f(0.5f, 0, 0.5f), middle = new Vector3f(0.5f, 0.5f, 0.5f);
+
+		form.number("Size", "Size of the whole display (1 = normal).", scale.x, -64, 64, 0.25, false, v ->
+			around.accept(bottom, () -> scale.set((float) v)));
+		String[] names = {"Width (X)", "Height (Y)", "Depth (Z)"};
+		String[] ways = {"X", "Y", "Z"};
+		for (int i = 0; i < 3; i++) {
+			int axis = i;
+			sizes[i] = form.number(names[i], "Size along this axis (1 = normal).", scale.get(i), -64, 64, 0.25, false, v -> {
+				if (!syncing[0]) around.accept(bottom, () -> scale.setComponent(axis, (float) v));
+			});
+		}
+		String[] turns = {"Tilts it forwards or backwards", "Turns it left or right", "Rolls it to the side"};
+		for (int i = 0; i < 3; i++) {
+			int axis = i;
+			form.number("Rotation " + ways[i], turns[i] + ", in degrees.", Math.round(angles.get(i) * 100) / 100.0, -360, 360, 15, false, v ->
+				around.accept(middle, () -> {
+					angles.setComponent(axis, (float) v);
+					rotation.rotationYXZ((float) Math.toRadians(angles.y), (float) Math.toRadians(angles.x), (float) Math.toRadians(angles.z));
+				}));
+		}
+		for (int i = 0; i < 3; i++) {
+			int axis = i;
+			offsets[i] = form.number("Offset " + ways[i], "Moves it by this many blocks from where it was placed.",
+				Math.round(offset.get(i) * 1000) / 1000.0, -64, 64, 0.25, false, v -> {
+					if (syncing[0]) return;
+					offset.setComponent(axis, (float) v);
+					store.run();
+				});
+		}
+	}
+
+	private static void textOpacity(FormBuilder form, EntityEdit edit, Runnable changed, Runnable rebuild) {
+		int now = edit.effective("text_opacity") instanceof NumericTag n ? n.intValue() & 0xFF : 255;
+		form.number("Text opacity", "In percent. Below 10 the game doesn't draw the text at all.", Math.round(now / 2.55f), 0, 100, 5, true, v -> {
+			if (v == 100) edit.remove("text_opacity");
+			else edit.put("text_opacity", ByteTag.valueOf((byte) Math.round(v * 2.55)));
+			changed.run();
 		});
 	}
 
-	private static void setFrameItem(EntityEdit edit, ItemStack stack) {
-		if (stack.isEmpty()) {
-			edit.remove("Item");
-			return;
-		}
-		ItemStack.CODEC.encodeStart(edit.registries().createSerializationContext(NbtOps.INSTANCE), stack).result()
-			.ifPresent(tag -> edit.put("Item", tag));
+	private static Tag light(int level) {
+		CompoundTag t = new CompoundTag();
+		t.putInt("sky", level);
+		t.putInt("block", level);
+		return t;
+	}
+
+	private static void glowColor(FormBuilder form, EntityEdit edit, Runnable changed, Runnable rebuild) {
+		Integer rgb = edit.stored("glow_color_override") instanceof NumericTag n ? n.intValue() & 0xFFFFFF : null;
+		form.color("Glow color", "Color of the outline. Needs Glowing (General).", rgb, "Team color", () -> 0xFFFFFF, v -> {
+			if (v == null) edit.remove("glow_color_override");
+			else edit.put("glow_color_override", IntTag.valueOf(v));
+			changed.run();
+		});
+	}
+
+	/** Color and opacity of the box behind the text, stored as one number. */
+	private static void textBackground(FormBuilder form, EntityEdit edit, Runnable changed, Runnable rebuild) {
+		int[] argb = {edit.effective("background") instanceof NumericTag n ? n.intValue() : Display.TextDisplay.INITIAL_BACKGROUND};
+		Runnable store = () -> {
+			if (argb[0] == Display.TextDisplay.INITIAL_BACKGROUND) edit.remove("background");
+			else edit.put("background", IntTag.valueOf(argb[0]));
+			changed.run();
+		};
+		form.color("Background", "Color of the box behind the text.", argb[0] & 0xFFFFFF, null, () -> 0, v -> {
+			argb[0] = argb[0] & 0xFF000000 | v & 0xFFFFFF;
+			store.run();
+		});
+		form.number("Background opacity", "In percent: 0 = no background, 25 = normal.", Math.round((argb[0] >>> 24) / 2.55f), 0, 100, 5, true, v -> {
+			argb[0] = argb[0] & 0xFFFFFF | (int) Math.round(v * 2.55) << 24;
+			store.run();
+		});
 	}
 
 	private static void mannequinProfile(FormBuilder form, EntityEdit edit, Runnable changed, Runnable rebuild) {
