@@ -3,14 +3,9 @@ package de.cubenation.itemstudio.ui;
 import de.cubenation.itemstudio.editor.RegistrySearchList;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 import it.unimi.dsi.fastutil.ints.IntList;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.gui.narration.NarrationElementOutput;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.DyeColor;
 
@@ -25,9 +20,9 @@ import static de.cubenation.itemstudio.ui.StudioColors.*;
  * Reusable editor for a list of RGB colours (firework colours, fade colours, ...) inside a studio screen.
  * <p>
  * Shows one swatch chip per colour (with its dye name and an × to remove it), a "+ Add colour" dropdown offering
- * the 16 dye firework colours with colour dots, and a {@code #RRGGBB} input for any custom colour.
+ * the 16 dye firework colours with colour dots, and a button for any other colour. A click on a chip's square changes it.
  * The host screen must re-run {@code init()} after a change; picks from the dropdown do this automatically
- * (the picker returns to its parent), the × and hex "Add" buttons call the given {@code rebuild} runnable.
+ * (the picker returns to its parent), the × button calls the given {@code rebuild} runnable.
  */
 public final class ColorListEditor {
 	private static final int CHIP_H = 16;
@@ -42,7 +37,7 @@ public final class ColorListEditor {
 	 *
 	 * @param colors   current colours (not modified)
 	 * @param onChange receives the new list after every change
-	 * @param rebuild  re-inits the host screen (called after × / hex add)
+	 * @param rebuild  re-inits the host screen (called after ×)
 	 */
 	public static void build(FormBuilder form, Font font, Consumer<AbstractWidget> adder, String title, String tooltip,
 							 IntList colors, Consumer<IntList> onChange, Runnable rebuild) {
@@ -68,8 +63,12 @@ public final class ColorListEditor {
 				int idx = i;
 				int cx = x + (i % cols) * (chipW + CHIP_GAP);
 				int cy = y + (i / cols) * (CHIP_H + CHIP_GAP);
-				Swatch sw = new Swatch(cx, cy + 2, 12, 12, rgb);
-				sw.setTooltip(Tooltip.create(Component.literal(describe(rgb))));
+				ColorButton sw = ColorButton.picker(cx, cy + 2, 12, 12, title, () -> rgb, c -> {
+					IntList next = new IntArrayList(colors);
+					if (idx < next.size()) next.set(idx, c);
+					onChange.accept(next);
+				});
+				sw.setTooltip(Tooltip.create(Component.literal(describe(rgb) + "\nClick: Change")));
 				adder.accept(sw);
 				adder.accept(new TextLabel(cx + 15, cy, chipW - 15 - 16, CHIP_H, Component.literal(shortName(rgb)), 0xFFE2E8F0));
 				adder.accept(new StyledButton(cx + chipW - 14, cy + 1, 14, 14, Component.literal("×"), () -> {
@@ -95,26 +94,15 @@ public final class ColorListEditor {
 			}
 		}).withTooltipText("Add one of the 16 dye colours (as used by firework stars)"));
 
-		int boxX = x + addW + 4;
-		int addBtnW = 30;
-		int boxW = Math.max(40, w - addW - 4 - addBtnW - 2);
-		EditBox hex = new EditBox(font, boxX, y, boxW, 18, Component.literal("Custom colour"));
-		hex.setMaxLength(7);
-		hex.setHint(Component.literal("#RRGGBB").withStyle(ChatFormatting.DARK_GRAY));
-		hex.setTooltip(Tooltip.create(Component.literal("Custom colour as hex, e.g. #FF8800, then press Add")));
-		hex.setResponder(t -> hex.setTextColor(t.isBlank() || parseHex(t) != null ? 0xFFE0E0E0 : COL_ERROR));
-		adder.accept(hex);
-		adder.accept(new StyledButton(boxX + boxW + 2, y, addBtnW, 18, Component.literal("Add"), () -> {
-			Integer rgb = parseHex(hex.getValue());
-			if (rgb == null) {
-				hex.setTextColor(COL_ERROR);
-				return;
-			}
-			IntList next = new IntArrayList(colors);
-			next.add(rgb.intValue());
-			onChange.accept(next);
-			rebuild.run();
-		}, 0xFF4ADE80).withTooltipText("Add the typed #RRGGBB colour"));
+		adder.accept(new StyledButton(x + addW + 4, y, Math.min(120, w - addW - 4), 18, Component.literal("+ Custom…"), () -> {
+			net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
+			int start = colors.isEmpty() ? 0xFF0000 : colors.getInt(colors.size() - 1);
+			mc.gui.setScreen(new ColorPickerScreen(mc.gui.screen(), title, start, DyeColor::getFireworkColor, c -> {
+				IntList next = new IntArrayList(colors);
+				next.add(c);
+				onChange.accept(next);
+			}));
+		}, 0xFF38BDF8).withTooltipText("Add any other colour"));
 		y += 22;
 
 		form.gap(y - form.y());
@@ -175,34 +163,6 @@ public final class ColorListEditor {
 			return Integer.parseInt(s, 16) & 0xFFFFFF;
 		} catch (NumberFormatException e) {
 			return null;
-		}
-	}
-
-	/** Small filled colour square. */
-	public static final class Swatch extends AbstractWidget {
-		private final int rgb;
-
-		public Swatch(int x, int y, int w, int h, int rgb) {
-			super(x, y, w, h, Component.empty());
-			this.rgb = rgb & 0xFFFFFF;
-			this.active = false;
-		}
-
-		@Override
-		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-			int x = getX();
-			int y = getY();
-			graphics.fill(x, y, x + getWidth(), y + getHeight(), 0xFF0F172A);
-			graphics.fill(x + 1, y + 1, x + getWidth() - 1, y + getHeight() - 1, 0xFF000000 | rgb);
-		}
-
-		@Override
-		public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-			return false;
-		}
-
-		@Override
-		protected void updateWidgetNarration(NarrationElementOutput output) {
 		}
 	}
 }

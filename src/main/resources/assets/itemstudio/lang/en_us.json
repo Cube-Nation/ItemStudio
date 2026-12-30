@@ -80,8 +80,8 @@
   "ici.toast.creative_applied": "Applied via Creative packet!",
   "ici.toast.command_applied": "Sent %s component(s) via /item modify!",
 
-  "ici.module.unit.active": "Active (flag component without extra parameters)",
-  "ici.module.unit.hint": "Use 'Remove' above to disable this component.",
+  "ici.module.unit.active": "Active (has no settings)",
+  "ici.module.unit.hint": "Remove it to turn it off.",
   "ici.module.bool.label": "Value",
   "ici.module.text.label": "MiniMessage / Rich Text (e.g. <!i><pride:trans>Name</pride>):",
   "ici.module.text.preview": "Preview:",
@@ -98,8 +98,8 @@
   "ici.cat.other": "Other",
   "ici.cat.mod": "Mod",
 
-  "ici.desc.custom_name": "Custom item name (italic by default unless <!i> is set)",
-  "ici.desc.item_name": "Base display name (non-italic, overrides default item name)",
+  "ici.desc.custom_name": "Name like from an anvil: removable there, shown instead of item_name, italic unless <!i>",
+  "ici.desc.item_name": "What the item is called: an anvil cannot remove it, hidden by a custom_name",
   "ici.desc.lore": "Extra description lines shown in the item tooltip",
   "ici.desc.unbreakable": "Makes the item unbreakable (never loses durability)",
   "ici.desc.damage": "Current damage / durability used",

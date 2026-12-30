@@ -15,7 +15,7 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 
 | Komponente | Werte | Vorher | Jetzt |
 |---|---|---|---|
-| `custom_name`, `item_name` | Text-Komponente | ✅ Quick-Input + Text Studio | ✅ unverändert |
+| `custom_name`, `item_name` | Text-Komponente | ✅ Quick-Input + Text Studio | ✅ „Rename“ schreibt wahlweise `custom_name` oder `item_name` (zwei Karten über dem Text im Text Studio, `TargetCard`; das Verhalten beider steht unter der Tooltip-Vorschau; gesperrt, wenn das Spiel `item_name` bei diesem Item nicht zeigt, z. B. Tränke) |
 | `lore` | Liste von Text-Komponenten | 📘 Lore Studio, Formatierung ging beim Öffnen verloren | 📘 Formatierung bleibt erhalten; 256-Zeilen-Limit, Einfügen/Duplizieren, ✎/× pro Zeile, Vorschau im Lore-Stil. „✎ Edit all…“ und „✎ Lore“ im Kopf des Inspectors: alle Zeilen in einem Text Studio, Enter = neue Lore-Zeile (`LoreText` teilt an Zeilenumbrüchen und behält Stile, Übersetzungen, Keybinds) |
 | `rarity` | Enum (4) | ✅ | ✅ |
 | `enchantment_glint_override` | bool | ✅ | ✅ |
@@ -80,7 +80,7 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 | `custom_data`, `bucket_entity_data` | 📘 NBT Studio: nur 6 Typen, keine Umbenennung, Arrays nicht editierbar | 📘 alle 12 Typen, Umbenennen, Live-Validierung, Arrays, SNBT pro Eintrag, Suche zeigt Eltern |
 | `entity_data`, `block_entity_data` | 🔶 | 📘 Typ (`id`) per Liste (Spawn-Eier mit Ei-Icons), bei anderen Items gesperrt auf den Typ, den sie setzen; Daten im NBT Studio. `entity_data` zusätzlich im Entity Studio (siehe unten) |
 | `profile` | 🟡 nur Name | ✅ Besitzer als Name oder UUID (automatisch erkannt) bzw. Online-Spieler, Skin per Base64-Wert oder Skin-URL, Resource-Pack-Textur + Modell |
-| `written_book_content`, `writable_book_content` | 🔶 | 📘 Book Studio (Seitenliste, Seiten im Text Studio, Codec-Limits). Echte Buchseite (`BookPageView`: Textur, 114 px, 14 Zeilen, Seitenanzeige, Blätterpfeile, Hover-Tooltips, Klick-Ziel); abgeschnittene Zeilen werden blass gezeigt und in der Seitenliste markiert. Buch und Feder: Farb- und Stilleiste für §-Codes (Auswahl wird eingefasst), Seite neben dem Feld. Text Studio zeigt Buchseiten und Item-Tooltips (Name, Lore) in einer festen Spalte rechts statt im Preview-Tab; nur Chat bleibt unten |
+| `written_book_content`, `writable_book_content` | 🔶 | 📘 Book Studio (Seitenliste, Seiten im Text Studio, Codec-Limits). Im Text Studio kann man blättern und Seiten anhängen (`BookPages`: eigenes Rückgängig je Seite, Apply schreibt alle geänderten Seiten). Echte Buchseite (`BookPageView`: Textur, 114 px, 14 Zeilen, Seitenanzeige, Blätterpfeile, Hover-Tooltips, Klick-Ziel); abgeschnittene Zeilen werden blass gezeigt und in der Seitenliste markiert. Buch und Feder: Farb- und Stilleiste für §-Codes (Auswahl wird eingefasst), Seite neben dem Feld. Text Studio zeigt Buchseiten und Item-Tooltips (Name, Lore) in einer festen Spalte rechts statt im Preview-Tab; nur Chat bleibt unten |
 | `fireworks`, `firework_explosion`, `banner_patterns`, `base_color` | 🔶 (`base_color` 🟡) | 📘 Fireworks Studio / Banner Studio (Live-Vorschau des Banners in der Grundfarbe des Items, eigener `BannerPreviewRenderer` für beliebige Größe), `base_color` ✅ |
 | `container` | 🔶 | 📘 Studio mit Slot-Raster (bis 256 Slots, scrollbar), Tauschen, Kopieren, Leeren. Slotzahl kommt vom gesetzten Block (`Container.getContainerSize()`: Regal 3, Krug 1, Lagerfeuer 4, Truhe 27 …), Items darüber hinaus werden markiert. Steuerung wie im Inventar: Rechtsklick-Menü (Hälfte, Anzahl 1, Auffüllen, Duplizieren, ins Inventar kopieren, Komponenten bearbeiten, Leeren; bei leeren Slots „+ Item…“ / „+ From inventory…“), Q/Entf leert, Mittelklick füllt den Stapel, Strg + Mausrad ändert die Anzahl bis zur Stapelgröße (`CountWheel`) |
 | `bundle_contents` | 🔶 | 📘 Studio als Liste mit Füllstand x/64 und Warnung bei nicht erlaubten Items |
@@ -114,7 +114,7 @@ Kacheln für häufige Ziele. Jede schreibt alle nötigen Komponenten auf einmal 
   - Wearable (`equippable` + Rüstungsattribute, Materialvorlagen)
   - Tool (Typ × Stufe aus dem Vanilla-Werkzeug, optional `can_break` für den Abenteuermodus)
   - Shield (`blocks_attacks`)
-  - Spear (Stufe aus dem Vanilla-Speer)
+  - Spear (Stoß, Reichweite, Sturmangriff, Haltbarkeit, Verzauberbarkeit, Reparatur; Vorlage ist jeder Vanilla-Speer)
 - **Food & Drink**
   - Edible (`food` + `consumable` + `use_remainder`, sechs Vorlagen)
   - Drinkable (Effekte entweder sichtbar über `potion_contents` oder versteckt über `consumable`, fünf Vorlagen)
@@ -126,6 +126,10 @@ Kacheln für häufige Ziele. Jede schreibt alle nötigen Komponenten auf einmal 
   - Usable as… (Brennstoff, Braustoff, Kompost, Dorfbewohner-Futter)
   - Music Disc
 - Kacheln aus Gear, Food & Drink und Special Items, die zur Art des Items passen (`ItemSetup.isKindOf`: Essen, Getränke, Schwerter, Äxte, Werkzeuge, Rüstung, Schild, Speer, Totem, Elytren), stehen oben unter „For this item“ statt in ihrer Gruppe.
+- Zurück vom Komponenten-Editor ins Setup: Der Editor verknüpfter Komponenten hat einen Knopf „✦ Edible Setup…“ (`ItemSetup.linkedComponents`, `ItemSetups.linkedTo`), wenn das Item schon so etwas ist: `food`/`consumable`/`use_remainder`/`potion_contents`, `weapon`/`attribute_modifiers`, `tool`/`can_break`, `equippable`, Speer-Komponenten. `consumable` ohne Essen oder Getränk bietet beide an, `max_damage` und `max_stack_size` immer „Durability & Stacking“. Begriffe: Ein **Setup** bearbeitet mehrere Komponenten zusammen, ein **Studio** eine einzelne.
+- Direkte Querverweise zwischen Komponenten, die sich beeinflussen, aber kein gemeinsames Setup haben (`RelatedComponents`): „→ item_name“ springt hin, „+ item_name“ fügt sie hinzu. Fehlt etwas, ohne das die Komponente nichts bewirkt (`RelatedComponents.missing`: `unbreakable`/`break_sound` ohne `max_damage`, `use_remainder`/`use_cooldown`/Suppen- und Omen-Effekte ohne `consumable`), steht eine orange Zeile „+ max_damage (needed)“ darüber.
+- Tooltip-Vorschau (Text Studio, Setups) über `TooltipPane`: bricht wie das Spiel nicht um, verkleinert breite Tooltips bis auf drei Viertel; Rest mit Mausrad, Shift + Mausrad oder Ziehen.
+- Setups behalten, was das Item schon hat (Test `-Pshots=setups`): Glider lässt Aussehen, Haltbarkeit und Reparatur einer Brustrüstung stehen, Tool eigene Regeln und eigenes `can_break`, Drinkable die Farbe normaler Tränke. Shield und Spear warnen, wenn der Rechtsklick schon belegt ist. Custom Look enthält `custom_model_data`.
 - **For this item** (oben, nur passende Items; Code: `ItemShortcuts`): öffnet direkt den Editor der Komponente, die das Item ausmacht. Erscheint auch, wenn das Item die Komponente schon hat.
   - Spielerkopf `profile`, Buch und Feder `writable_book_content`, beschriebenes Buch `written_book_content`
   - Rakete `fireworks`, Feuerwerksstern `firework_explosion`, Tränke und getränkter Pfeil `potion_contents`, Eintopf `suspicious_stew_effects`, unheilvolle Flasche `ominous_bottle_amplifier`

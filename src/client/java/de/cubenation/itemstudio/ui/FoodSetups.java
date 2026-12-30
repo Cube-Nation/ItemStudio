@@ -91,6 +91,26 @@ final class FoodSetups {
 		}
 
 		@Override
+		public List<net.minecraft.core.component.DataComponentType<?>> linkedComponents() {
+			return List.of(DataComponents.FOOD, DataComponents.CONSUMABLE, DataComponents.USE_REMAINDER);
+		}
+
+		@Override
+		public boolean suggestedBy(net.minecraft.core.component.DataComponentType<?> type) {
+			return type == DataComponents.CONSUMABLE;
+		}
+
+		@Override
+		public net.minecraft.core.component.DataComponentType<?> mainComponent() {
+			return DataComponents.FOOD;
+		}
+
+		@Override
+		public String missing(ItemStack s) {
+			return s.has(DataComponents.CONSUMABLE) ? null : "needs consumable";
+		}
+
+		@Override
 		public boolean isKindOf(ItemStack s) {
 			return isPresent(s);
 		}
@@ -162,7 +182,9 @@ final class FoodSetups {
 
 		@Override
 		public void build(FormBuilder form, SetupContext ctx) {
-			SetupKit.templatePicker(form, ctx, List.of("Snack", "Meal", "Bowl Food", "Golden Snack", "Teleport Fruit", "Rotten Food"),
+			SetupKit.templatePicker(form, ctx, List.of("Snack|2 hunger, eaten twice as fast", "Meal|8 hunger, like steak",
+				"Bowl Food|6 hunger, gives the bowl back", "Golden Snack|Regeneration II + Absorption", "Teleport Fruit|Random teleport, like chorus fruit",
+				"Rotten Food|80% chance of Hunger (30 s)"),
 				this::template);
 			form.heading("Food");
 			form.number("Hunger", "Hunger points restored (half drumsticks; apple: 4, steak: 8).", nutrition, 0, 1000, 1, true,
@@ -188,26 +210,35 @@ final class FoodSetups {
 			SetupKit.put(s, DataComponents.CONSUMABLE, consume.toTag(SetupKit.compound(s, DataComponents.CONSUMABLE, r)), r);
 			applyRemainder(s, remainder, r);
 		}
-
-		@Override
-		public List<String> writes() {
-			return List.of("food", "consumable", "use_remainder");
-		}
 	}
 
 	// ================================================================ Drinkable
 
 	static final class Drinkable extends ItemSetup {
 		private boolean showInTooltip = true;
-		private String color = "#9B4DCA";
+		private static final String DEFAULT_COLOR = "#9B4DCA";
+		/** Null: the color the effects give, as with normal potions. */
+		private String color = DEFAULT_COLOR;
 		private ItemStack remainder = new ItemStack(net.minecraft.world.item.Items.GLASS_BOTTLE);
 		private int nutrition;
 		private double saturation;
+		private int mixed;
 		private final Consume consume = new Consume();
 
 		Drinkable() {
 			super("Drinkable", GROUP, "Potion-like drink", "minecraft:potion");
 			drinkDefaults();
+		}
+
+		@Override
+		public net.minecraft.core.component.DataComponentType<?> mainComponent() {
+			return DataComponents.POTION_CONTENTS;
+		}
+
+		/** Thrown potions and tipped arrows use their contents without being drunk. */
+		@Override
+		public String missing(ItemStack s) {
+			return s.has(DataComponents.CONSUMABLE) || s.getItem().components().has(DataComponents.POTION_CONTENTS) ? null : "needs consumable";
 		}
 
 		private void drinkDefaults() {
@@ -216,6 +247,16 @@ final class FoodSetups {
 			consume.sound = "minecraft:entity.generic.drink";
 			consume.soundRaw = null;
 			consume.particles = false;
+		}
+
+		@Override
+		public List<net.minecraft.core.component.DataComponentType<?>> linkedComponents() {
+			return List.of(DataComponents.CONSUMABLE, DataComponents.POTION_CONTENTS, DataComponents.FOOD, DataComponents.USE_REMAINDER);
+		}
+
+		@Override
+		public boolean suggestedBy(net.minecraft.core.component.DataComponentType<?> type) {
+			return type == DataComponents.CONSUMABLE;
 		}
 
 		@Override
@@ -236,6 +277,8 @@ final class FoodSetups {
 			showInTooltip = s.has(DataComponents.POTION_CONTENTS) || !s.has(DataComponents.CONSUMABLE);
 			if (pc.contains("custom_effects")) consume.effects.apply.addAll(SetupKit.readEffects(pc.getListOrEmpty("custom_effects")));
 			if (pc.contains("custom_color")) color = String.format("#%06X", pc.getIntOr("custom_color", 0) & 0xFFFFFF);
+			else if (s.has(DataComponents.POTION_CONTENTS)) color = null;
+			mixed = s.getOrDefault(DataComponents.POTION_CONTENTS, net.minecraft.world.item.alchemy.PotionContents.EMPTY).getColor() & 0xFFFFFF;
 			CompoundTag f = SetupKit.compound(s, DataComponents.FOOD, r);
 			nutrition = f.getIntOr("nutrition", 0);
 			saturation = f.getFloatOr("saturation", 0f);
@@ -284,12 +327,13 @@ final class FoodSetups {
 
 		@Override
 		public void build(FormBuilder form, SetupContext ctx) {
-			SetupKit.templatePicker(form, ctx, List.of("Potion", "Cleanse", "Antidote", "Energy Drink", "Bottled Drink"), this::template);
+			SetupKit.templatePicker(form, ctx, List.of("Potion|Strength (3 min), shown in the tooltip", "Cleanse|Removes all effects, like milk",
+				"Antidote|Removes Poison and Wither", "Energy Drink|Speed II + Haste (1 min)", "Bottled Drink|4 hunger, no effects"), this::template);
 			form.heading("Effects");
 			form.toggle("Effects in tooltip", "On: like a potion, the effects are listed in the tooltip (potion_contents). "
 				+ "Off: the effects are hidden (consumable effects).", showInTooltip, v -> showInTooltip = v);
-			form.text("Potion color", "Liquid color as #RRGGBB (only visible on potion-like item models; written with the tooltip option).",
-				color, "#RRGGBB", 7, v -> color = v);
+			form.color("Potion color", "Color of the liquid. Only visible on potion-like item models and with \"Effects in tooltip\" on.",
+				color == null ? null : parseColor(), "from the effects", () -> mixed, v -> color = v == null ? null : ColorListEditor.hex(v));
 			consume.effects.build(form, ctx, false);
 			form.heading("Drinking");
 			consume.buildTiming(form, ctx, "Drink");
@@ -318,7 +362,8 @@ final class FoodSetups {
 			if (showInTooltip) {
 				// potion_contents applies its effects itself when the item is consumed
 				CompoundTag pc = SetupKit.compound(s, DataComponents.POTION_CONTENTS, r);
-				pc.putInt("custom_color", parseColor());
+				if (color != null) pc.putInt("custom_color", parseColor());
+				else pc.remove("custom_color");
 				pc.put("custom_effects", SetupKit.effectList(eff.apply));
 				SetupKit.put(s, DataComponents.POTION_CONTENTS, pc, r);
 				List<SetupKit.EffectRow> keep = List.copyOf(eff.apply);
@@ -343,11 +388,6 @@ final class FoodSetups {
 				SetupKit.resetToDefault(s, DataComponents.FOOD);
 			}
 			applyRemainder(s, remainder, r);
-		}
-
-		@Override
-		public List<String> writes() {
-			return List.of("consumable", "potion_contents", "use_remainder", "food");
 		}
 	}
 }

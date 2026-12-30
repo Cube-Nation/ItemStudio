@@ -108,8 +108,8 @@ public final class Choices {
 	public static List<RegistrySearchList.Entry> items() {
 		if (itemCache == null) {
 			List<RegistrySearchList.Entry> out = new ArrayList<>();
-			for (Identifier id : BuiltInRegistries.ITEM.keySet()) {
-				Item item = BuiltInRegistries.ITEM.getValue(id);
+			for (Item item : BuiltInRegistries.ITEM) {
+				Identifier id = BuiltInRegistries.ITEM.getKey(item);
 				ItemStack icon = new ItemStack(item);
 				out.add(RegistrySearchList.Entry.ofItem(id.toString(), icon.getHoverName().getString(), icon));
 			}
@@ -121,8 +121,8 @@ public final class Choices {
 	public static List<RegistrySearchList.Entry> blocks() {
 		if (blockCache == null) {
 			List<RegistrySearchList.Entry> out = new ArrayList<>();
-			for (Identifier id : BuiltInRegistries.BLOCK.keySet()) {
-				Block block = BuiltInRegistries.BLOCK.getValue(id);
+			for (Block block : BuiltInRegistries.BLOCK) {
+				Identifier id = BuiltInRegistries.BLOCK.getKey(block);
 				out.add(RegistrySearchList.Entry.ofItem(id.toString(), block.getName().getString(), new ItemStack(block.asItem())));
 			}
 			blockCache = List.copyOf(out);
@@ -167,6 +167,14 @@ public final class Choices {
 		return out;
 	}
 
+	/** Options with the tags of their registry below them, for values that take either; {@link PickerScreen} filters them. */
+	public static <T> List<RegistrySearchList.Entry> withTags(List<RegistrySearchList.Entry> options, HolderLookup.Provider registries,
+															  ResourceKey<? extends Registry<? extends T>> key) {
+		List<RegistrySearchList.Entry> out = new ArrayList<>(options);
+		out.addAll(tags(registries, key));
+		return out;
+	}
+
 	public static String id(Holder<?> holder) {
 		return holder == null ? "" : holder.unwrapKey().map(k -> k.identifier().toString()).orElse("");
 	}
@@ -176,6 +184,7 @@ public final class Choices {
 	}
 
 	public static String shortId(String id) {
+		if (id.startsWith("#")) return "#" + shortId(id.substring(1));
 		return id.startsWith("minecraft:") ? id.substring("minecraft:".length()) : id;
 	}
 

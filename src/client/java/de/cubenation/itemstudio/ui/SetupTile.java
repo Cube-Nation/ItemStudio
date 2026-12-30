@@ -28,7 +28,6 @@ public final class SetupTile extends AbstractWidget {
 		this.icon = ic.isEmpty() ? new ItemStack(Items.BARRIER) : ic;
 		this.present = setup.isPresent(base);
 		this.setTooltip(Tooltip.create(Component.literal(setup.name + "\n" + setup.description
-			+ "\n\nWrites: " + String.join(", ", setup.writes())
 			+ (present ? "\n\nThis item already has it: opens with its current values." : ""))));
 	}
 

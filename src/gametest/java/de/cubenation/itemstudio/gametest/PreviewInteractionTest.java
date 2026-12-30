@@ -25,11 +25,16 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 	@Override
 	public void runTest(ClientGameTestContext context) {
 		boolean preview = ScreenshotTest.wantedCheck("preview");
+		boolean pose = ScreenshotTest.wantedCheck("pose");
+		boolean color = ScreenshotTest.wantedCheck("color_picker");
 		boolean slots = ScreenshotTest.wantedCheck("slots");
 		boolean search = ScreenshotTest.wantedCheck("search");
 		boolean library = ScreenshotTest.wantedCheck("library");
 		boolean refused = ScreenshotTest.wantedCheck("refused");
-		if (!preview && !slots && !search && !library && !refused) return;
+		boolean book = ScreenshotTest.wantedCheck("book_pages");
+		boolean rename = ScreenshotTest.wantedCheck("rename");
+		boolean setups = ScreenshotTest.wantedCheck("setups");
+		if (!setups && !rename && !book && !preview && !slots && !search && !library && !refused && !pose && !color) return;
 		try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(ui -> ui.setAllowCommands(true)).create()) {
 			world.getServer().runCommand("gamemode creative @a");
 			context.waitFor(mc -> mc.player != null);
@@ -51,11 +56,196 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 				checkFullInventory(context, world);
 				checkButtonModes(context, world);
 			}
+			if (color) {
+				checkColorPicker(context, 0, 0x400000, 0xFF0000);
+				checkColorPicker(context, 1, 0x004000, 0xFF4000);
+			}
+			if (book) checkBookPages(context);
+			if (setups) context.runOnClient(mc -> SetupsTest.run(mc.level.registryAccess()));
+			if (rename) checkRename(context);
+			if (pose) PoseTest.run(context);
 			if (preview) {
 				checkDrag(context);
 				checkMannequinSkin(context);
 			}
 		}
+	}
+
+	/** Color popup: dragging to the top right corner of the field (HSV) or the first slider to its end (RGB), then Apply. */
+	private static void checkColorPicker(ClientGameTestContext context, int mode, int start, int want) {
+		int[] picked = {-1};
+		context.runOnClient(mc -> de.cubenation.itemstudio.ModConfig.get().colorPickerMode = mode);
+		context.runOnClient(mc -> mc.gui.setScreen(new de.cubenation.itemstudio.ui.ColorPickerScreen(null, "Color", start,
+			net.minecraft.world.item.DyeColor::getFireworkColor, c -> picked[0] = c)));
+		context.waitTicks(3);
+		double[] at = context.computeOnClient(mc -> new double[]{(int) get(mc.gui.screen(), "px"), (int) get(mc.gui.screen(), "py"),
+			mc.getWindow().getGuiScale(), (int) get(mc.gui.screen(), "pw")});
+		context.getInput().setCursorPos((at[0] + 50) * at[2], (at[1] + 60) * at[2]);
+		context.waitTick();
+		context.getInput().holdMouse(LEFT);
+		context.waitTick();
+		context.getInput().setCursorPos((at[0] + 190) * at[2], (at[1] + 25) * at[2]);
+		context.waitTick();
+		context.getInput().releaseMouse(LEFT);
+		context.waitTick();
+		context.getInput().setCursorPos((at[0] + at[3] - 87) * at[2], (at[1] + 15) * at[2]);
+		context.waitTick();
+		context.getInput().pressMouse(LEFT);
+		context.waitTicks(2);
+		System.out.println("[color-test] picked " + Integer.toHexString(picked[0]));
+		context.runOnClient(mc -> de.cubenation.itemstudio.ModConfig.get().colorPickerMode = 0);
+		if (picked[0] != want) throw new AssertionError("The color popup gave " + Integer.toHexString(picked[0]) + " instead of " + Integer.toHexString(want));
+	}
+
+	/** Text Studio on a book: turn the page, type, add a page, turn back, Apply; unchanged pages stay the same objects. */
+	private static void checkBookPages(ClientGameTestContext context) {
+		var pages = java.util.List.of(page("\n\nOne"), page("Two"), page("Three"));
+		context.runOnClient(mc -> {
+			var book = de.cubenation.itemstudio.ui.BookStudioScreen.written(null, null, new net.minecraft.world.item.component.WrittenBookContent(
+				net.minecraft.server.network.Filterable.passThrough("Book"), "Author", 0, pages, true), b -> { });
+			mc.gui.setScreen(book);
+			try {
+				var edit = book.getClass().getDeclaredMethod("editInTextStudio", int.class);
+				edit.setAccessible(true);
+				edit.invoke(book, 0);
+			} catch (ReflectiveOperationException e) {
+				throw new AssertionError(e);
+			}
+		});
+		context.waitTicks(3);
+		context.getInput().pressKey(InputConstants.KEY_PAGEDOWN);
+		context.waitTick();
+		context.getInput().typeChars("!");
+		context.waitTick();
+		context.getInput().pressKey(InputConstants.KEY_PAGEDOWN);
+		context.waitTick();
+		clickButton(context, "+");
+		context.getInput().typeChars("Four");
+		context.waitTick();
+		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+		context.waitTick();
+		if (!context.computeOnClient(mc -> mc.gui.screen() instanceof de.cubenation.itemstudio.ui.TextStudioScreen)) {
+			throw new AssertionError("Escape threw away the changes of several pages at once");
+		}
+		clickButton(context, "◀");
+		clickButton(context, "Apply");
+		context.runOnClient(mc -> {
+			var now = (java.util.List<?>) get(mc.gui.screen(), "writtenPages");
+			var texts = now.stream().map(p -> ((net.minecraft.network.chat.Component) ((net.minecraft.server.network.Filterable<?>) p).raw()).getString()).toList();
+			System.out.println("[book-test] " + texts + " selected " + get(mc.gui.screen(), "selected"));
+			if (!texts.equals(java.util.List.of("\n\nOne", "Two!", "Three", "Four")) || now.get(0) != pages.get(0) || now.get(2) != pages.get(2)
+				|| (int) get(mc.gui.screen(), "selected") != 2) {
+				throw new AssertionError("Pages edited in Text Studio came back wrong: " + texts);
+			}
+		});
+	}
+
+	/** Rename in the inspector: as item name (removes the custom name), then back as custom name; a potion has no item name. */
+	private static void checkRename(ClientGameTestContext context) {
+		var customName = net.minecraft.core.component.DataComponents.CUSTOM_NAME;
+		var itemName = net.minecraft.core.component.DataComponents.ITEM_NAME;
+		ItemStack named = new ItemStack(Items.STICK);
+		named.set(customName, net.minecraft.network.chat.Component.literal("Wand"));
+		openRename(context, named);
+		clickButton(context, "Item name");
+		clickButton(context, "Apply");
+		ItemStack[] now = {context.computeOnClient(mc -> (ItemStack) get(mc.gui.screen(), "workingStack"))};
+		if (now[0].has(customName) || !now[0].get(itemName).getString().equals("Wand")) throw new AssertionError("Item name was not set: " + now[0].getComponentsPatch());
+		openRename(context, now[0]);
+		clickButton(context, "Custom name");
+		clickButton(context, "Apply");
+		now[0] = context.computeOnClient(mc -> (ItemStack) get(mc.gui.screen(), "workingStack"));
+		if (!now[0].has(customName) || !now[0].getHoverName().getString().equals("Wand")) throw new AssertionError("Custom name was not set: " + now[0].getComponentsPatch());
+		// the inline field shows the name with its formatting and stores the same again
+		ItemStack styled = new ItemStack(Items.STICK);
+		styled.set(customName, de.cubenation.itemstudio.MiniMessageParser.parse("<!i><red>Hot <b>Wand</b></red>"));
+		context.runOnClient(mc -> mc.gui.setScreen(ScreenshotTest.inspector(styled, customName)));
+		context.waitTicks(3);
+		String[] text = context.computeOnClient(mc -> {
+			for (var w : mc.gui.screen().children()) {
+				if (w instanceof net.minecraft.client.gui.components.EditBox box && box.getValue().contains("Wand")) {
+					String value = box.getValue();
+					box.setValue(value + "!");
+					ItemStack stack = (ItemStack) get(mc.gui.screen(), "workingStack");
+					return new String[]{value, de.cubenation.itemstudio.ui.RichTextDocument.componentToMiniMessage(stack.get(customName), true)};
+				}
+			}
+			throw new AssertionError("No name field");
+		});
+		System.out.println("[rename-test] " + text[0] + " -> " + text[1]);
+		if (!text[0].contains("#FF5555") || !text[1].contains("#FF5555") || !text[1].contains("<!i>")) throw new AssertionError("The name field loses formatting");
+		openRename(context, new ItemStack(Items.POTION));
+		boolean active = context.computeOnClient(mc -> mc.gui.screen().children().stream().anyMatch(w ->
+			w instanceof net.minecraft.client.gui.components.AbstractWidget b && b.getMessage().getString().equals("Item name") && b.active));
+		if (active) throw new AssertionError("A potion never shows its item_name");
+		checkTooltipPane(context);
+		System.out.println("[rename-test] passed");
+	}
+
+	/** A tooltip too long and too wide for the preview moves with the wheel, Shift + wheel and by dragging. */
+	private static void checkTooltipPane(ClientGameTestContext context) {
+		ItemStack big = new ItemStack(Items.STICK);
+		java.util.List<net.minecraft.network.chat.Component> lore = new java.util.ArrayList<>();
+		for (int i = 0; i < 60; i++) lore.add(net.minecraft.network.chat.Component.literal("A very long line of lore ".repeat(12) + i));
+		big.set(net.minecraft.core.component.DataComponents.LORE, new net.minecraft.world.item.component.ItemLore(lore));
+		openRename(context, big);
+		double[] pane = context.computeOnClient(mc -> {
+			Object p = get(mc.gui.screen(), "tooltipPane");
+			double scale = mc.getWindow().getGuiScale();
+			return new double[]{((int) get(p, "x") + (int) get(p, "w") / 2.0) * scale, ((int) get(p, "y") + (int) get(p, "h") / 2.0) * scale, scale};
+		});
+		context.getInput().setCursorPos(pane[0], pane[1]);
+		context.waitTicks(2);
+		context.getInput().scroll(-2);
+		context.waitTicks(2);
+		double[] wheel = scrolled(context);
+		if (wheel[0] != 0 || wheel[1] <= 0) throw new AssertionError("Wheel moves the tooltip to " + java.util.Arrays.toString(wheel));
+		context.getInput().holdShift();
+		context.getInput().scroll(-2);
+		context.waitTicks(2);
+		context.getInput().releaseShift();
+		double[] shift = scrolled(context);
+		if (shift[0] <= 0 || shift[1] != wheel[1]) throw new AssertionError("Shift + wheel moves the tooltip to " + java.util.Arrays.toString(shift));
+		context.getInput().holdMouse(LEFT);
+		context.waitTick();
+		context.getInput().setCursorPos(pane[0] - 10 * pane[2], pane[1] - 5 * pane[2]);
+		context.waitTicks(2);
+		context.getInput().releaseMouse(LEFT);
+		context.waitTicks(2);
+		double[] drag = scrolled(context);
+		if (drag[0] <= shift[0] || drag[1] <= shift[1]) throw new AssertionError("Dragging moves the tooltip to " + java.util.Arrays.toString(drag));
+	}
+
+	private static double[] scrolled(ClientGameTestContext context) {
+		return context.computeOnClient(mc -> {
+			Object p = get(mc.gui.screen(), "tooltipPane");
+			return new double[]{(double) get(p, "scrollX"), (double) get(p, "scrollY")};
+		});
+	}
+
+	private static void openRename(ClientGameTestContext context, ItemStack stack) {
+		context.runOnClient(mc -> ScreenshotTest.openRename(stack));
+		context.waitTicks(3);
+	}
+
+	private static net.minecraft.server.network.Filterable<net.minecraft.network.chat.Component> page(String text) {
+		return net.minecraft.server.network.Filterable.passThrough(net.minecraft.network.chat.Component.literal(text));
+	}
+
+	private static void clickButton(ClientGameTestContext context, String label) {
+		double[] at = context.computeOnClient(mc -> {
+			for (var w : mc.gui.screen().children()) {
+				if (w instanceof net.minecraft.client.gui.components.AbstractWidget b && (b.getMessage().getString() + " ").startsWith(label + " ")) {
+					double scale = mc.getWindow().getGuiScale();
+					return new double[]{(b.getX() + b.getWidth() / 2.0) * scale, (b.getY() + b.getHeight() / 2.0) * scale};
+				}
+			}
+			throw new AssertionError("No button " + label);
+		});
+		context.getInput().setCursorPos(at[0], at[1]);
+		context.waitTick();
+		context.getInput().pressMouse(LEFT);
+		context.waitTicks(2);
 	}
 
 	private static void checkDrag(ClientGameTestContext context) {
@@ -1246,7 +1436,7 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		if (!result.startsWith("loaded")) throw new AssertionError("Mannequin skin was not loaded: " + result);
 	}
 
-	private static Object get(Object target, String name) {
+	static Object get(Object target, String name) {
 		try {
 			Class<?> c = target.getClass();
 			while (c != null) {

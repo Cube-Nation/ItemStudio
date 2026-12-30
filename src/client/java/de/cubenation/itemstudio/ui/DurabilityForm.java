@@ -24,7 +24,7 @@ import static de.cubenation.itemstudio.ui.StudioColors.*;
  * the game would treat it as "nothing left".
  */
 public final class DurabilityForm {
-	/** Pixels {@link #build} takes. */
+	/** Pixels {@link #build} takes, 12 more in a narrow form where the label is above. */
 	public static final int HEIGHT = 44;
 	private static final int COL_TEXT = 0xFFE0E0E0;
 
@@ -87,21 +87,27 @@ public final class DurabilityForm {
 		Font font = form.font();
 		int x = form.x(), y = form.y();
 		// in line with the other fields if both boxes fit there
-		int labelW = font.width("Remaining") + 6, ofW = font.width("of max") + 14;
+		int labelW = font.width("Durability") + 6, damageW = font.width("Damage") + 10, ofW = font.width("of") + 10;
 		int column = form.controlX() - x;
-		if (column > labelW && form.width() - column - ofW >= 2 * 44) labelW = column;
-		int boxW = Mth.clamp((form.width() - labelW - ofW) / 2, 40, 72);
-		form.adder().accept(new TextLabel(x, y, labelW, 18, Component.literal("Remaining"), COL_LABEL));
-		form.adder().accept(new Bar(x + labelW, y, boxW * 2 + ofW, 18, v -> damageBox.setValue(Integer.toString(v))));
-		y += 22;
+		if (column > labelW && form.width() - column - damageW - ofW >= 2 * 40) labelW = column;
+		boolean above = form.width() - labelW - damageW - ofW - 3 < 2 * 34;
+		if (above) labelW = 0;
+		int boxW = Mth.clamp((form.width() - labelW - damageW - ofW - 3) / 2, 34, 66);
+		int frameX = x + labelW, frameW = damageW + boxW * 2 + ofW + 3;
+		form.adder().accept(label(x, y, above ? form.width() : labelW, above ? 10 : 40, "Durability", "Uses left until it breaks: max minus damage."));
+		if (above) y += 12;
+		// one frame around the bar and the numbers below it: they show the same value
+		form.adder().accept(new Frame(frameX, y, frameW, 40));
+		form.adder().accept(new Bar(frameX, y, frameW, 18, v -> damageBox.setValue(Integer.toString(v))));
+		y += 21;
 
-		form.adder().accept(new TextLabel(x, y, labelW, 18, Component.literal("Damage"), COL_LABEL));
-		damageBox = numberBox(font, x + labelW, y, boxW, "Damage", keepOneUse ? counted() : damage,
-			"Durability already used. The item breaks at the max.");
+		String damageHelp = "Durability already used. The item breaks at the max.";
+		String maxHelp = "Uses until it breaks. Iron sword: 250, diamond: 1561, netherite: 2031.";
+		form.adder().accept(label(frameX + 6, y, damageW - 6, 16, "Damage", damageHelp));
+		damageBox = numberBox(font, frameX + damageW, y, boxW, "Damage", keepOneUse ? counted() : damage, damageHelp);
 		form.adder().accept(damageBox);
-		form.adder().accept(new TextLabel(x + labelW + boxW + 7, y, ofW - 7, 18, Component.literal("of max"), COL_LABEL));
-		EditBox maxBox = numberBox(font, x + labelW + boxW + ofW, y, boxW, "Max durability", max,
-			"Uses until it breaks. Iron sword: 250, diamond: 1561, netherite: 2031.");
+		form.adder().accept(label(frameX + damageW + boxW + 5, y, ofW - 5, 16, "of", maxHelp));
+		EditBox maxBox = numberBox(font, frameX + damageW + boxW + ofW, y, boxW, "Max durability", max, maxHelp);
 		form.adder().accept(maxBox);
 
 		Runnable check = () -> {
@@ -134,7 +140,7 @@ public final class DurabilityForm {
 			check.run();
 		});
 		check.run();
-		form.gap(HEIGHT);
+		form.gap(above ? HEIGHT + 12 : HEIGHT);
 	}
 
 	/** True while a box holds a number that can't be used. */
@@ -142,8 +148,14 @@ public final class DurabilityForm {
 		return invalid;
 	}
 
+	private static TextLabel label(int x, int y, int w, int h, String text, String tooltip) {
+		TextLabel label = new TextLabel(x, y, w, h, Component.literal(text), COL_LABEL);
+		label.setTooltip(Tooltip.create(Component.literal(tooltip)));
+		return label;
+	}
+
 	private static EditBox numberBox(Font font, int x, int y, int w, String name, int value, String tooltip) {
-		EditBox box = new EditBox(font, x, y, w, 18, Component.literal(name));
+		EditBox box = new EditBox(font, x, y, w, 16, Component.literal(name));
 		box.setMaxLength(10);
 		box.setValue(Integer.toString(value));
 		box.setTooltip(Tooltip.create(Component.literal(tooltip)));
@@ -159,8 +171,26 @@ public final class DurabilityForm {
 		}
 	}
 
+	/** The field behind the bar and the two numbers. */
+	private static final class Frame extends AbstractWidget {
+		Frame(int x, int y, int w, int h) {
+			super(x, y, w, h, Component.empty());
+			this.active = false;
+		}
+
+		@Override
+		protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+			g.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), 0xFF1E293B);
+			g.outline(getX(), getY(), getWidth(), getHeight(), 0xFF475569);
+		}
+
+		@Override
+		protected void updateWidgetNarration(NarrationElementOutput output) {
+		}
+	}
+
 	/** The item's durability bar in large: click or drag sets what is left, the wheel changes it by 1 (Shift: 10). */
-	private final class Bar extends AbstractWidget {
+	final class Bar extends AbstractWidget {
 		private final IntConsumer setDamage;
 
 		Bar(int x, int y, int w, int h, IntConsumer setDamage) {

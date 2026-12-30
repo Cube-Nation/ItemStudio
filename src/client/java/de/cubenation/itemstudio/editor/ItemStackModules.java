@@ -163,7 +163,8 @@ public final class ItemStackModules {
 		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
 			int py = y + 28;
 			long filled = shown.stream().filter(s -> !s.isEmpty()).count();
-			graphics.text(ctx.font(), "Read-only overview — " + filled + " stack(s), edit in the studio:", x, py, 0xFF64748B);
+			String title = "Read-only overview — " + filled + " stack(s), edit in the studio:";
+			graphics.text(ctx.font(), ctx.font().width(title) <= width ? title : filled + " stack(s), edit in the editor:", x, py, 0xFF64748B);
 			py += 14;
 			int cols = Math.max(1, Math.min(9, width / 20));
 			int maxRows = Math.max(1, (y + height - py) / 20);

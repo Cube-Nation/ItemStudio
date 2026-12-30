@@ -14,7 +14,7 @@ abstract class EntityPreviewStudio extends StudioScreen {
 	/** Set when the data changed: the entity is then created again. */
 	protected boolean previewDirty = true;
 	private Entity preview;
-	private final EntityPreview view = new EntityPreview();
+	protected final EntityPreview view = new EntityPreview();
 
 	protected EntityPreviewStudio(Screen parent, Component title) {
 		super(parent, title);
@@ -28,6 +28,11 @@ abstract class EntityPreviewStudio extends StudioScreen {
 
 	/** @param preview an entity that can't be shown, or null if there is none */
 	protected abstract void drawNoPreview(GuiGraphicsExtractor graphics, Entity preview);
+
+	/** Draws on top of the entity. @return what of it is under the mouse and can be dragged itself, or null */
+	protected String drawOnPreview(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+		return null;
+	}
 
 	/** The renderer threw an exception; the entity is already dropped. */
 	protected void previewFailed() {
@@ -53,7 +58,8 @@ abstract class EntityPreviewStudio extends StudioScreen {
 			preview = null;
 			previewFailed();
 		}
-		view.hint(graphics, this.font, mouseX, mouseY, x + w / 2, bottom - 12, w - 6);
+		String other = preview == null ? null : drawOnPreview(graphics, mouseX, mouseY);
+		view.hint(graphics, this.font, mouseX, mouseY, x + w / 2, bottom - 12, w - 6, other);
 	}
 
 	@Override

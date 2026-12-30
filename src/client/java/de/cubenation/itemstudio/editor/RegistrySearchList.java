@@ -213,10 +213,12 @@ public class RegistrySearchList extends AbstractWidget {
 			}
 
 			String shortId = e.id().startsWith("minecraft:") ? e.id().substring("minecraft:".length()) : e.id();
+			if (shortId.startsWith("#minecraft:")) shortId = "#" + shortId.substring("#minecraft:".length());
 			// compound ids "name|value" (e.g. player name|uuid): the name is already the label, show only the value
 			int bar = shortId.lastIndexOf('|');
 			if (bar >= 0 && e.displayName().startsWith(shortId.substring(0, bar))) shortId = shortId.substring(bar + 1);
-			boolean showId = !shortId.equalsIgnoreCase(e.displayName());
+			// real ids always, "eat" beside "Eat" says nothing new
+			boolean showId = e.id().contains(":") ? !shortId.equals(e.displayName()) : !shortId.equalsIgnoreCase(e.displayName());
 			// the name has priority (up to 60 % of the row); the id gets the rest and is cut with "…" if needed
 			int avail = (x + w - 10) - tx;
 			int nameNeed = Math.min(font.width(e.displayName()), avail * 3 / 5);

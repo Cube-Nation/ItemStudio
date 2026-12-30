@@ -19,13 +19,20 @@ import java.util.List;
 import static de.cubenation.itemstudio.ui.StudioColors.*;
 
 /**
- * Armor stand pose: pick a body part, turn it with three sliders (X, Y, Z in degrees), start from a preset, mirror
- * left and right. The preview on the left shows the stand with the current pose; drag over it to look around.
+ * Armor stand pose, edited on the 3D model: drag a body part and it follows the mouse, or turn it around one axis with
+ * the colored rings ({@link PoseGizmo}); dragging beside the stand looks around. On the right the same with buttons
+ * and three sliders in degrees, plus presets and mirroring.
  */
 public class PoseScreen extends EntityPreviewStudio {
 	private static final String[] PART_LABELS = {"Head", "Body", "Left arm", "Right arm", "Left leg", "Right leg"};
 	/** Body layout of the part buttons (index into PARTS); seen from the front, so the stand's right arm is on the left. */
 	private static final int[][] PART_GRID = {{-1, 0, -1}, {3, 1, 2}, {5, -1, 4}};
+	/** What the X, Y and Z angle of head, body and limbs do: name, below 0°, above 0°. Left and right are the stand's own. */
+	private static final String[][] HEAD_AXES = {{"Nod", "Up", "Down"}, {"Turn", "Left", "Right"}, {"Tilt", "Right", "Left"}};
+	private static final String[][] BODY_AXES = {{"Lean", "Back", "Front"}, {"Turn", "Left", "Right"}, {"Tilt", "Right", "Left"}};
+	private static final String[][] LEFT_AXES = {{"Swing", "Front", "Back"}, {"Twist", "Left", "Right"}, {"Spread", "Out", "In"}};
+	private static final String[][] RIGHT_AXES = {{"Swing", "Front", "Back"}, {"Twist", "Left", "Right"}, {"Spread", "In", "Out"}};
+	private static final String[] RING_NAMES = {"red", "green", "blue"};
 	private static final int[] AXIS_COLORS = {0xFFF87171, 0xFF4ADE80, 0xFF60A5FA};
 
 	private final EntityEdit edit;
@@ -34,6 +41,19 @@ public class PoseScreen extends EntityPreviewStudio {
 	private final boolean hadArms;
 	private boolean showArms;
 	private int part = 3;
+	private final PoseGizmo gizmo = new PoseGizmo();
+	private final AngleSlider[] sliders = new AngleSlider[3];
+	private final StyledButton[] partButtons = new StyledButton[6];
+	/** The left button was seen pressed while dragging on the model, so its release can be seen too. */
+	private boolean dragSeen;
+
+	private String[][] axes() {
+		return part == 0 ? HEAD_AXES : part == 1 ? BODY_AXES : part % 2 == 0 ? LEFT_AXES : RIGHT_AXES;
+	}
+
+	private static boolean isArm(int part) {
+		return part == 2 || part == 3;
+	}
 
 	/** Edits the pose in {@code edit} (written on Done). */
 	public PoseScreen(Screen parent, EntityEdit edit, Runnable onDone) {
@@ -76,7 +96,7 @@ public class PoseScreen extends EntityPreviewStudio {
 			onClose();
 		}, 0xFF22C55E).withTooltipText("Keep this pose"));
 
-		previewW = Math.max(90, Math.min(200, (panelW - 16) * 2 / 5));
+		previewW = Math.max(90, Math.min(300, (panelW - 16) * (panelW < 500 ? 8 : 9) / 20));
 		splitColumns(previewW);
 		previewX = leftX;
 
@@ -101,6 +121,7 @@ public class PoseScreen extends EntityPreviewStudio {
 		this.addRenderableWidget(new StyledButton(x + (third + 4) * 2, y, w - (third + 4) * 2, 18,
 			Component.literal(showArms ? "Arms: on" : "Arms: off"), () -> {
 				showArms = !showArms;
+				if (!showArms && isArm(part)) part = 0;
 				this.init();
 			}, showArms ? 0xFF22C55E : 0).withTooltipText("Arm poses are only visible while the armor stand has arms"));
 		y += 24;
@@ -111,33 +132,125 @@ public class PoseScreen extends EntityPreviewStudio {
 			for (int c = 0; c < 3; c++) {
 				int idx = PART_GRID[r][c];
 				if (idx < 0) continue;
-				this.addRenderableWidget(new StyledButton(x + c * (cellW + 4), y + r * 21, cellW, 18, Component.literal(PART_LABELS[idx]), () -> {
+				boolean off = isArm(idx) && !showArms;
+				partButtons[idx] = this.addRenderableWidget(new StyledButton(x + c * (cellW + 4), y + r * 20, cellW, 18, Component.literal(PART_LABELS[idx]), () -> {
 					part = idx;
+					if (isArm(idx)) showArms = true;
 					this.init();
-				}).setHighlighted(idx == part).withTooltipText("Edit the " + PART_LABELS[idx].toLowerCase(java.util.Locale.ROOT)));
+				}).setHighlighted(idx == part).withTooltipText(off ? "Turns the arms on and selects the " + PART_LABELS[idx].toLowerCase(java.util.Locale.ROOT)
+					: "Select the " + PART_LABELS[idx].toLowerCase(java.util.Locale.ROOT) + ", or click it on the model"));
 			}
 		}
-		// reset sits in the free cell between the legs
-		this.addRenderableWidget(new StyledButton(x + cellW + 4, y + 2 * 21, cellW, 18, Component.literal("Reset"), () -> {
+		y += PART_GRID.length * 20 + 4;
+
+		// the selected part
+		String name = PART_LABELS[part].toLowerCase(java.util.Locale.ROOT);
+		int resetW = this.font.width("Reset") + 14;
+		this.addRenderableWidget(new TextLabel(x, y, w - resetW - 4, 18, Component.literal(PART_LABELS[part]), COL_HEADING));
+		this.addRenderableWidget(new StyledButton(x + w - resetW, y, resetW, 18, Component.literal("Reset"), () -> {
 			pose[part] = EntityFields.DEFAULT_POSE[part].clone();
 			this.init();
-		}).withTooltipText("Back to the default pose of the " + PART_LABELS[part].toLowerCase(java.util.Locale.ROOT)));
-		y += PART_GRID.length * 21 + 4;
-
-		// sliders for the selected part
-		String[] axes = {"X", "Y", "Z"};
+		}).withTooltipText("Back to the default pose of the " + name + " only"));
+		y += 20;
+		String[][] axes = axes();
 		for (int a = 0; a < 3; a++) {
 			int axis = a;
-			this.addRenderableWidget(new AngleSlider(x, y, w - 24, 18, axes[a], pose[part][a], AXIS_COLORS[a], v -> {
+			sliders[a] = this.addRenderableWidget(new AngleSlider(x, y, w - 24, 18, axes[a][0], pose[part][a], AXIS_COLORS[a], v -> {
 				pose[part][axis] = v;
 				previewDirty = true;
-			}));
+			}).withEnds(axes[a][1], axes[a][2]));
+			sliders[a].setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("The " + RING_NAMES[a] + " ring ("
+				+ "XYZ".charAt(a) + " axis)\nWheel: 1\u00b0 (Shift: 15\u00b0)")));
 			this.addRenderableWidget(new StyledButton(x + w - 20, y, 20, 18, Component.literal("0"), () -> {
 				pose[part][axis] = 0;
 				this.init();
-			}).withTooltipText("Set " + axes[axis] + " to 0°"));
-			y += 21;
+			}).withTooltipText("Set " + axes[axis][0] + " to 0\u00b0"));
+			y += 20;
 		}
+	}
+
+	// ---------------------------------------------------------------- posing on the model
+
+	@Override
+	protected String drawOnPreview(GuiGraphicsExtractor g, int mouseX, int mouseY) {
+		gizmo.update(view.toScreen(), pose, edit.effective("Small") instanceof NumericTag n && n.intValue() != 0, showArms, part);
+		if (gizmo.dragging()) {
+			// from the real mouse, in case another mod swallows the drag events
+			var mc = net.minecraft.client.Minecraft.getInstance();
+			if (EntityPreview.leftDown()) {
+				dragSeen = true;
+				dragTo(mc.mouseHandler.getScaledXPos(mc.getWindow()), mc.mouseHandler.getScaledYPos(mc.getWindow()));
+			} else if (dragSeen) {
+				endDrag();
+			}
+		}
+		boolean over = view.contains(mouseX, mouseY);
+		int ring = gizmo.dragging() ? gizmo.dragAxis() : over ? gizmo.ringAt(mouseX, mouseY) : -1;
+		int hovered = gizmo.dragging() || ring >= 0 || !over ? -1 : gizmo.partAt(mouseX, mouseY);
+		int shown = hovered;
+		for (int i = 0; i < 6; i++) if (partButtons[i] != null && partButtons[i].isHovered()) shown = i;
+		int lit = ring;
+		for (int a = 0; a < 3; a++) {
+			if (sliders[a] == null) continue;
+			sliders[a].show(pose[part][a], ring == a);
+			if (ring < 0 && sliders[a].isHovered()) lit = a;
+		}
+
+		g.nextStratum();
+		g.enableScissor(previewX + 1, contentY + 1, previewX + previewW - 1, contentY + contentH - 14);
+		if (shown >= 0) gizmo.drawPart(g, shown, 0xAAFFFFFF);
+		gizmo.drawRings(g, AXIS_COLORS, lit);
+		g.disableScissor();
+
+		if (ring >= 0) return axes()[ring][0] + " " + Math.round(pose[part][ring]) + "\u00b0";
+		if (gizmo.dragging()) return PART_LABELS[part];
+		return hovered >= 0 ? "Drag: " + PART_LABELS[hovered] : null;
+	}
+
+	private void dragTo(double mx, double my) {
+		gizmo.drag(mx, my, net.minecraft.client.Minecraft.getInstance().hasShiftDown());
+		previewDirty = true;
+	}
+
+	private void endDrag() {
+		gizmo.release();
+		dragSeen = false;
+		this.init();
+	}
+
+	@Override
+	public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
+		if (event.button() == com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT && view.contains(event.x(), event.y())) {
+			boolean ring = gizmo.ringAt(event.x(), event.y()) >= 0;
+			int hit = ring ? part : gizmo.partAt(event.x(), event.y());
+			if (hit >= 0 && gizmo.grab(event.x(), event.y())) {
+				dragSeen = false;
+				if (hit != part) {
+					part = hit;
+					this.init();
+				}
+				return true;
+			}
+		}
+		return super.mouseClicked(event, doubleClick);
+	}
+
+	@Override
+	public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event, double dx, double dy) {
+		if (gizmo.dragging()) {
+			dragTo(event.x(), event.y());
+			return true;
+		}
+		return super.mouseDragged(event, dx, dy);
+	}
+
+	@Override
+	public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
+		if (gizmo.dragging()) {
+			endDrag();
+			return true;
+		}
+		return super.mouseReleased(event);
 	}
 
 	private boolean isDefault() {

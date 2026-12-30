@@ -31,6 +31,23 @@ public final class AngleSlider extends AbstractWidget {
 		this.onChange = onChange;
 	}
 
+	private String low = "", high = "";
+	/** Lit from outside, e.g. while the ring for the same angle is under the mouse. */
+	private boolean lit;
+
+	/** What the angle does to the left and to the right of 0. */
+	public AngleSlider withEnds(String low, String high) {
+		this.low = low;
+		this.high = high;
+		return this;
+	}
+
+	/** Follows a change made elsewhere, without reporting it. */
+	void show(float v, boolean lit) {
+		this.value = wrap(v);
+		this.lit = lit;
+	}
+
 	private static float wrap(float v) {
 		float r = v % 360f;
 		if (r > 180f) r -= 360f;
@@ -73,7 +90,7 @@ public final class AngleSlider extends AbstractWidget {
 	protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
 		var font = Minecraft.getInstance().font;
 		int x = getX(), y = getY(), w = getWidth(), h = getHeight();
-		g.fill(x, y, x + w, y + h, isHovered() ? 0xFF475569 : COL_BORDER);
+		g.fill(x, y, x + w, y + h, lit ? accent : isHovered() ? 0xFF475569 : COL_BORDER);
 		g.fill(x + 1, y + 1, x + w - 1, y + h - 1, COL_BG);
 		int mid = x + w / 2;
 		int pos = x + 3 + Math.round((value + 180f) / 360f * (w - 6));
@@ -82,6 +99,9 @@ public final class AngleSlider extends AbstractWidget {
 		g.fill(mid, y + h - 6, mid + 1, y + h - 1, 0xFF64748B);
 		// handle only in the bottom bar, so it never covers the value text
 		g.fill(pos - 1, y + h - 6, pos + 2, y + h - 1, 0xFFE2E8F0);
+		int ty = y + (h - 10) / 2;
+		g.text(font, low, x + 5, ty, 0xFF94A3B8);
+		g.text(font, high, x + w - 5 - font.width(high), ty, 0xFF94A3B8);
 		String text = label + "  " + Math.round(value) + "°";
 		g.centeredText(font, text, x + w / 2, y + (h - 10) / 2, 0xFFF1F5F9);
 	}

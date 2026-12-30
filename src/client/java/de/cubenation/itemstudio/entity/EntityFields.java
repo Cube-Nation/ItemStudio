@@ -556,7 +556,7 @@ public final class EntityFields {
 			else edit.put("Pose", poseTag(POSES[Integer.parseInt(e.id())]));
 			rebuild.run();
 		});
-		form.button("✦ Pose Studio…", "Turn head, body, arms and legs with sliders, with a live preview", 0xFFA78BFA, () -> {
+		form.button("✦ Pose Studio…", "Pose head, body, arms and legs directly on the 3D model", 0xFFA78BFA, () -> {
 			net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
 			mc.gui.setScreen(new de.cubenation.itemstudio.ui.PoseScreen(mc.gui.screen(), edit, rebuild));
 		});

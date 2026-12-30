@@ -5,10 +5,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
-import net.minecraft.client.gui.components.EditBox;
-import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.locale.Language;
@@ -51,7 +48,6 @@ public class PotionStudioScreen extends StudioScreen {
 
 	/** Selected list row: 0 = potion settings, n = effect n-1. */
 	private int selectedRow = SETTINGS_ROW;
-	private String colorError = null;
 	/** Effects-only mode (entity data): no base potion, color or name; row 0 is just a header. */
 	private final boolean effectsOnly;
 
@@ -200,7 +196,7 @@ public class PotionStudioScreen extends StudioScreen {
 
 		form.dropdown("Colour",
 			"Liquid / particle colour. \"Default\" mixes the colours of all effects (or water blue). "
-				+ "Pick a preset here or type any hex colour below.",
+				+ "Pick a preset here or any colour below.",
 			colorOptions(), customColor.map(ColorListEditor::hex).orElse(DEFAULT_COLOR_ID),
 			customColor.map(ColorListEditor::describe).orElse("Default (from effects)"), false, e -> {
 				if (DEFAULT_COLOR_ID.equals(e.id())) {
@@ -209,39 +205,10 @@ public class PotionStudioScreen extends StudioScreen {
 					Integer rgb = ColorListEditor.parseHex(e.id());
 					if (rgb != null) customColor = Optional.of(rgb);
 				}
-				colorError = null;
 			});
 
-		EditBox hex = form.text("Hex colour", "Custom colour as #RRGGBB (e.g. #FF8800). Leave empty to use the default colour.",
-			customColor.map(ColorListEditor::hex).orElse(""), "#RRGGBB (empty = default)", 7, t -> {});
-		int boxY = hex.getY();
-		int boxRight = hex.getX() + hex.getWidth();
-		hex.setWidth(Math.min(70, hex.getWidth() - 22));
-		int swX = hex.getX() + hex.getWidth() + 4;
-		ColorSwatch swatch = new ColorSwatch(swX, boxY + 2, 14, 14);
-		add.accept(swatch);
-		int errX = swX + 18;
-		if (boxRight - errX > 20) {
-			add.accept(new TextLabel(errX, boxY, boxRight - errX, 18,
-				() -> colorError == null ? null : Component.literal("✗ " + colorError), COL_ERROR));
-		}
-		hex.setResponder(t -> {
-			if (t.isBlank()) {
-				customColor = Optional.empty();
-				colorError = null;
-				hex.setTextColor(0xFFE0E0E0);
-				return;
-			}
-			Integer rgb = ColorListEditor.parseHex(t);
-			if (rgb == null) {
-				colorError = "use #RRGGBB";
-				hex.setTextColor(COL_ERROR);
-			} else {
-				customColor = Optional.of(rgb);
-				colorError = null;
-				hex.setTextColor(0xFFE0E0E0);
-			}
-		});
+		form.color("Custom colour", "Any colour: click the square or type #RRGGBB. Leave empty to use the default colour.",
+			customColor.orElse(null), "Default", () -> current().getColor() & 0xFFFFFF, rgb -> customColor = Optional.ofNullable(rgb));
 
 		form.text("Custom name",
 			"Overrides the translation key used for the item name: item.minecraft.potion.effect.<name> "
@@ -403,7 +370,6 @@ public class PotionStudioScreen extends StudioScreen {
 		@Override
 		protected void select(int index) {
 			selectedRow = index;
-			colorError = null;
 		}
 
 		@Override
@@ -424,30 +390,6 @@ public class PotionStudioScreen extends StudioScreen {
 			if (effects.isEmpty()) { // where the first effect would be
 				g.text(font, font.plainSubstrByWidth("No custom effects", w - 12), x + 6, y + ROW_H + 6, COL_MUTED);
 			}
-		}
-	}
-
-	/** Live swatch of the current potion colour (custom colour or the computed default). */
-	private final class ColorSwatch extends AbstractWidget {
-		ColorSwatch(int x, int y, int w, int h) {
-			super(x, y, w, h, Component.empty());
-			this.active = false;
-			this.setTooltip(Tooltip.create(Component.literal("Current colour (custom or default)")));
-		}
-
-		@Override
-		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-			graphics.fill(getX(), getY(), getX() + getWidth(), getY() + getHeight(), 0xFF0F172A);
-			graphics.fill(getX() + 1, getY() + 1, getX() + getWidth() - 1, getY() + getHeight() - 1, 0xFF000000 | current().getColor());
-		}
-
-		@Override
-		public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-			return false;
-		}
-
-		@Override
-		protected void updateWidgetNarration(net.minecraft.client.gui.narration.NarrationElementOutput output) {
 		}
 	}
 }

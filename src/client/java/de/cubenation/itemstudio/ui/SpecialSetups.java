@@ -12,6 +12,7 @@ import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Unit;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.CustomModelData;
 import net.minecraft.world.item.component.ItemLore;
 
 import java.util.ArrayList;
@@ -69,11 +70,6 @@ final class SpecialSetups {
 			SetupKit.put(s, DataComponents.DEATH_PROTECTION, t, r);
 			s.set(DataComponents.MAX_STACK_SIZE, 1);
 		}
-
-		@Override
-		public List<String> writes() {
-			return List.of("death_protection", "max_stack_size");
-		}
 	}
 
 	// ================================================================ Custom Look
@@ -97,6 +93,8 @@ final class SpecialSetups {
 		private final Set<String> hiddenOther = new LinkedHashSet<>();
 		private final DurabilityForm durability = new DurabilityForm();
 
+		private CustomModelData modelData = CustomModelData.EMPTY;
+
 		CustomLook() {
 			super("Custom Look", GROUP, "Name, lore, model", "minecraft:name_tag");
 		}
@@ -104,7 +102,7 @@ final class SpecialSetups {
 		@Override
 		public boolean isPresent(ItemStack s) {
 			return SetupKit.changed(s, DataComponents.ITEM_NAME) || s.has(DataComponents.LORE) && SetupKit.changed(s, DataComponents.LORE)
-				|| SetupKit.changed(s, DataComponents.ITEM_MODEL) || s.has(DataComponents.ENCHANTMENT_GLINT_OVERRIDE)
+				|| SetupKit.changed(s, DataComponents.ITEM_MODEL) || SetupKit.changed(s, DataComponents.CUSTOM_MODEL_DATA) || s.has(DataComponents.ENCHANTMENT_GLINT_OVERRIDE)
 				|| s.has(DataComponents.TOOLTIP_STYLE) || SetupKit.changed(s, DataComponents.TOOLTIP_DISPLAY);
 		}
 
@@ -119,6 +117,7 @@ final class SpecialSetups {
 			Boolean g = s.get(DataComponents.ENCHANTMENT_GLINT_OVERRIDE);
 			glint = g == null ? "default" : g ? "on" : "off";
 			model = SetupKit.changed(s, DataComponents.ITEM_MODEL) ? SetupKit.stringOf(s, DataComponents.ITEM_MODEL, r, SetupKit.NONE) : SetupKit.NONE;
+			modelData = s.getOrDefault(DataComponents.CUSTOM_MODEL_DATA, CustomModelData.EMPTY);
 			tooltipStyle = SetupKit.stringOf(s, DataComponents.TOOLTIP_STYLE, r, SetupKit.NONE);
 			CompoundTag td = SetupKit.compound(s, DataComponents.TOOLTIP_DISPLAY, r);
 			hideTooltip = td.getBooleanOr("hide_tooltip", false);
@@ -163,6 +162,10 @@ final class SpecialSetups {
 			models.addAll(Choices.items());
 			form.dropdown("Model", "Look like another item, or a custom model id from a resource pack (namespace:name).", models, model,
 				SetupKit.NONE.equals(model) ? "Item default" : SetupKit.itemName(model), true, e -> model = e.id());
+			int values = modelData.floats().size() + modelData.flags().size() + modelData.strings().size() + modelData.colors().size();
+			form.button("✦ Custom model data… (" + (values == 0 ? "none" : values == 1 ? "1 value" : values + " values") + ")",
+				"Values a resource pack model can choose its look by (custom_model_data).", 0xFF38BDF8, () ->
+					Minecraft.getInstance().gui.setScreen(new CustomModelDataStudioScreen(ctx.screen(), modelData, v -> modelData = v)));
 			form.dropdown("Glint", "Enchantment shimmer.", GLINT, glint, SetupKit.label(GLINT, glint), false, e -> glint = e.id());
 			form.dropdown("Tooltip style", "Custom tooltip background/frame from a resource pack (type namespace:name).", TOOLTIP_STYLES,
 				tooltipStyle, SetupKit.NONE.equals(tooltipStyle) ? "Default" : tooltipStyle, true, e -> tooltipStyle = e.id());
@@ -198,6 +201,8 @@ final class SpecialSetups {
 			}
 			if (SetupKit.NONE.equals(model)) SetupKit.resetToDefault(s, DataComponents.ITEM_MODEL);
 			else SetupKit.putString(s, DataComponents.ITEM_MODEL, model, r);
+			if (modelData.equals(CustomModelData.EMPTY)) SetupKit.resetToDefault(s, DataComponents.CUSTOM_MODEL_DATA);
+			else s.set(DataComponents.CUSTOM_MODEL_DATA, modelData);
 			if (SetupKit.NONE.equals(tooltipStyle)) s.remove(DataComponents.TOOLTIP_STYLE);
 			else SetupKit.putString(s, DataComponents.TOOLTIP_STYLE, tooltipStyle, r);
 			Set<String> hidden = new LinkedHashSet<>(hiddenOther);
@@ -215,11 +220,6 @@ final class SpecialSetups {
 				SetupKit.put(s, DataComponents.TOOLTIP_DISPLAY, td, r);
 			}
 		}
-
-		@Override
-		public List<String> writes() {
-			return List.of("item_name", "lore", "rarity", "enchantment_glint_override", "item_model", "tooltip_style", "tooltip_display", "damage", "max_damage");
-		}
 	}
 
 	// ================================================================ Durability & Stacking
@@ -228,11 +228,23 @@ final class SpecialSetups {
 		private boolean durabilityMode;
 		private int stackSize = 64;
 		private final DurabilityForm durability = new DurabilityForm();
+		/** A list of damage types made elsewhere: stays as it is unless another option is picked. */
+		private static final String SEVERAL = "<several>";
 		private String resistant = SetupKit.NONE;
 		private String repair = SetupKit.NONE;
 
 		DurabilityStacking() {
 			super("Durability & Stacking", GROUP, "Stack or wear out", "minecraft:anvil");
+		}
+
+		@Override
+		public List<net.minecraft.core.component.DataComponentType<?>> linkedComponents() {
+			return List.of(DataComponents.MAX_DAMAGE, DataComponents.MAX_STACK_SIZE);
+		}
+
+		@Override
+		public boolean suggestedBy(net.minecraft.core.component.DataComponentType<?> type) {
+			return true;
 		}
 
 		@Override
@@ -247,7 +259,7 @@ final class SpecialSetups {
 			stackSize = s.getMaxStackSize();
 			durability.load(s, 250);
 			Tag types = SetupKit.compound(s, DataComponents.DAMAGE_RESISTANT, r).get("types");
-			resistant = types instanceof StringTag st ? st.value() : SetupKit.NONE;
+			resistant = types instanceof StringTag st ? st.value() : types == null ? SetupKit.NONE : SEVERAL;
 			repair = SetupKit.repairOf(s, r);
 		}
 
@@ -274,7 +286,10 @@ final class SpecialSetups {
 			res.add(RegistrySearchList.Entry.of(SetupKit.NONE, "Not immune"));
 			res.add(RegistrySearchList.Entry.of("#minecraft:is_fire", "Fire & lava (like netherite)"));
 			res.add(RegistrySearchList.Entry.of("#minecraft:is_explosion", "Explosions"));
-			res.addAll(Choices.tags(ctx.registries(), Registries.DAMAGE_TYPE));
+			if (SEVERAL.equals(resistant)) res.add(RegistrySearchList.Entry.of(SEVERAL, "Several damage types"));
+			for (RegistrySearchList.Entry e : Choices.withTags(Choices.registry(ctx.registries(), Registries.DAMAGE_TYPE), ctx.registries(), Registries.DAMAGE_TYPE)) {
+				if (!e.id().equals("#minecraft:is_fire") && !e.id().equals("#minecraft:is_explosion")) res.add(e);
+			}
 			form.dropdown("Immune to", "The dropped item cannot be destroyed by this damage (also protects worn armor pieces).", res,
 				resistant, SetupKit.label(res, resistant), true, e -> resistant = e.id());
 		}
@@ -294,28 +309,44 @@ final class SpecialSetups {
 			}
 			if (SetupKit.NONE.equals(resistant)) {
 				s.remove(DataComponents.DAMAGE_RESISTANT);
-			} else {
+			} else if (!SEVERAL.equals(resistant)) {
 				CompoundTag t = new CompoundTag();
-				t.putString("types", resistant.startsWith("#") ? resistant : "#" + resistant);
+				t.putString("types", resistant);
 				SetupKit.put(s, DataComponents.DAMAGE_RESISTANT, t, r);
 			}
-		}
-
-		@Override
-		public List<String> writes() {
-			return List.of("max_stack_size", "max_damage", "damage", "unbreakable", "repairable", "damage_resistant");
 		}
 	}
 
 	// ================================================================ Glider
 
 	static final class Glider extends ItemSetup {
-		private boolean wings = true;
+		/** The look the item already has when worn on the chest, e.g. of a chestplate. */
+		private static final RegistrySearchList.Entry KEEP = RegistrySearchList.Entry.of("keep", "Keep this item's look");
+		private static final List<RegistrySearchList.Entry> LOOKS = List.of(RegistrySearchList.Entry.of("wings", "Elytra wings"),
+			RegistrySearchList.Entry.of(SetupKit.NONE, "Not visible"));
+		private String look = "wings";
+		/** Already worn on the chest: its equippable, durability and repair material stay. */
+		private boolean chest;
 		private final GearSetups.Durability durability = new GearSetups.Durability();
 		private String repair = "minecraft:phantom_membrane";
 
 		Glider() {
 			super("Glider", GROUP, "Fly like an elytra", "minecraft:elytra");
+		}
+
+		@Override
+		public List<net.minecraft.core.component.DataComponentType<?>> linkedComponents() {
+			return List.of(DataComponents.GLIDER, DataComponents.EQUIPPABLE);
+		}
+
+		@Override
+		public net.minecraft.core.component.DataComponentType<?> mainComponent() {
+			return DataComponents.GLIDER;
+		}
+
+		@Override
+		public String missing(ItemStack s) {
+			return s.has(DataComponents.EQUIPPABLE) ? null : "needs equippable";
 		}
 
 		@Override
@@ -330,8 +361,9 @@ final class SpecialSetups {
 
 		@Override
 		public void load(ItemStack s, HolderLookup.Provider r) {
-			ItemStack src = s.has(DataComponents.GLIDER) ? s : SetupKit.proto("minecraft:elytra");
-			wings = SetupKit.compound(src, DataComponents.EQUIPPABLE, r).contains("asset_id");
+			chest = SetupKit.compound(s, DataComponents.EQUIPPABLE, r).getStringOr("slot", "").equals("chest");
+			look = chest ? "keep" : "wings";
+			ItemStack src = chest || s.has(DataComponents.GLIDER) ? s : SetupKit.proto("minecraft:elytra");
 			durability.load(s, src, 432);
 			repair = SetupKit.repairOf(src, r);
 		}
@@ -343,7 +375,9 @@ final class SpecialSetups {
 
 		@Override
 		public void build(FormBuilder form, SetupContext ctx) {
-			form.toggle("Show wings", "Draw elytra wings on the player's back.", wings, v -> wings = v);
+			List<RegistrySearchList.Entry> looks = new ArrayList<>(LOOKS);
+			if (chest) looks.add(0, KEEP);
+			form.dropdown("Look when worn", "What others see on the player.", looks, look, SetupKit.label(looks, look), false, e -> look = e.id());
 			form.heading("Durability");
 			durability.build(form, ctx);
 			List<RegistrySearchList.Entry> opts = SetupKit.repairOptions(ctx.registries());
@@ -354,17 +388,14 @@ final class SpecialSetups {
 		@Override
 		public void apply(ItemStack s, HolderLookup.Provider r) {
 			s.set(DataComponents.GLIDER, Unit.INSTANCE);
-			CompoundTag eq = SetupKit.protoTag("minecraft:elytra", DataComponents.EQUIPPABLE, r) instanceof CompoundTag c ? c : new CompoundTag();
+			CompoundTag elytra = SetupKit.protoTag("minecraft:elytra", DataComponents.EQUIPPABLE, r) instanceof CompoundTag c ? c : new CompoundTag();
+			CompoundTag eq = chest ? SetupKit.compound(s, DataComponents.EQUIPPABLE, r) : elytra.copy();
 			eq.putString("slot", "chest");
-			if (!wings) eq.remove("asset_id");
+			if (look.equals("wings")) eq.putString("asset_id", elytra.getStringOr("asset_id", "minecraft:elytra"));
+			else if (look.equals(SetupKit.NONE)) eq.remove("asset_id");
 			SetupKit.put(s, DataComponents.EQUIPPABLE, eq, r);
 			durability.apply(s);
 			SetupKit.setRepair(s, repair, r);
-		}
-
-		@Override
-		public List<String> writes() {
-			return List.of("glider", "equippable", "max_damage", "damage", "max_stack_size", "unbreakable", "repairable");
 		}
 	}
 
@@ -474,11 +505,6 @@ final class SpecialSetups {
 				s.remove(DataComponents.VILLAGER_FOOD);
 			}
 		}
-
-		@Override
-		public List<String> writes() {
-			return List.of("cooking_fuel", "brewing_fuel", "compostable", "villager_food");
-		}
 	}
 
 	// ================================================================ Music Disc
@@ -488,6 +514,11 @@ final class SpecialSetups {
 
 		MusicDisc() {
 			super("Music Disc", GROUP, "Plays in a jukebox", "minecraft:music_disc_cat");
+		}
+
+		@Override
+		public boolean isKindOf(ItemStack s) {
+			return isPresent(s);
 		}
 
 		@Override
@@ -524,11 +555,6 @@ final class SpecialSetups {
 				SetupKit.put(s, DataComponents.JUKEBOX_PLAYABLE, t, r);
 			}
 			s.set(DataComponents.MAX_STACK_SIZE, 1);
-		}
-
-		@Override
-		public List<String> writes() {
-			return List.of("jukebox_playable", "max_stack_size");
 		}
 	}
 }

@@ -415,6 +415,21 @@ public final class RichTextDocument {
 		loadDefaultWelcome();
 	}
 
+	/** A new document with the given MiniMessage, without anything to undo. */
+	public static RichTextDocument ofMiniMessage(String mini) {
+		RichTextDocument doc = ofLegacy("");
+		doc.tokens.addAll(parseMiniMessageToTokens(mini));
+		doc.cursor = doc.tokens.size();
+		return doc;
+	}
+
+	/** A new document with the given text with section-sign codes, without anything to undo. */
+	public static RichTextDocument ofLegacy(String text) {
+		RichTextDocument doc = new RichTextDocument();
+		doc.importLegacyString(text);
+		return doc;
+	}
+
 	public void loadDefaultWelcome() {
 		tokens.clear();
 		String welcome = "Hello from Item Studio! ";
@@ -1424,12 +1439,17 @@ public final class RichTextDocument {
 	 * Explicit italic:false is dropped because "Apply to Item" re-adds it once at the root.
 	 */
 	public static String itemComponentToMiniMessage(Component comp) {
+		return componentToMiniMessage(comp, false);
+	}
+
+	/** {@code keepNoItalic}: explicit italic:false is written too, for text that is stored exactly as typed. */
+	public static String componentToMiniMessage(Component comp, boolean keepNoItalic) {
 		if (comp == null) return "";
 		RichTextDocument doc = new RichTextDocument();
 		doc.tokens.clear(); // the constructor loads the welcome sample text
 		flattenComponent(comp, Style.EMPTY, doc.tokens);
 		for (DocToken tok : doc.tokens) {
-			if (tok.style.noItalic()) {
+			if (tok.style.noItalic() && !keepNoItalic) {
 				tok.style = tok.style.withNoItalic(false);
 			}
 		}

@@ -1,5 +1,8 @@
 package de.cubenation.itemstudio.ui;
 
+import net.minecraft.core.component.DataComponentType;
+import net.minecraft.world.item.ItemStack;
+
 import java.util.List;
 
 /** All "Make item" tiles in menu order (fresh instances: setups keep form state). */
@@ -22,5 +25,14 @@ public final class ItemSetups {
 			new SpecialSetups.Glider(),
 			new SpecialSetups.UsableAs(),
 			new SpecialSetups.MusicDisc());
+	}
+
+	/** Setups to link from the editor of a component: what the item is about, else what it became, else what it could be. */
+	static List<ItemSetup> linkedTo(DataComponentType<?> type, ItemStack stack) {
+		List<ItemSetup> linked = all().stream().filter(st -> st.linkedComponents().contains(type)).toList();
+		List<ItemSetup> out = linked.stream().filter(st -> st.isKindOf(stack)).toList();
+		if (out.isEmpty()) out = linked.stream().filter(st -> st.isPresent(stack)).toList();
+		if (out.isEmpty()) out = linked.stream().filter(st -> st.suggestedBy(type)).toList();
+		return out;
 	}
 }

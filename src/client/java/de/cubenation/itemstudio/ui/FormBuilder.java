@@ -310,6 +310,36 @@ public class FormBuilder {
 	}
 
 	/**
+	 * Row for an RGB color: a hex field and a square in the color that opens the {@link ColorPickerScreen}.
+	 *
+	 * @param value     0xRRGGBB, or null for none
+	 * @param emptyHint shown in the empty field; null if a color is needed
+	 * @param ifEmpty   color of the square while there is none
+	 * @param onChange  gets every valid color, or null when the field was emptied and may be empty
+	 */
+	public EditBox color(String label, String tooltip, Integer value, String emptyHint, java.util.function.IntSupplier ifEmpty, Consumer<Integer> onChange) {
+		int cy = beginRow(label, tooltip);
+		Integer[] now = {value};
+		EditBox box = new EditBox(font, controlX(), cy, controlW() - 21, 18, Component.literal(label));
+		box.setMaxLength(7);
+		box.setValue(value == null ? "" : ColorListEditor.hex(value));
+		box.setHint(Component.literal(emptyHint == null ? "#RRGGBB" : emptyHint).withStyle(ChatFormatting.DARK_GRAY));
+		if (tooltip != null) box.setTooltip(Tooltip.create(Component.literal(tooltip)));
+		box.setResponder(t -> {
+			Integer rgb = ColorListEditor.parseHex(t);
+			boolean ok = rgb != null || emptyHint != null && t.isBlank();
+			box.setTextColor(ok ? 0xFFE0E0E0 : COL_ERROR);
+			if (!ok) return;
+			now[0] = rgb;
+			onChange.accept(rgb);
+		});
+		adder.accept(box);
+		adder.accept(ColorButton.picker(controlX() + controlW() - 18, cy, 18, 18, label, () -> now[0] != null ? now[0] : ifEmpty.getAsInt(), onChange::accept));
+		endRow();
+		return box;
+	}
+
+	/**
 	 * Text field for a plain string that may carry formatting (book title, author, …): the field plus a small
 	 * "\u270e" button that opens Text Studio and writes the result back as section-sign codes.
 	 */

@@ -224,10 +224,8 @@ public class TextStudioScreen extends Screen {
 	private int editTokenIdx = -1;
 
 	// Color picker (HEX popover)
-	private int pickRgb = 0x5BCEFA;
-	private float pickH, pickS, pickV;
-	private float pickL, pickC, pickHue;
-	private int pickerDrag = 0; // 1 = SV field, 2 = hue bar, 3..5 = slider 0..2
+	private final ColorField picker = new ColorField(0x5BCEFA, () -> pickerChanged(true));
+	private boolean pickerDrag;
 	private EditBox pickerHexBox;
 	private boolean suppressPickerHex = false;
 	/** When >= 0 the picker edits gradient stop i and returns to the gradient popover. */
@@ -250,7 +248,7 @@ public class TextStudioScreen extends Screen {
 	 */
 	private int sideX, sideY, sideColW, sideH;
 	private float bookScale;
-	private double sideScroll;
+	private final TooltipPane tooltipPane = new TooltipPane();
 	/** A preview was passed in: open the Preview tab once if the side column does not fit. */
 	private boolean previewRequested, sideFallbackDone;
 	private int effectiveExportH = 36;
@@ -315,6 +313,65 @@ public class TextStudioScreen extends Screen {
 	public TextStudioScreen withCapabilities(TextCapabilities capabilities) {
 		this.caps = capabilities == null ? TextCapabilities.FULL : capabilities;
 		return this;
+	}
+
+	/** Set while editing a book: pages can be turned here, and Apply writes every changed one. */
+	private BookPages pages;
+	private long discardUntilMs;
+
+	/** Opens a page of a book. */
+	static TextStudioScreen forBook(Screen parent, TextCapabilities capabilities, BookPages pages) {
+		TextStudioScreen screen = new TextStudioScreen(parent, null, capabilities, c -> {
+		});
+		screen.pages = pages;
+		screen.doc = pages.open(pages.index());
+		return screen.withPreview(TextPreview.bookPage(pages.index(), pages.count()));
+	}
+
+	/**
+	 * One of several places the text can be saved to, e.g. custom_name or item_name. {@code active} false: greyed out.
+	 *
+	 * @param icon  item on the card
+	 * @param color marks the card, the document and the facts as belonging together
+	 * @param hints what sets it apart, shown on the card: the first one that fits, so the longest first
+	 * @param facts how the item behaves with it, listed below the tooltip preview
+	 */
+	public record Target(String label, net.minecraft.world.item.ItemStack icon, int color, List<String> hints, List<Fact> facts,
+						 String tooltip, TextPreview preview, boolean active) {
+	}
+
+	/** A line below the preview, e.g. an anvil and "Can be removed in an anvil". */
+	/** @param shortText for a narrow preview column */
+	public record Fact(net.minecraft.world.item.ItemStack icon, String text, String shortText) {
+	}
+
+	private List<Target> targets = List.of();
+	private int target;
+	private java.util.function.IntConsumer onTarget;
+
+	/** Lets the user choose where the text is saved; {@code onTarget} is told when that changes. */
+	public TextStudioScreen withTargets(List<Target> targets, int selected, java.util.function.IntConsumer onTarget) {
+		this.targets = targets;
+		this.target = selected;
+		this.onTarget = onTarget;
+		return withPreview(targets.get(selected).preview());
+	}
+
+	private void turnTo(int page) {
+		RichTextDocument target = pages.open(page);
+		if (target == null) return;
+		doc = target;
+		preview = TextPreview.bookPage(pages.index(), pages.count());
+		draggingSelection = false;
+		clearExportSelection();
+		canvasScrollY = 0;
+		exportScrollY = 0;
+		this.init();
+	}
+
+	/** The page arrow of the preview under the mouse: -1, 1 or 0. */
+	private int previewArrowAt(double mx, double my) {
+		return pages == null || sideColW == 0 ? 0 : BookPageView.arrowAt(sideX, sideY, bookScale, pages.index(), pages.count(), mx, my);
 	}
 
 	/** Shows a preview of the destination (item tooltip, lore, book page) and opens the Preview tab by default. */
@@ -392,7 +449,7 @@ public class TextStudioScreen extends Screen {
 		popTargetTokenIdx = -1;
 		editTokenIdx = -1;
 		pickerTargetStop = -1;
-		pickerDrag = 0;
+		pickerDrag = false;
 		pendingTemplateDelete = -1;
 		draggingTemplateBar = false;
 		this.init();
@@ -420,7 +477,8 @@ public class TextStudioScreen extends Screen {
 				}
 				if (start == null) start = st.colorRgb();
 				if (start == null) start = RichTextDocument.parseHexRgb(draftHex);
-				setPickRgb(start == null ? 0x5BCEFA : start, 0, false);
+				picker.setRgb(start == null ? 0x5BCEFA : start);
+				pickerChanged(false);
 			}
 			case SHADOW -> {
 				draftShadowMode = st.shadowMode();
@@ -491,7 +549,7 @@ public class TextStudioScreen extends Screen {
 			toolbarH = 85; // 4 rows
 		}
 
-		int maxExportH = Math.max(36, panelH - toolbarH - 120);
+		int maxExportH = maxExportHeight();
 		exportPreviewHeight = Math.max(24, Math.min(exportPreviewHeight, maxExportH));
 		effectiveExportH = exportPreviewHeight;
 		if (!formatEnabled(exportFormatIdx)) {
@@ -533,6 +591,22 @@ public class TextStudioScreen extends Screen {
 			previewTab = true;
 		}
 		if (previewRequested) sideFallbackDone = true;
+		int targetsH = targetsHeight();
+		if (targetsH > 0) {
+			int cardW = (canvasW - 4 * (targets.size() - 1)) / targets.size();
+			for (int i = 0; i < targets.size(); i++) {
+				int idx = i;
+				int cardX = canvasX + i * (cardW + 4);
+				this.addRenderableWidget(new TargetCard(cardX, canvasY, i == targets.size() - 1 ? canvasX + canvasW - cardX : cardW, targetsH,
+					targets.get(i), i == target, () -> {
+						target = idx;
+						preview = targets.get(idx).preview();
+						onTarget.accept(idx);
+						this.init();
+					}));
+			}
+			canvasY += targetsH + 3;
+		}
 		canvasH = Math.max(48, footerY - canvasY - 5);
 
 		buildToolbarRow1(st, innerX, toolbarY + 4, innerW, wideRow1);
@@ -554,7 +628,24 @@ public class TextStudioScreen extends Screen {
 		buildDocumentHeaderButtons();
 
 		if (activePopover != PopoverKind.NONE) {
+			var behind = new ArrayList<>(this.children());
 			buildActivePopover();
+			fitPopover(behind);
+		}
+	}
+
+	/** Moves the open popover up if it doesn't fit below the toolbar, and hides the widgets it covers. */
+	private void fitPopover(List<? extends net.minecraft.client.gui.components.events.GuiEventListener> behind) {
+		int up = Math.max(0, Math.min(popY - 4, popY + popH + 4 - this.height));
+		popY -= up;
+		picker.setY(picker.getY() - up);
+		for (var child : this.children()) {
+			if (!(child instanceof net.minecraft.client.gui.components.AbstractWidget w)) continue;
+			if (!behind.contains(child)) {
+				w.setY(w.getY() - up);
+			} else if (w.getX() < popX + popW && w.getX() + w.getWidth() > popX && w.getY() < popY + popH && w.getY() + w.getHeight() > popY) {
+				w.visible = false;
+			}
 		}
 	}
 
@@ -622,7 +713,7 @@ public class TextStudioScreen extends Screen {
 		int fontIdx = getFontIdx(st.fontId());
 		String fontName = fontIdx >= 0 ? RichTextDocument.FONT_LABELS[fontIdx] : st.fontId();
 		String fontText = width >= 470 ? ("Font: " + fontName) : fontName;
-		int fontW = Math.max(30, Math.min(Math.min(110, this.font.width(fontText) + 22), undoX - 8 - cx));
+		int fontW = Math.max(30, Math.min(Math.min(150, this.font.width(fontText) + 26), undoX - 8 - cx));
 		List<de.cubenation.itemstudio.editor.RegistrySearchList.Entry> fontOptions = new ArrayList<>();
 		for (int i = 0; i < RichTextDocument.FONT_IDS.length; i++) {
 			fontOptions.add(de.cubenation.itemstudio.editor.RegistrySearchList.Entry.of(RichTextDocument.FONT_IDS[i],
@@ -678,7 +769,7 @@ public class TextStudioScreen extends Screen {
 
 		this.addRenderableWidget(
 			new StyledButton(closeX, y, closeW, h, closeLbl, this::onClose)
-				.withTooltipText(onApplyToItem != null ? "Discard and go back (Esc)" : "Close Text Studio (Esc)")
+				.withTooltipText(onApplyToItem != null ? (pages != null ? "Discard the changes of all pages and go back (Esc)" : "Discard and go back (Esc)") : "Close Text Studio (Esc)")
 		);
 		if (onApplyExport != null) {
 			this.addRenderableWidget(
@@ -689,13 +780,15 @@ public class TextStudioScreen extends Screen {
 		} else if (onApplyToItem != null) {
 			this.addRenderableWidget(
 				new StyledButton(applyX, y, applyW, h, Component.literal(applyText), () -> {
-					if (onApplyPlain != null) {
+					if (pages != null) {
+						pages.store();
+					} else if (onApplyPlain != null) {
 						onApplyPlain.accept(doc.toLegacyString());
 					} else {
 						onApplyToItem.accept(resultComponent());
 					}
-					this.onClose();
-				}, COL_OK).withTooltipText("Write this text back to: " + caps.targetName()
+					this.minecraft.gui.setScreen(this.parent);
+				}, COL_OK).withTooltipText((pages != null ? "Write all changed pages back to the book" : "Write this text back to: " + (targets.isEmpty() ? caps.targetName() : targets.get(target).label()))
 					+ (caps.plainString() ? "\nSaved as plain text with section-sign formatting codes." : ""))
 			);
 		}
@@ -785,6 +878,22 @@ public class TextStudioScreen extends Screen {
 		);
 		addToolBtn(tmplX, y, tmplW, h, Component.literal("\u2605"), activePopover == PopoverKind.TEMPLATES, 0xFFFBBF24,
 			"Templates & favorites: insert ready-made snippets or save your own", () -> togglePopover(PopoverKind.TEMPLATES, -1));
+		if (pages != null) {
+			boolean last = pages.index() == pages.count() - 1;
+			StyledButton back = new StyledButton(canvasX + 6, y, 16, h, Component.literal("◀"), () -> turnTo(pages.index() - 1))
+				.withTooltipText("Previous page (Page Up)");
+			back.active = pages.index() > 0;
+			this.addRenderableWidget(back);
+			StyledButton next = new StyledButton(canvasX + 6 + 16 + 5 + this.font.width(pageLabel()) + 5, y, 16, h, Component.literal(last ? "+" : "▶"),
+				() -> turnTo(pages.index() + 1)).withTooltipText(!last ? "Next page (Page Down)"
+				: pages.canAdd() ? "Add a page at the end" : "The book is full");
+			next.active = !last || pages.canAdd();
+			this.addRenderableWidget(next);
+		}
+	}
+
+	private String pageLabel() {
+		return "Page " + (pages.index() + 1) + " of " + pages.count();
 	}
 
 	private void buildToolbarRow2(TokenStyle st, int x, int y, int width) {
@@ -951,20 +1060,26 @@ public class TextStudioScreen extends Screen {
 		);
 		if (sideColW == 0) cx += pw + 6;
 
-		for (int i = 0; i < formats.length; i++) {
+		// Not even the short labels fit (narrow window with a preview column): one dropdown
+		boolean dropdown = footerTabsWidth(labels, previewLbl) > rightX - x - scopeW - 4;
+		if (dropdown) {
+			List<de.cubenation.itemstudio.editor.RegistrySearchList.Entry> options = new ArrayList<>();
+			for (int i = 0; i < formats.length; i++) {
+				if (formatEnabled(i)) options.add(de.cubenation.itemstudio.editor.RegistrySearchList.Entry.of(FORMAT_IDS[i], FORMAT_SETTING_NAMES[i]));
+			}
+			StyledButton pick = FormBuilder.dropdownButton(this.font, cx, y, Math.min(110, rightX - cx - 4), "output format", options,
+				FORMAT_IDS[exportFormatIdx], formatName(exportFormatIdx), false, e -> selectFormat(java.util.Arrays.asList(FORMAT_IDS).indexOf(e.id())));
+			pick.setHeight(h);
+			this.addRenderableWidget(pick.withTooltipText(formatName(exportFormatIdx) + ": " + exportFormatHelp(exportFormatIdx)));
+		}
+
+		for (int i = 0; i < formats.length && !dropdown; i++) {
 			if (!formatEnabled(i)) continue;
 			final int idx = i;
 			int bw = Math.max(i >= 5 ? 18 : 30, this.font.width(labels[i]) + 10);
 			boolean sel = !previewTab && i == exportFormatIdx;
 			this.addRenderableWidget(
-				new StyledButton(cx, y, bw, h, Component.literal(labels[i]), () -> {
-					exportFormatIdx = idx;
-					previewTab = false;
-					exportScrollY = 0;
-					de.cubenation.itemstudio.ModConfig.get().textStudioExportFormat = idx;
-					de.cubenation.itemstudio.ModConfig.save();
-					this.init();
-				}, sel ? COL_ACCENT : 0)
+				new StyledButton(cx, y, bw, h, Component.literal(labels[i]), () -> selectFormat(idx), sel ? COL_ACCENT : 0)
 					.setHighlighted(sel)
 					.withRawLabel(labels[i])
 					.withTooltipText(formatName(i) + ": " + exportFormatHelp(i))
@@ -983,8 +1098,17 @@ public class TextStudioScreen extends Screen {
 		);
 	}
 
+	private void selectFormat(int idx) {
+		exportFormatIdx = idx;
+		previewTab = false;
+		exportScrollY = 0;
+		de.cubenation.itemstudio.ModConfig.get().textStudioExportFormat = idx;
+		de.cubenation.itemstudio.ModConfig.save();
+		this.init();
+	}
+
 	private int footerTabsWidth(String[] labels, String previewLbl) {
-		int w = Math.max(18, this.font.width(previewLbl) + 10) + 6;
+		int w = sideColW == 0 ? Math.max(18, this.font.width(previewLbl) + 10) + 6 : 0;
 		for (int i = 0; i < labels.length; i++) {
 			if (!formatEnabled(i)) continue;
 			w += Math.max(i >= 5 ? 18 : 30, this.font.width(labels[i]) + 10) + 3;
@@ -1082,7 +1206,7 @@ public class TextStudioScreen extends Screen {
 	private int previewContentHeight(int boxW) {
 		int rows = previewRows(boxW).size();
 		return switch (preview.frame()) {
-			case TOOLTIP -> rows * 10 + 2 + 18;
+			case TOOLTIP -> TooltipPane.height(this.font, previewRows(boxW), boxW - 4) + 4;
 			case BOOK -> BookPageView.height(this.font, resultComponent(), 0.75f) + 12;
 			case SIGN -> SignPreview.totalHeight(preview.sign(), 1f) + 12;
 			case CHAT -> rows * 9 + 16;
@@ -1097,7 +1221,7 @@ public class TextStudioScreen extends Screen {
 		int sy = (int) exportScrollY;
 		graphics.enableScissor(outX + 2, outY + 2, outX + outW - 2, outY + outH - 2);
 		switch (preview.frame()) {
-			case TOOLTIP -> drawTooltip(graphics, rows, outX + 10, outY + 8 - sy);
+			case TOOLTIP -> tooltipPane.render(graphics, this.font, rows, preview.markLine(), outX + 2, outY + 2, outW - 4, outH - 4);
 			case BOOK -> {
 				int px = outX + Math.max(6, (outW - Math.round(BookPageView.W * 0.75f)) / 2);
 				BookPageView.render(graphics, this.font, px, outY + 6 - sy, 0.75f, resultComponent(), preview.page(), preview.pages(),
@@ -1142,25 +1266,50 @@ public class TextStudioScreen extends Screen {
 			.append(Component.literal("  " + what).withColor(active ? 0xF1F5F9 : 0x94A3B8));
 	}
 
-	/** Vanilla-like tooltip box: dark violet background with a purple gradient border. */
-	private void drawTooltip(GuiGraphicsExtractor graphics, List<net.minecraft.util.FormattedCharSequence> rows, int tx, int ty) {
-		int w = 0;
-		for (var r : rows) w = Math.max(w, this.font.width(r));
-		int th = rows.size() * 10 + (rows.size() > 1 ? 2 : 0) - 2;
-		graphics.fill(tx - 3, ty - 4, tx + w + 3, ty - 3, 0xF0100010);
-		graphics.fill(tx - 3, ty + th + 3, tx + w + 3, ty + th + 4, 0xF0100010);
-		graphics.fill(tx - 4, ty - 3, tx + w + 4, ty + th + 3, 0xF0100010);
-		graphics.fillGradient(tx - 3, ty - 3 + 1, tx - 2, ty + th + 2, 0x505000FF, 0x5028007F);
-		graphics.fillGradient(tx + w + 2, ty - 3 + 1, tx + w + 3, ty + th + 2, 0x505000FF, 0x5028007F);
-		graphics.fill(tx - 3, ty - 3, tx + w + 3, ty - 2, 0x505000FF);
-		graphics.fill(tx - 3, ty + th + 2, tx + w + 3, ty + th + 3, 0x5028007F);
-		int ly = ty;
-		for (int i = 0; i < rows.size(); i++) {
-			if (i == preview.markLine()) {
-				graphics.fill(tx - 2, ly - 1, tx - 1, ly + 8, 0xAAA855F7);
+	private int targetsHeight() {
+		return targets.isEmpty() ? 0 : panelH >= 280 ? TargetCard.TALL : TargetCard.LOW;
+	}
+
+	private int maxExportHeight() {
+		return Math.max(targets.isEmpty() ? 36 : 24, panelH - toolbarH - 120 - targetsHeight());
+	}
+
+	/** Height of a fact: its icon, or more if the text wraps. */
+	private int factHeight(Fact fact) {
+		return Math.max(18, factRows(fact).size() * 10 + 4);
+	}
+
+	private List<net.minecraft.util.FormattedCharSequence> factRows(Fact fact) {
+		return this.font.split(Component.literal(sideColW < 200 ? fact.shortText() : fact.text()), sideColW - 48);
+	}
+
+	private static final int FACTS_TITLE = 17;
+
+	/** How the item behaves with the chosen target: a card below the tooltip that names both, one line with an icon each. */
+	private void renderFacts(GuiGraphicsExtractor graphics, List<Fact> facts, int y, int height) {
+		graphics.fill(sideX + 6, y, sideX + sideColW - 6, y + height, 0xFF111827);
+		Target chosen = targets.get(target);
+		graphics.fill(sideX + 6, y, sideX + sideColW - 6, y + FACTS_TITLE, (chosen.color() & 0xFFFFFF) | 0x38000000);
+		graphics.outline(sideX + 6, y, sideColW - 12, height, COL_BORDER);
+		graphics.fill(sideX + 6, y, sideX + 9, y + height, chosen.color());
+		graphics.text(this.font, chosen.label(), sideX + 14, y + 5, chosen.color());
+		if (targets.size() == 2) {
+			String other = "instead of " + targets.get(1 - target).label().toLowerCase(java.util.Locale.ROOT);
+			int ox = sideX + 14 + this.font.width(chosen.label() + " ");
+			if (ox + this.font.width(other) > sideX + sideColW - 10) other = other.replace("instead of", "vs.");
+			if (ox + this.font.width(other) <= sideX + sideColW - 10) graphics.text(this.font, other, ox, y + 5, COL_LABEL);
+		}
+		y += FACTS_TITLE + 6;
+		for (Fact fact : facts) {
+			var rows = factRows(fact);
+			int h = factHeight(fact);
+			graphics.item(fact.icon(), sideX + 12, y + (h - 18) / 2);
+			int ty = y + (h - 2 - rows.size() * 10) / 2 + 1;
+			for (var row : rows) {
+				graphics.text(this.font, row, sideX + 34, ty, COL_LABEL);
+				ty += 10;
 			}
-			graphics.text(this.font, rows.get(i), tx, ly, 0xFFFFFFFF);
-			ly += i == 0 ? 12 : 10;
+			y += h;
 		}
 	}
 
@@ -1168,7 +1317,7 @@ public class TextStudioScreen extends Screen {
 	private void renderSidePreview(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
 		if (preview.frame() == TextPreview.Frame.BOOK) {
 			BookPageView.render(graphics, this.font, sideX, sideY, bookScale, resultComponent(), preview.page(), preview.pages(),
-				mouseX, mouseY, false);
+				mouseX, mouseY, pages != null);
 			return;
 		}
 		StudioScreen.drawPanel(graphics, sideX, sideY, sideColW, sideH, 0xFF090E1A);
@@ -1188,25 +1337,20 @@ public class TextStudioScreen extends Screen {
 		}
 		graphics.text(this.font, "Tooltip preview", sideX + 6, sideY + 5, 0xFFA855F7);
 		List<net.minecraft.util.FormattedCharSequence> rows = previewRows(Integer.MAX_VALUE / 4);
-		int w = 0;
-		for (var r : rows) w = Math.max(w, this.font.width(r));
-		int th = rows.size() * 10 + 8;
-		// wide tooltips shrink to the column (down to half size) instead of being cut off
-		float scale = Math.max(0.5f, Math.min(1f, (sideColW - 20) / (float) Math.max(1, w + 8)));
-		int boxTop = sideY + 18;
-		int viewH = sideH - 20;
-		double maxScroll = Math.max(0, th * scale + 8 - viewH);
-		sideScroll = Math.max(0, Math.min(sideScroll, maxScroll));
-		graphics.enableScissor(sideX + 1, boxTop, sideX + sideColW - 1, sideY + sideH - 1);
-		graphics.pose().pushMatrix();
-		graphics.pose().translate(sideX + 10, (float) (boxTop + 6 - sideScroll));
-		graphics.pose().scale(scale, scale);
-		drawTooltip(graphics, rows, 0, 0);
-		graphics.pose().popMatrix();
-		graphics.disableScissor();
-		if (maxScroll > 0) {
-			graphics.text(this.font, sideScroll < maxScroll ? "\u25bc scroll" : "\u25b2 scroll", sideX + sideColW - 50, sideY + 5, COL_MUTED);
+		int top = sideY + 18;
+		// in a low window the card lists as many facts as fit, the most important ones come first
+		List<Fact> facts = targets.isEmpty() ? List.of() : targets.get(target).facts();
+		int factsH = 0;
+		while (!facts.isEmpty()) {
+			factsH = 19 + FACTS_TITLE + facts.stream().mapToInt(this::factHeight).sum();
+			if (factsH <= sideH - 50) break;
+			facts = facts.subList(0, facts.size() - 1);
+			factsH = 0;
 		}
+		int viewH = sideH - 20 - factsH;
+		// the card follows a short tooltip and stays at the bottom below a long one, which then scrolls
+		if (factsH > 0) renderFacts(graphics, facts, top + 2 + Math.min(viewH, TooltipPane.height(this.font, rows, sideColW - 2) + 2), factsH - 8);
+		tooltipPane.render(graphics, this.font, rows, preview.markLine(), sideX + 1, top, sideColW - 2, viewH);
 	}
 
 	private void buildActivePopover() {
@@ -1220,26 +1364,20 @@ public class TextStudioScreen extends Screen {
 				popX = clampPopoverX(centerX - popW / 2, popW);
 				popY = topY;
 
-				String[] modes = {"HSV", "RGB", "OKLCH"};
-				for (int i = 0; i < modes.length; i++) {
-					final int m = i;
-					this.addRenderableWidget(
-						new StyledButton(popX + 10 + i * 45, popY + 20, 42, 14, Component.literal(modes[i]), () -> {
-							de.cubenation.itemstudio.ModConfig.get().colorPickerMode = m;
-							de.cubenation.itemstudio.ModConfig.save();
-							this.init();
-						}).setHighlighted(pickerMode() == m).withTooltipText(pickerModeHelp(m))
-					);
-				}
+				picker.place(popX + 9, popY + 39, 146, 62);
+				ColorField.modeButtons(popX + 10, popY + 20, this::addRenderableWidget, this::init);
 
 				pickerHexBox = new EditBox(this.font, popX + 10, popY + 112, 74, 16, Component.literal("Hex"));
 				pickerHexBox.setMaxLength(7);
 				pickerHexBox.setHint(Component.literal("#RRGGBB"));
-				pickerHexBox.setValue(String.format("#%06X", pickRgb));
+				pickerHexBox.setValue(ColorListEditor.hex(picker.rgb()));
 				pickerHexBox.setResponder(v -> {
 					if (suppressPickerHex) return;
 					Integer rgb = RichTextDocument.parseHexRgb(v);
-					if (rgb != null) setPickRgb(rgb, 0, false);
+					if (rgb != null) {
+						picker.setRgb(rgb);
+						pickerChanged(false);
+					}
 				});
 				this.addRenderableWidget(pickerHexBox);
 				this.setFocused(pickerHexBox);
@@ -2039,34 +2177,8 @@ public class TextStudioScreen extends Screen {
 
 	// ------------------------------------------------------------------ color picker
 
-	private static int pickerMode() {
-		return Math.max(0, Math.min(2, de.cubenation.itemstudio.ModConfig.get().colorPickerMode));
-	}
-
-	private static String pickerModeHelp(int m) {
-		return switch (m) {
-			case 0 -> "HSV: pick saturation/brightness in the field and the hue on the bar";
-			case 1 -> "RGB: set red, green and blue exactly (0-255)";
-			default -> "OKLCH: perceptual lightness, chroma and hue.\nColors with the same L look equally bright; great for matching palettes.";
-		};
-	}
-
-	/** @param source 1 = changed via HSV, 3 = changed via OKLCH, anything else = from outside (hex, RGB, recent) */
-	private void setPickRgb(int rgb, int source, boolean updateBox) {
-		pickRgb = rgb & 0xFFFFFF;
-		if (source != 1) {
-			float[] hsv = ColorMath.rgbToHsv(pickRgb);
-			if (hsv[1] > 0.001f && hsv[2] > 0.001f) pickH = hsv[0];
-			pickS = hsv[1];
-			pickV = hsv[2];
-		}
-		if (source != 3) {
-			float[] lch = ColorMath.rgbToOklch(pickRgb);
-			pickL = lch[0];
-			pickC = lch[1];
-			if (lch[1] > 0.002f) pickHue = lch[2];
-		}
-		draftHex = String.format("#%06X", pickRgb);
+	private void pickerChanged(boolean updateBox) {
+		draftHex = ColorListEditor.hex(picker.rgb());
 		if (updateBox && pickerHexBox != null) {
 			suppressPickerHex = true;
 			pickerHexBox.setValue(draftHex);
@@ -2075,7 +2187,7 @@ public class TextStudioScreen extends Screen {
 	}
 
 	private void applyPickedColor() {
-		int rgb = pickRgb;
+		int rgb = picker.rgb();
 		de.cubenation.itemstudio.ModConfig.pushRecentColor(rgb);
 		if (pickerTargetStop >= 0 && pickerTargetStop < gradStops.size()) {
 			gradStops.set(pickerTargetStop, String.format("#%06X", rgb));
@@ -2088,123 +2200,9 @@ public class TextStudioScreen extends Screen {
 		closePopover();
 	}
 
-	private int pickAreaY() {
-		return popY + 40;
-	}
-
-	/** Which picker control is under the mouse: 1 SV field, 2 hue bar, 3..5 slider, 0 none. */
-	private int pickerHit(double mx, double my) {
-		int ay = pickAreaY();
-		if (pickerMode() == 0) {
-			if (mx >= popX + 10 && mx < popX + 138 && my >= ay && my < ay + 60) return 1;
-			if (mx >= popX + 144 && mx < popX + 154 && my >= ay && my < ay + 60) return 2;
-			return 0;
-		}
-		for (int i = 0; i < 3; i++) {
-			int sy = ay + i * 20 + 3;
-			if (mx >= popX + 22 && mx < popX + 150 && my >= sy - 2 && my < sy + 14) return 3 + i;
-		}
-		return 0;
-	}
-
-	private void updatePickerFromMouse(int control, double mx, double my) {
-		int ay = pickAreaY();
-		switch (control) {
-			case 1 -> {
-				pickS = ColorMath.clamp01((float) ((mx - (popX + 10)) / 127.0));
-				pickV = 1f - ColorMath.clamp01((float) ((my - ay) / 59.0));
-				setPickRgb(ColorMath.hsvToRgb(pickH, pickS, pickV), 1, true);
-			}
-			case 2 -> {
-				pickH = ColorMath.clamp01((float) ((my - ay) / 59.0));
-				setPickRgb(ColorMath.hsvToRgb(pickH, pickS, pickV), 1, true);
-			}
-			case 3, 4, 5 -> {
-				float t = ColorMath.clamp01((float) ((mx - (popX + 24)) / 123.0));
-				int ch = control - 3;
-				if (pickerMode() == 1) {
-					int v = Math.round(t * 255f);
-					int r = (pickRgb >> 16) & 0xFF;
-					int g = (pickRgb >> 8) & 0xFF;
-					int b = pickRgb & 0xFF;
-					if (ch == 0) r = v;
-					if (ch == 1) g = v;
-					if (ch == 2) b = v;
-					setPickRgb(ColorMath.rgb(r, g, b), 0, true);
-				} else {
-					if (ch == 0) pickL = t;
-					if (ch == 1) pickC = t * ColorMath.OKLCH_MAX_CHROMA;
-					if (ch == 2) pickHue = t * 360f;
-					setPickRgb(ColorMath.oklchToRgb(pickL, pickC, pickHue), 3, true);
-				}
-			}
-			default -> {
-			}
-		}
-	}
-
-	/** Color of slider {@code ch} at position t (0..1) with the other channels fixed. */
-	private int sliderColor(int ch, float t) {
-		if (pickerMode() == 1) {
-			int v = Math.round(t * 255f);
-			int r = (pickRgb >> 16) & 0xFF;
-			int g = (pickRgb >> 8) & 0xFF;
-			int b = pickRgb & 0xFF;
-			return ColorMath.rgb(ch == 0 ? v : r, ch == 1 ? v : g, ch == 2 ? v : b);
-		}
-		float l = ch == 0 ? t : pickL;
-		float c = ch == 1 ? t * ColorMath.OKLCH_MAX_CHROMA : pickC;
-		float h = ch == 2 ? t * 360f : pickHue;
-		return ColorMath.oklchToRgb(l, c, h);
-	}
-
-	private float sliderValue(int ch) {
-		if (pickerMode() == 1) {
-			return ((pickRgb >> (16 - ch * 8)) & 0xFF) / 255f;
-		}
-		return switch (ch) {
-			case 0 -> pickL;
-			case 1 -> pickC / ColorMath.OKLCH_MAX_CHROMA;
-			default -> pickHue / 360f;
-		};
-	}
-
 	private void renderColorPicker(GuiGraphicsExtractor graphics) {
-		int ay = pickAreaY();
-		if (pickerMode() == 0) {
-			int fx = popX + 10;
-			for (int gx = 0; gx < 128; gx += 4) {
-				for (int gy = 0; gy < 60; gy += 4) {
-					int c = ColorMath.hsvToRgb(pickH, gx / 127f, 1f - gy / 59f);
-					graphics.fill(fx + gx, ay + gy, fx + gx + 4, ay + gy + 4, 0xFF000000 | c);
-				}
-			}
-			graphics.outline(fx - 1, ay - 1, 130, 62, COL_BORDER);
-			int mx = fx + Math.round(pickS * 127f);
-			int my = ay + Math.round((1f - pickV) * 59f);
-			graphics.outline(mx - 2, my - 2, 5, 5, ColorMath.contrastText(pickRgb));
-			int hx = popX + 144;
-			for (int gy = 0; gy < 60; gy++) {
-				graphics.fill(hx, ay + gy, hx + 10, ay + gy + 1, 0xFF000000 | ColorMath.hsvToRgb(gy / 59f, 1f, 1f));
-			}
-			graphics.outline(hx - 1, ay - 1, 12, 62, COL_BORDER);
-			int hy = ay + Math.round(pickH * 59f);
-			graphics.fill(hx - 2, hy, hx + 12, hy + 1, 0xFFFFFFFF);
-		} else {
-			String[] names = pickerMode() == 1 ? new String[]{"R", "G", "B"} : new String[]{"L", "C", "H"};
-			for (int ch = 0; ch < 3; ch++) {
-				int sy = ay + ch * 20 + 3;
-				graphics.text(this.font, names[ch], popX + 10, sy + 2, COL_MUTED);
-				int sx = popX + 24;
-				for (int seg = 0; seg < 124; seg += 4) {
-					graphics.fill(sx + seg, sy, sx + seg + 4, sy + 12, 0xFF000000 | sliderColor(ch, seg / 123f));
-				}
-				graphics.outline(sx - 1, sy - 1, 126, 14, COL_BORDER);
-				int kx = sx + Math.round(ColorMath.clamp01(sliderValue(ch)) * 123f);
-				graphics.fill(kx - 1, sy - 2, kx + 2, sy + 14, 0xFFFFFFFF);
-				graphics.fill(kx, sy - 1, kx + 1, sy + 13, 0xFF000000);
-			}
-		}
+		int ay = popY + 40, pickRgb = picker.rgb();
+		picker.draw(graphics);
 
 		// new / old color swatches
 		int px = popX + 162;
@@ -2222,13 +2220,7 @@ public class TextStudioScreen extends Screen {
 		graphics.text(this.font, MiniMessageParser.parse("<#" + String.format("%06X", pickRgb) + ">Aa</#" + String.format("%06X", pickRgb) + ">"), px + 2, ay + 50, 0xFFFFFFFF);
 
 		// numeric values
-		String values = switch (pickerMode()) {
-			case 0 -> String.format("H %d\u00b0  S %d%%  V %d%%", Math.round(pickH * 360f), Math.round(pickS * 100f), Math.round(pickV * 100f));
-			case 1 -> String.format("R %d  G %d  B %d", (pickRgb >> 16) & 0xFF, (pickRgb >> 8) & 0xFF, pickRgb & 0xFF);
-			default -> String.format(java.util.Locale.ROOT, "L %.2f  C %.3f  H %d\u00b0", pickL, pickC, Math.round(pickHue))
-				+ (ColorMath.oklchInGamut(pickL, pickC, pickHue) ? "" : "  (clipped)");
-		};
-		graphics.text(this.font, values, popX + 10, popY + 102, COL_MUTED);
+		graphics.text(this.font, picker.values(), popX + 10, popY + 102, COL_MUTED);
 
 		// recent colors
 		List<String> recent = de.cubenation.itemstudio.ModConfig.get().recentColors;
@@ -2247,10 +2239,8 @@ public class TextStudioScreen extends Screen {
 	/** Handles clicks on custom-drawn popover parts (picker field/sliders, recent swatches, gradient stop squares). */
 	private boolean handlePopoverCustomClick(double mx, double my) {
 		if (activePopover == PopoverKind.HEX) {
-			int hit = pickerHit(mx, my);
-			if (hit != 0) {
-				pickerDrag = hit;
-				updatePickerFromMouse(hit, mx, my);
+			if (picker.grab(mx, my)) {
+				pickerDrag = true;
 				return true;
 			}
 			List<String> recent = de.cubenation.itemstudio.ModConfig.get().recentColors;
@@ -2259,7 +2249,10 @@ public class TextStudioScreen extends Screen {
 					int sx = popX + 48 + i * 15;
 					if (mx >= sx && mx < sx + 12) {
 						Integer c = RichTextDocument.parseHexRgb(recent.get(i));
-						if (c != null) setPickRgb(c, 0, true);
+						if (c != null) {
+							picker.setRgb(c);
+							pickerChanged(true);
+						}
 						return true;
 					}
 				}
@@ -2562,6 +2555,7 @@ public class TextStudioScreen extends Screen {
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		ensureInitialized();
+		tooltipPane.hide();
 		graphics.fill(0, 0, this.width, this.height, 0x88000000);
 		StudioScreen.drawPanel(graphics, panelX, panelY, panelW, panelH, COL_BG_OUTER);
 
@@ -2617,7 +2611,16 @@ public class TextStudioScreen extends Screen {
 		String docHeader = doc.hasSelection()
 			? "Document · " + doc.getSelectionLength() + " selected"
 			: "Document · Click & type directly";
-		graphics.text(this.font, docHeader, canvasX + 10, canvasY + 6, COL_ACCENT);
+		if (pages != null) {
+			graphics.text(this.font, pageLabel(), canvasX + 27, canvasY + 6, COL_ACCENT);
+			int selX = canvasX + 27 + this.font.width(pageLabel()) + 29;
+			String selected = doc.getSelectionLength() + " selected";
+			if (doc.hasSelection() && selX + this.font.width(selected) < docHeaderButtonsX - 90) {
+				graphics.text(this.font, selected, selX, canvasY + 6, COL_MUTED);
+			}
+		} else {
+			graphics.text(this.font, docHeader, canvasX + 10, canvasY + 6, COL_ACCENT);
+		}
 
 		// Top-right Colorblind-Safe Legend: Top Blue Bar = Hover, Bottom Gold Bar = Click
 		int legY = canvasY + 6;
@@ -2635,6 +2638,7 @@ public class TextStudioScreen extends Screen {
 			graphics.text(this.font, "Click", clickX, legY, COL_MUTED);
 		}
 		graphics.fill(canvasX + 1, canvasY + 18, canvasX + canvasW - 1, canvasY + 19, 0xFF1E293B);
+		if (!targets.isEmpty()) graphics.fill(canvasX, canvasY, canvasX + 3, canvasY + canvasH, targets.get(target).color());
 
 		renderDocumentCanvas(graphics, mouseX, mouseY);
 
@@ -3150,6 +3154,8 @@ public class TextStudioScreen extends Screen {
 			if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) return true;
 		}
 
+		if (activePopover == PopoverKind.NONE && tooltipPane.mouseClicked(event)) return true;
+
 		// 2. Active popover: let super handle clicks inside popover; clicking outside closes it
 		if (activePopover != PopoverKind.NONE) {
 			if (mx >= popX && mx <= popX + popW && my >= popY && my <= popY + popH) {
@@ -3171,6 +3177,12 @@ public class TextStudioScreen extends Screen {
 				if (handled) return true;
 			}
 			closePopover();
+			return true;
+		}
+
+		int turn = event.button() == InputConstants.MOUSE_BUTTON_LEFT ? previewArrowAt(mx, my) : 0;
+		if (turn != 0) {
+			turnTo(pages.index() + turn);
 			return true;
 		}
 
@@ -3279,8 +3291,9 @@ public class TextStudioScreen extends Screen {
 	@Override
 	public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
 		ensureInitialized();
-		if (pickerDrag != 0 && activePopover == PopoverKind.HEX) {
-			updatePickerFromMouse(pickerDrag, event.x(), event.y());
+		if (tooltipPane.mouseDragged(dx, dy)) return true;
+		if (pickerDrag && activePopover == PopoverKind.HEX) {
+			picker.dragTo(event.x(), event.y());
 			return true;
 		}
 		if (draggingTemplateBar) {
@@ -3297,7 +3310,7 @@ public class TextStudioScreen extends Screen {
 		}
 		if (draggingSplitter && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
 			int newFooterH = (int) ((panelY + panelH) - event.y());
-			int maxExportH = Math.max(36, panelH - toolbarH - 120);
+			int maxExportH = maxExportHeight();
 			exportPreviewHeight = Math.max(24, Math.min(newFooterH - 28, maxExportH));
 			this.init();
 			return true;
@@ -3322,8 +3335,9 @@ public class TextStudioScreen extends Screen {
 	@Override
 	public boolean mouseReleased(MouseButtonEvent event) {
 		ensureInitialized();
-		if (pickerDrag != 0) {
-			pickerDrag = 0;
+		if (tooltipPane.mouseReleased()) return true;
+		if (pickerDrag) {
+			pickerDrag = false;
 			return true;
 		}
 		if (draggingTemplateBar) {
@@ -3349,11 +3363,7 @@ public class TextStudioScreen extends Screen {
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollYDelta) {
 		ensureInitialized();
-		if (sideColW > 0 && preview.frame() == TextPreview.Frame.TOOLTIP && mouseX >= sideX && mouseX < sideX + sideColW
-			&& mouseY >= sideY && mouseY < sideY + sideH) {
-			sideScroll -= scrollYDelta * 20;
-			return true;
-		}
+		if (activePopover == PopoverKind.NONE && tooltipPane.mouseScrolled(mouseX, mouseY, scrollX, scrollYDelta)) return true;
 		if (activePopover == PopoverKind.TEMPLATES && mouseX >= popX && mouseX <= popX + popW && mouseY >= popY && mouseY <= popY + popH) {
 			templateScroll += scrollYDelta > 0 ? -1 : 1;
 			pendingTemplateDelete = -1;
@@ -3398,6 +3408,12 @@ public class TextStudioScreen extends Screen {
 				return true;
 			}
 			return super.keyPressed(event);
+		}
+
+		if (pages != null && (event.key() == InputConstants.KEY_PAGEUP || event.key() == InputConstants.KEY_PAGEDOWN)) {
+			int target = pages.index() + (event.key() == InputConstants.KEY_PAGEUP ? -1 : 1);
+			if (target < pages.count()) turnTo(target);
+			return true;
 		}
 
 		if (hasExportSelection()) {
@@ -3579,6 +3595,13 @@ public class TextStudioScreen extends Screen {
 
 	@Override
 	public void onClose() {
+		// one slip should not throw away the work on several pages
+		int others = pages == null ? 0 : pages.changedElsewhere();
+		if (others > 0 && System.currentTimeMillis() > discardUntilMs) {
+			discardUntilMs = System.currentTimeMillis() + 3000;
+			showToast("Again to discard changes on " + others + (others == 1 ? " other page" : " other pages"));
+			return;
+		}
 		this.minecraft.gui.setScreen(this.parent);
 	}
 

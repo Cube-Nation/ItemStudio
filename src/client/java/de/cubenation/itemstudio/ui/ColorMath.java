@@ -1,7 +1,7 @@
 package de.cubenation.itemstudio.ui;
 
 /**
- * Color space conversions for the Text Studio color picker and gradients.
+ * Color space conversions for the color picker ({@link ColorField}) and gradients.
  * <ul>
  *   <li>HSV: intuitive picking (saturation/value field + hue bar).</li>
  *   <li>RGB: exact channel values.</li>

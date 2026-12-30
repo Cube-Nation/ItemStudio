@@ -271,7 +271,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		int renameX = headerTextX() + headerTextWidth() + 8;
 		this.addRenderableWidget(new StyledButton(renameX, panelY + 13, renameW, 18,
 			Component.literal(compact ? "✎" : "✎ Rename"), this::openRename, COL_ACCENT)
-			.withTooltipText("Rename the item (custom_name) in Text Studio — also: click the item name"));
+			.withTooltipText("Rename the item in Text Studio, as custom name or item name — also: click the item name"));
 		this.addRenderableWidget(new StyledButton(renameX + renameW + 4, panelY + 13, loreW, 18,
 			Component.literal(compact ? "≡" : "✎ Lore"), this::openLore, COL_ACCENT)
 			.withTooltipText("Edit lore: all lines in one Text Studio (Enter starts a new line) — also: right-click the item name"));
@@ -302,7 +302,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		int activeTab = addPickerOpen ? 1 : selectedType == null ? 0 : -1;
 		this.addRenderableWidget(new TabSwitch(listX, contentY, listW, 20, List.of(
 			new TabSwitch.Tab("✦ Quick Setup", "✦ Setup", 0xFFA78BFA,
-				"Quick Setup: make it a weapon, armor, tool, food, drink, totem, … (sets every component the goal needs at once)"),
+				"Setups: make it a weapon, armor, tool, food, drink, totem, …\nA setup edits several components together, a studio edits a single one."),
 			new TabSwitch.Tab("+ Add Component", "+ Add", COL_OK, "Browse and add single data components")),
 			activeTab, i -> {
 				if (i == 0) {
@@ -703,18 +703,87 @@ public class ItemComponentInspectorScreen extends Screen {
 		rebuild();
 	}
 
+	/** Rename in Text Studio, as custom_name (a renamed item) or item_name (what the item is called). */
 	private void openRename() {
-		Component current = workingStack.get(DataComponents.CUSTOM_NAME);
+		Component custom = workingStack.get(DataComponents.CUSTOM_NAME);
+		ItemStack unnamed = workingStack.copy();
+		SetupKit.resetToDefault(unnamed, DataComponents.CUSTOM_NAME);
+		boolean ownItemName = SetupKit.changed(workingStack, DataComponents.ITEM_NAME);
+		boolean itemNameShown = showsItemName(unnamed);
+		Component current = custom != null ? custom : ownItemName && itemNameShown ? workingStack.get(DataComponents.ITEM_NAME) : null;
 		String initial = current != null
 			? RichTextDocument.itemComponentToMiniMessage(current)
 			: workingStack.getHoverName().getString();
+		int[] target = {custom == null && ownItemName && itemNameShown ? 1 : 0};
+		ItemStack anvil = new ItemStack(net.minecraft.world.item.Items.ANVIL);
+		ItemStack frame = new ItemStack(net.minecraft.world.item.Items.ITEM_FRAME);
+		List<TextStudioScreen.Fact> customNameFacts = new ArrayList<>(List.of(new TextStudioScreen.Fact(anvil, "An anvil can change or remove it, then the item name is back", "Anvil can remove it"),
+			new TextStudioScreen.Fact(frame, "Name pops up in an item frame", "Shown in frames")));
+		List<TextStudioScreen.Fact> itemNameFacts = new ArrayList<>(List.of(new TextStudioScreen.Fact(anvil, "An anvil can only cover it, clearing that name brings it back", "Anvil only covers it"),
+			new TextStudioScreen.Fact(frame, "No name popping up in an item frame", "Hidden in frames")));
+		if (passesOnName(workingStack)) {
+			boolean block = workingStack.getItem() instanceof net.minecraft.world.item.BlockItem;
+			customNameFacts.add(new TextStudioScreen.Fact(unnamed, block ? "The placed block gets this name too" : "The spawned entity gets this name too", block ? "Names the block" : "Names the entity"));
+			itemNameFacts.add(new TextStudioScreen.Fact(unnamed, block ? "The placed block keeps its normal name" : "Spawns without a name above it", block ? "Block stays as is" : "Spawns unnamed"));
+		}
+		if (workingStack.has(DataComponents.WEAPON) || workingStack.getItem() instanceof net.minecraft.world.item.ProjectileWeaponItem
+			|| workingStack.getItem() instanceof net.minecraft.world.item.FishingRodItem) {
+			ItemStack skull = new ItemStack(net.minecraft.world.item.Items.SKELETON_SKULL);
+			customNameFacts.add(new TextStudioScreen.Fact(skull, "Death messages mention it", "In death chat"));
+			itemNameFacts.add(new TextStudioScreen.Fact(skull, "Death messages do not mention it", "Not in death chat"));
+		}
+		if (workingStack.has(DataComponents.MAP_ID)) {
+			customNameFacts.add(new TextStudioScreen.Fact(unnamed, "Tooltip hides the map number", "Hides map number"));
+			itemNameFacts.add(new TextStudioScreen.Fact(unnamed, "Tooltip still shows the map number", "Keeps map number"));
+		}
+		if (workingStack.is(net.minecraft.world.item.Items.NAME_TAG)) {
+			customNameFacts.add(new TextStudioScreen.Fact(unnamed, "Gives mobs this name", "Names mobs"));
+			itemNameFacts.add(new TextStudioScreen.Fact(unnamed, "Cannot name mobs", "Cannot name mobs"));
+		}
+		if (custom != null) itemNameFacts.add(new TextStudioScreen.Fact(new ItemStack(net.minecraft.world.item.Items.NAME_TAG), "Replaces the custom name", "No custom name"));
+		List<TextStudioScreen.Target> targets = List.of(
+			new TextStudioScreen.Target("Custom name", new ItemStack(net.minecraft.world.item.Items.ANVIL), 0xFFFB923C,
+				List.of("Like an anvil rename, players can remove it", "Like an anvil rename, removable", "Like an anvil rename", "Removable"),
+				customNameFacts,
+				"Saves as custom_name, like renaming in an anvil.\nPlayers can change it in an anvil, or remove it by clearing the name: then the item name is back. "
+					+ "It pops up in item frames, and placed containers and spawned mobs take it over.\n"
+					+ "The recipe book does not use up items with a custom name.", TextPreview.itemComponent(workingStack, DataComponents.CUSTOM_NAME), true),
+			new TextStudioScreen.Target("Item name", unnamed, 0xFF38BDF8,
+				itemNameShown ? List.of("The item's own name, an anvil cannot remove it", "The item's own name, permanent", "The item's own name", "Permanent")
+					: List.of("Not shown by this item", "Not shown"),
+				itemNameFacts, itemNameShown
+				? "Saves as item_name: what the item is called, as if it were an item of its own.\nAn anvil can only cover it with a custom name; once that is removed, the item name is back.\nNo name pops up in item frames or above spawned mobs."
+					+ (custom != null ? "\nRemoves the custom name, which would hide it." : "")
+				: "This item ignores item_name: the game makes its name from other data (potion, player head, book title, …).",
+				TextPreview.itemComponent(unnamed, DataComponents.ITEM_NAME), itemNameShown));
 		this.minecraft.gui.setScreen(new TextStudioScreen(this, initial, TextCapabilities.ITEM_NAME, name -> {
-			workingStack.set(DataComponents.CUSTOM_NAME, name);
-			selectedType = DataComponents.CUSTOM_NAME;
+			boolean asItemName = target[0] == 1;
+			if (asItemName) SetupKit.resetToDefault(workingStack, DataComponents.CUSTOM_NAME);
+			selectedType = asItemName ? DataComponents.ITEM_NAME : DataComponents.CUSTOM_NAME;
+			setTypedComponent(workingStack, selectedType, name);
 			addPickerOpen = false;
 			refreshComponentRows();
 			updateDirtyButtons();
-		}).withPreview(TextPreview.itemComponent(workingStack, DataComponents.CUSTOM_NAME)));
+		}).withTargets(targets, target[0], i -> target[0] = i));
+	}
+
+	/** True for items that hand their custom name to what they place: containers and other nameable blocks, mobs. */
+	private static boolean passesOnName(ItemStack stack) {
+		if (stack.getItem() instanceof net.minecraft.world.item.BlockItem item && item.getBlock() instanceof net.minecraft.world.level.block.EntityBlock block) {
+			var entity = block.newBlockEntity(net.minecraft.core.BlockPos.ZERO, item.getBlock().defaultBlockState());
+			return entity instanceof net.minecraft.world.Nameable || entity instanceof net.minecraft.world.level.block.entity.SkullBlockEntity
+				|| entity instanceof net.minecraft.world.level.block.entity.CommandBlockEntity;
+		}
+		return stack.getItem() instanceof net.minecraft.world.item.SpawnEggItem || stack.getItem() instanceof net.minecraft.world.item.MobBucketItem
+			|| stack.getItem() instanceof net.minecraft.world.item.ArmorStandItem || stack.getItem() instanceof net.minecraft.world.item.BoatItem
+			|| stack.getItem() instanceof net.minecraft.world.item.HangingEntityItem || stack.getItem() instanceof net.minecraft.world.item.CushionItem;
+	}
+
+	/** False for items whose name the game makes from other components (potions, player heads, colored shields, …). */
+	private static boolean showsItemName(ItemStack unnamed) {
+		ItemStack probe = unnamed.copy();
+		probe.set(DataComponents.ITEM_NAME, Component.literal("itemstudio"));
+		return probe.getHoverName().getString().equals("itemstudio");
 	}
 
 	private void openLore() {
@@ -808,11 +877,15 @@ public class ItemComponentInspectorScreen extends Screen {
 		Component removeLbl = Component.translatable("ici.button.remove");
 		Component copySnbtLbl = Component.translatable("ici.button.copy_snbt");
 		Component resetLbl = Component.translatable("ici.button.reset_default");
+		List<EditorLink> links = isRemoved ? List.of() : editorLinks(currentVal);
+		int linksNeed = links.stream().mapToInt(l -> btnW(Component.literal(l.shortLabel())) + 4).sum();
+		boolean linksInRow = rightX + 8 + linksNeed - 4 + (canRemove ? btnW(removeLbl) + 4 : 0) + (isPatched ? btnW(Component.literal("Reset")) + 4 : 0)
+			+ (canCopy ? btnW(Component.literal("Copy")) + 4 : 0) <= rowRight;
 		// Narrow panel, step by step until the row fits: "Reset Default" -> "Reset",
 		// "Copy SNBT" -> "Copy" (the tooltip still says SNBT), "Remove" -> "✕"
 		for (int step = 0; step <= 3; step++) {
 			int need = (canRemove ? btnW(removeLbl) + 4 : 0) + (isPatched ? btnW(resetLbl) + 4 : 0)
-				+ (canCopy ? btnW(copySnbtLbl) + 4 : 0);
+				+ (canCopy ? btnW(copySnbtLbl) + 4 : 0) + (linksInRow ? linksNeed : 0);
 			if (rightX + 8 + need - 4 <= rowRight) break;
 			switch (step) {
 				case 0 -> resetLbl = Component.literal("Reset");
@@ -856,6 +929,16 @@ public class ItemComponentInspectorScreen extends Screen {
 					showToast(Component.translatable("ici.toast.copied_snbt").getString(), false);
 				}).withTooltipComponent(Component.translatable("ici.button.copy_snbt.tooltip"))
 			);
+			bx += w + 4;
+		}
+
+		if (linksInRow) {
+			boolean full = bx - 4 + links.stream().mapToInt(l -> btnW(Component.literal(l.label())) + 4).sum() <= rowRight;
+			for (EditorLink link : links) {
+				int w = btnW(Component.literal(full ? link.label() : link.shortLabel()));
+				addEditorLink(link, bx, btnY, w, 17);
+				bx += w + 4;
+			}
 		}
 
 		if (hasSpecialized) {
@@ -879,7 +962,31 @@ public class ItemComponentInspectorScreen extends Screen {
 		editorBodyX = rightX + 8;
 		editorBodyY = rightY + 60;
 		editorBodyW = rightW - 16;
-		editorBodyH = Math.max(60, rightH - 66);
+		if (!linksInRow && !links.isEmpty()) {
+			int w = (editorBodyW - 4 * (links.size() - 1)) / links.size();
+			for (int i = 0; i < links.size(); i++) addEditorLink(links.get(i), editorBodyX + i * (w + 4), editorBodyY - 2, w, 18);
+			editorBodyY += 22;
+		}
+		RelatedComponents.Related needs = isRemoved ? null : RelatedComponents.missing(selectedType, workingStack);
+		if (needs != null) {
+			String id = ComponentCodecHelper.getShortComponentId(needs.type());
+			String label = "+ " + id + " (needed)";
+			this.addRenderableWidget(new StyledButton(editorBodyX, editorBodyY - 2, editorBodyW, 18, Component.literal(label),
+				() -> addComponentFromCatalog(ComponentCatalog.getInfo(needs.type())), COL_WARN).withTooltipText(needs.why() + "\nAdds " + id + "."));
+			editorBodyY += 22;
+		}
+		// a component that does nothing alone, such as glider: offer the setup that adds the rest
+		for (ItemSetup setup : isRemoved ? List.<ItemSetup>of() : ItemSetups.all()) {
+			String missing = setup.missing(workingStack);
+			if (setup.mainComponent() != selectedType || missing == null && !(currentVal instanceof net.minecraft.util.Unit)) continue;
+			String label = "✦ " + setup.name + " Setup…";
+			if (missing != null && this.font.width(label + " (" + missing + ")") <= editorBodyW - 10) label += " (" + missing + ")";
+			this.addRenderableWidget(new StyledButton(editorBodyX, editorBodyY - 2, editorBodyW, 18, Component.literal(label), () -> openSetup(setup), missing != null ? COL_WARN : 0xFFA78BFA)
+				.withTooltipText((missing != null ? "On its own this component does nothing: it " + missing + ".\n" : "")
+					+ "A setup edits several components together. This one sets everything that belongs to " + setup.name + "."));
+			editorBodyY += 22;
+		}
+		editorBodyH = Math.max(60, rightY + rightH - 6 - editorBodyY);
 
 		if (isRemoved || registries == null) {
 			return;
@@ -903,6 +1010,42 @@ public class ItemComponentInspectorScreen extends Screen {
 			() -> workingStack
 		);
 		activeModule.build(activeModuleCtx, editorBodyX, editorBodyY, editorBodyW, editorBodyH);
+	}
+
+	/** Button from a component's editor to a setup that covers it, or to a component that works with it. */
+	private record EditorLink(String label, String shortLabel, String tooltip, int color, Runnable open) {
+	}
+
+	private List<EditorLink> editorLinks(Object currentVal) {
+		List<EditorLink> out = new ArrayList<>();
+		for (ItemSetup setup : ItemSetups.linkedTo(selectedType, workingStack)) {
+			// one that must add something missing gets its own row below
+			if (setup.mainComponent() == selectedType && (setup.missing(workingStack) != null || currentVal instanceof net.minecraft.util.Unit)) continue;
+			String all = setup.linkedComponents().stream().map(ComponentCodecHelper::getShortComponentId).collect(java.util.stream.Collectors.joining(", "));
+			out.add(new EditorLink("✦ " + setup.name + " Setup…", "✦ " + setup.name, "A setup edits several components together, this one among others " + all + ".",
+				0xFFA78BFA, () -> openSetup(setup)));
+		}
+		for (RelatedComponents.Related related : RelatedComponents.of(selectedType, workingStack)) {
+			String id = ComponentCodecHelper.getShortComponentId(related.type());
+			boolean present = isComponentPresent(related.type());
+			if (!present && !related.addable()) continue;
+			String label = (present ? "→ " : "+ ") + id;
+			out.add(new EditorLink(label, label, related.why() + "\n" + (present ? "Go to " + id : "Add " + id + " with a sample value"), 0, () -> {
+				if (present) {
+					selectedType = related.type();
+					forceSnbtMode = false;
+					rebuild();
+				} else {
+					addComponentFromCatalog(ComponentCatalog.getInfo(related.type()));
+				}
+			}));
+		}
+		return out;
+	}
+
+	private void addEditorLink(EditorLink link, int x, int y, int w, int h) {
+		String label = btnW(Component.literal(link.label())) <= w ? link.label() : link.shortLabel();
+		this.addRenderableWidget(new StyledButton(x, y, w, h, Component.literal(label), link.open(), link.color()).withTooltipText(link.tooltip()));
 	}
 
 	private StyledButton applyBtn;
@@ -1254,7 +1397,8 @@ public class ItemComponentInspectorScreen extends Screen {
 		}
 		var parsed = ComponentCodecHelper.decodeFromSnbt(entry.type(), entry.defaultSnbt(), registries);
 		if (parsed.result().isPresent()) {
-			setTypedComponent(workingStack, entry.type(), parsed.result().get());
+			// a custom name starts as the name the item shows now, instead of covering it with a sample
+			setTypedComponent(workingStack, entry.type(), entry.type() == DataComponents.CUSTOM_NAME ? workingStack.getHoverName() : parsed.result().get());
 			if (entry.type() == DataComponents.MAX_DAMAGE) {
 				// the game refuses items that wear out and stack
 				DurabilityForm durability = new DurabilityForm();
@@ -1299,7 +1443,9 @@ public class ItemComponentInspectorScreen extends Screen {
 		} else {
 			renderEditorHeader(graphics);
 			if (activeModule != null && activeModuleCtx != null) {
+				graphics.enableScissor(rightX + 1, rightY + 1, rightX + rightW - 1, rightY + rightH - 1);
 				activeModule.renderExtras(graphics, activeModuleCtx, editorBodyX, editorBodyY, editorBodyW, editorBodyH, mouseX, mouseY);
+				graphics.disableScissor();
 			}
 		}
 

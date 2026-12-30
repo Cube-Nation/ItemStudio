@@ -82,11 +82,6 @@ public final class ItemShortcuts {
 		@Override
 		public void apply(ItemStack stack, HolderLookup.Provider registries) {
 		}
-
-		@Override
-		public List<String> writes() {
-			return List.of(ComponentCodecHelper.getShortComponentId(type));
-		}
 	}
 
 	/**
@@ -234,8 +229,6 @@ public final class ItemShortcuts {
 		new Shortcut("Sulfur Cube Content", "Block the cube has absorbed", "minecraft:sulfur_cube_bucket", DataComponents.SULFUR_CUBE_CONTENT,
 			items(Items.SULFUR_CUBE_BUCKET)),
 		new Shortcut("Horn Sound", "Which goat horn", "minecraft:goat_horn", DataComponents.INSTRUMENT,
-			WHEN_PRESENT),
-		new Shortcut("Disc Song", "What the jukebox plays", "minecraft:music_disc_cat", DataComponents.JUKEBOX_PLAYABLE,
 			WHEN_PRESENT),
 		new Shortcut("Loom Patterns", "Unlocked in the loom", "minecraft:flower_banner_pattern", DataComponents.PROVIDES_BANNER_PATTERNS,
 			WHEN_PRESENT),

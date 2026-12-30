@@ -1,16 +1,23 @@
 package de.cubenation.itemstudio.ui;
 
+import de.cubenation.itemstudio.ComponentCodecHelper;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponentType;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Objects;
+import java.util.Set;
 import java.util.function.Consumer;
 
 import static de.cubenation.itemstudio.ui.StudioColors.*;
@@ -27,23 +34,24 @@ public class ItemSetupScreen extends StudioScreen {
 	private final ItemStack base;
 	private final HolderLookup.Provider registries;
 	private final Consumer<ItemStack> onApply;
-	private final boolean editing;
 
 	private final Column form = new Column();
 
 	private ItemStack preview = ItemStack.EMPTY;
 	private String previewError;
+	/** What Apply changes on the item: "+glider ~max_stack_size -lore", one entry per component. */
+	private final List<Component> changes = new ArrayList<>();
 	private long lastPreview = 0;
+	private final TooltipPane tooltip = new TooltipPane();
 
 	public ItemSetupScreen(Screen menu, Screen inspector, ItemSetup setup, ItemStack base, HolderLookup.Provider registries,
 						   Consumer<ItemStack> onApply) {
-		super(menu, Component.literal("✦ " + (setup.isPresent(base) ? "Edit: " : "Make: ") + setup.name));
+		super(menu, Component.literal("✦ " + setup.name + " Setup"));
 		this.inspector = inspector;
 		this.setup = setup;
 		this.base = base.copy();
 		this.registries = registries;
 		this.onApply = onApply;
-		this.editing = setup.isPresent(base);
 		setup.load(this.base, registries);
 	}
 
@@ -53,10 +61,30 @@ public class ItemSetupScreen extends StudioScreen {
 		layoutPanel();
 		int previewW = Math.max(150, Math.min(260, panelW * 2 / 5));
 		splitColumns(panelW - previewW - 24);
-		addSaveAndCancel(editing ? "Apply changes" : "Apply", "Write these components to the item: " + String.join(", ", setup.writes()),
+		addSaveAndCancel("Save & Close", "Change the item as listed below the preview",
 			"Back without changes", this::applyAndClose);
 		form.build(leftX, leftY, leftW, leftH, null, this::buildForm);
 		lastPreview = 0;
+	}
+
+	@Override
+	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		return tooltip.mouseScrolled(mouseX, mouseY, scrollX, scrollY) || super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
+	}
+
+	@Override
+	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		return tooltip.mouseClicked(event) || super.mouseClicked(event, doubleClick);
+	}
+
+	@Override
+	public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+		return tooltip.mouseDragged(dx, dy) || super.mouseDragged(event, dx, dy);
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent event) {
+		return tooltip.mouseReleased() || super.mouseReleased(event);
 	}
 
 	private int buildForm(Consumer<AbstractWidget> add, int scroll) {
@@ -86,10 +114,29 @@ public class ItemSetupScreen extends StudioScreen {
 		try {
 			setup.apply(result, registries);
 			preview = result;
+			compare(result);
 			previewError = null;
 		} catch (RuntimeException e) {
 			previewError = e.getMessage() == null ? e.toString() : e.getMessage();
 		}
+	}
+
+	/** Lists the components that differ from the item before: added, changed, removed. */
+	private void compare(ItemStack result) {
+		changes.clear();
+		List<Component> changed = new ArrayList<>(), removed = new ArrayList<>();
+		Set<DataComponentType<?>> types = new LinkedHashSet<>(result.getComponents().keySet());
+		types.addAll(base.getComponents().keySet());
+		for (DataComponentType<?> type : types) {
+			Object before = base.get(type), after = result.get(type);
+			if (Objects.equals(before, after)) continue;
+			String id = ComponentCodecHelper.getShortComponentId(type);
+			if (before == null) changes.add(Component.literal("+" + id).withColor(COL_GREEN & 0xFFFFFF));
+			else if (after == null) removed.add(Component.literal("-" + id).withColor(COL_RED & 0xFFFFFF));
+			else changed.add(Component.literal("~" + id).withColor(COL_WARN & 0xFFFFFF));
+		}
+		changes.addAll(changed);
+		changes.addAll(removed);
 	}
 
 	@Override
@@ -105,6 +152,10 @@ public class ItemSetupScreen extends StudioScreen {
 		int x = rightX + 8;
 		int y = rightY + 8;
 		int w = rightW - 16;
+		MutableComponent list = Component.empty();
+		for (Component c : changes) list.append(c).append("  ");
+		List<FormattedCharSequence> changeLines = this.font.split(list, w);
+		int changesH = 14 + changeLines.size() * 10 + (previewError != null ? 30 : 0);
 		g.text(this.font, "Preview", x, y, COL_HEADING);
 		y += 14;
 		if (!preview.isEmpty()) {
@@ -112,24 +163,15 @@ public class ItemSetupScreen extends StudioScreen {
 			g.itemDecorations(this.font, preview, x, y);
 			y += 20;
 			List<FormattedCharSequence> lines = new ArrayList<>();
-			for (Component c : TextPreview.tooltip(preview)) lines.addAll(this.font.split(c, w - 8));
-			int boxH = lines.size() * 10 + 6;
-			int maxH = rightY + rightH - 70 - y;
-			g.fill(x, y, x + w, y + Math.min(boxH, Math.max(20, maxH)), 0xF0100010);
-			g.outline(x, y, w, Math.min(boxH, Math.max(20, maxH)), 0xFF5000B0);
-			int ly = y + 4;
-			for (FormattedCharSequence line : lines) {
-				if (ly + 9 > y + Math.max(20, maxH)) break;
-				g.text(this.font, line, x + 4, ly, 0xFFFFFFFF);
-				ly += 10;
-			}
-			y += Math.min(boxH, Math.max(20, maxH)) + 8;
+			for (Component c : TextPreview.tooltip(preview)) lines.add(c.getVisualOrderText());
+			tooltip.render(g, this.font, lines, -1, rightX + 1, y, rightW - 2, Math.max(20, rightY + rightH - 16 - changesH - y));
 		}
 		int bottom = rightY + rightH - 8;
-		List<FormattedCharSequence> writes = this.font.split(Component.literal("Writes: " + String.join(", ", setup.writes())), w);
-		int wy = bottom - writes.size() * 10 - (previewError != null ? 30 : 0);
-		for (FormattedCharSequence l : writes) {
-			g.text(this.font, l, x, wy, COL_MUTED);
+		int wy = bottom - changesH;
+		g.text(this.font, changes.isEmpty() ? "No changes yet" : "Changes " + changes.size() + (changes.size() == 1 ? " component" : " components"), x, wy, COL_HEADING);
+		wy += 12;
+		for (FormattedCharSequence l : changeLines) {
+			g.text(this.font, l, x, wy, 0xFFFFFFFF);
 			wy += 10;
 		}
 		if (previewError != null) {

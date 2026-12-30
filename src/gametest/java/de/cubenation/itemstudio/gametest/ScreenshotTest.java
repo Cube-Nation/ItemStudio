@@ -69,6 +69,7 @@ import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 
 import java.lang.reflect.Field;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -94,7 +95,7 @@ public class ScreenshotTest implements FabricClientGameTest {
 	/**
 	 * Optional filters, set by Gradle: {@code -Pshots=entity,pose} takes only screenshots whose name contains one of
 	 * the words, {@code -Psizes=427} only the matching sizes (800, 480, 427). Without sizes, single screenshots are only
-	 * taken in the smallest one (where the layout breaks first), and everything in 800 (README) and 427.
+	 * taken in 480 (the smallest that has to look good), and everything in all of them.
 	 */
 	private static final List<String> SHOTS = filter("itemstudio.shots");
 	private static final List<String> SIZES = filter("itemstudio.sizes");
@@ -114,7 +115,7 @@ public class ScreenshotTest implements FabricClientGameTest {
 	}
 
 	private static List<Profile> profiles() {
-		List<String> sizes = !SIZES.isEmpty() ? SIZES : SHOTS.isEmpty() ? List.of("800x", "427x") : List.of("427x");
+		List<String> sizes = !SIZES.isEmpty() ? SIZES : SHOTS.isEmpty() ? List.of("800x", "480x", "427x") : List.of("480x");
 		return PROFILES.stream().filter(p -> sizes.stream().anyMatch(p.label()::contains)).toList();
 	}
 
@@ -481,6 +482,25 @@ public class ScreenshotTest implements FabricClientGameTest {
 		show.take("studio_equippable", () -> new EquippableStudioScreen(null, registries(), new ItemStack(Items.ELYTRA).get(DataComponents.EQUIPPABLE), v -> { }));
 		show.take("studio_potion", () -> new PotionStudioScreen(null, new PotionContents(java.util.Optional.of(Potions.TURTLE_MASTER), java.util.Optional.of(0x9B4DCA),
 			java.util.List.of(new MobEffectInstance(MobEffects.SPEED, 600, 1), new MobEffectInstance(MobEffects.GLOWING, 200)), java.util.Optional.empty()), v -> { }));
+		show.take("studio_color_picker", () -> new de.cubenation.itemstudio.ui.ColorPickerScreen(null, "Potion color", 0x9B4DCA,
+			net.minecraft.world.item.DyeColor::getFireworkColor, c -> { }));
+		show.take("studio_color_picker_oklch", () -> {
+			de.cubenation.itemstudio.ModConfig.get().colorPickerMode = 2;
+			de.cubenation.itemstudio.ModConfig.get().recentColors = new java.util.ArrayList<>(List.of("#FF8800", "#3AB3DA"));
+			return new de.cubenation.itemstudio.ui.ColorPickerScreen(null, "Potion color", 0x9B4DCA, net.minecraft.world.item.DyeColor::getFireworkColor, c -> { });
+		});
+		show.take("studio_color_picker_text", () -> {
+			de.cubenation.itemstudio.ModConfig.get().colorPickerMode = 0;
+			TextStudioScreen screen = new TextStudioScreen(null, "Text", de.cubenation.itemstudio.ui.TextCapabilities.FULL, null);
+			try {
+				Field popover = TextStudioScreen.class.getDeclaredField("activePopover");
+				popover.setAccessible(true);
+				for (Object kind : popover.getType().getEnumConstants()) if (kind.toString().equals("HEX")) popover.set(screen, kind);
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+			return screen;
+		});
 		show.take("studio_fireworks", () -> new FireworksStudioScreen(null, new Fireworks(2, java.util.List.of(
 			new FireworkExplosion(FireworkExplosion.Shape.STAR, IntList.of(0xFF0000, 0xFFAA00), IntList.of(0x0000FF), true, false),
 			new FireworkExplosion(FireworkExplosion.Shape.CREEPER, IntList.of(0x00FF00), IntList.of(), false, true))), v -> { }));
@@ -494,6 +514,53 @@ public class ScreenshotTest implements FabricClientGameTest {
 		String longPage = "a\n".repeat(16) + "aa\n" + "b\n".repeat(8) + "end";
 		show.take("studio_book_quill", () -> BookStudioScreen.writable(null,
 			new net.minecraft.world.item.component.WritableBookContent(List.of(Filterable.passThrough(longPage))), v -> { }));
+		show.take("studio_rename", () -> openRename(new ItemStack(Items.DIAMOND_SWORD)));
+		show.take("studio_rename_custom", () -> {
+			ItemStack named = new ItemStack(Items.DIAMOND_SWORD);
+			named.set(DataComponents.CUSTOM_NAME, Component.literal("Excalibur").withColor(0xFFAA00));
+			return openRename(named);
+		});
+		show.take("studio_rename_egg", () -> openRename(new ItemStack(Items.CREEPER_SPAWN_EGG)));
+		show.take("studio_rename_chest", () -> {
+			ItemStack chest = new ItemStack(Items.CHEST);
+			chest.set(DataComponents.CUSTOM_NAME, Component.literal("Loot"));
+			Screen screen = openRename(chest);
+			((net.minecraft.client.gui.components.AbstractButton) screen.children().stream().filter(w -> w instanceof net.minecraft.client.gui.components.AbstractButton b
+				&& b.getMessage().getString().equals("Item name")).findFirst().orElseThrow()).onPress(null);
+			return screen;
+		});
+		show.take("studio_rename_item", () -> {
+			ItemStack named = new ItemStack(Items.DIAMOND_SWORD);
+			named.set(DataComponents.ITEM_NAME, Component.literal("Excalibur"));
+			return openRename(named);
+		});
+		// a tooltip longer than the column scrolls above the card, which stays at the bottom
+		show.take("studio_rename_long", () -> {
+			ItemStack named = new ItemStack(Items.DIAMOND_SWORD);
+			named.set(DataComponents.ITEM_NAME, Component.literal("Excalibur"));
+			List<Component> lore = new ArrayList<>();
+			for (int i = 1; i <= 50; i++) lore.add(Component.literal("Lore line " + i + (i == 3 ? ", which is much wider than the column can show even when it is drawn at half its size, so it moves sideways" : "")));
+			named.set(DataComponents.LORE, new net.minecraft.world.item.component.ItemLore(lore));
+			return openRename(named);
+		});
+		show.take("studio_look_long", () -> {
+			ItemStack stick = new ItemStack(Items.STICK);
+			List<Component> lore = new ArrayList<>();
+			for (int i = 1; i <= 30; i++) lore.add(Component.literal("A line of lore that is a bit wider than the preview, number " + i));
+			stick.set(DataComponents.LORE, new net.minecraft.world.item.component.ItemLore(lore));
+			return new ItemSetupScreen(null, null, ItemSetups.all().stream().filter(st -> st.name.equals("Custom Look")).findFirst().orElseThrow(), stick, registries(), st -> { });
+		});
+		show.take("studio_book_pages", () -> {
+			BookStudioScreen book = BookStudioScreen.written(null, null, sampleBook(), b -> { });
+			try {
+				var edit = BookStudioScreen.class.getDeclaredMethod("editInTextStudio", int.class);
+				edit.setAccessible(true);
+				edit.invoke(book, 1);
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+			return Minecraft.getInstance().gui.screen();
+		});
 		show.take("studio_book_long", () -> BookStudioScreen.written(null, null, new WrittenBookContent(Filterable.passThrough("Long"), "Author", 0,
 			List.of(Filterable.passThrough(Component.literal(longPage))), true), v -> { }));
 		// an artist is only found by the names of the game, not by the sprite ids
@@ -513,10 +580,96 @@ public class ScreenshotTest implements FabricClientGameTest {
 				.getOrThrow(net.minecraft.world.entity.decoration.painting.PaintingVariants.SUNFLOWERS));
 			return inspector(painting, DataComponents.PAINTING_VARIANT);
 		});
+		show.take("studio_weapon_list", () -> {
+			checkWeaponTemplates();
+			return new de.cubenation.itemstudio.ui.PickerScreen(null, "Select Based on", null,
+				de.cubenation.itemstudio.ui.ItemTemplates.weapons(), "minecraft:trident", false, e -> { });
+		});
+		show.take("studio_totem_setup", () -> new ItemSetupScreen(null, null, ItemSetups.all().stream().filter(st -> st.name.startsWith("Totem")).findFirst().orElseThrow(),
+			new ItemStack(Items.TOTEM_OF_UNDYING), registries(), st -> { }));
+		show.take("studio_templates", () -> new de.cubenation.itemstudio.ui.PickerScreen(null, "Select template", null, java.util.List.of(
+			de.cubenation.itemstudio.editor.RegistrySearchList.Entry.of("Golden Snack|Regeneration II + Absorption", "Golden Snack"),
+			de.cubenation.itemstudio.editor.RegistrySearchList.Entry.of("Teleport Fruit|Random teleport, like chorus fruit", "Teleport Fruit"),
+			de.cubenation.itemstudio.editor.RegistrySearchList.Entry.of("Potion|Strength (3 min), shown in the tooltip", "Potion"),
+			de.cubenation.itemstudio.editor.RegistrySearchList.Entry.of("minecraft:hunger", "Hunger")), "", false, e -> { }));
+		show.take("studio_spear_setup", () -> new ItemSetupScreen(null, null, ItemSetups.all().stream().filter(st -> st.name.equals("Spear")).findFirst().orElseThrow(),
+			new ItemStack(Items.GOLDEN_SPEAR), registries(), st -> { }));
+		show.take("studio_glider_setup", () -> new ItemSetupScreen(null, null, ItemSetups.all().stream().filter(st -> st.name.equals("Glider")).findFirst().orElseThrow(),
+			new ItemStack(Items.GOLD_BLOCK), registries(), st -> { }));
+		show.take("studio_link_consumable", () -> {
+			ItemStack stick = new ItemStack(Items.STICK);
+			stick.set(DataComponents.CONSUMABLE, net.minecraft.world.item.component.Consumable.builder().build());
+			return inspector(stick, DataComponents.CONSUMABLE);
+		});
+		show.take("studio_link_food", () -> inspector(new ItemStack(Items.APPLE), DataComponents.CONSUMABLE));
+		show.take("studio_link_sword", () -> inspector(new ItemStack(Items.DIAMOND_SWORD), DataComponents.ATTRIBUTE_MODIFIERS));
+		show.take("studio_link_name", () -> {
+			ItemStack stick = new ItemStack(Items.STICK);
+			stick.set(DataComponents.CUSTOM_NAME, Component.literal("Wand"));
+			return inspector(stick, DataComponents.CUSTOM_NAME);
+		});
+		show.take("studio_link_needed", () -> {
+			ItemStack stick = new ItemStack(Items.STICK);
+			stick.set(DataComponents.UNBREAKABLE, net.minecraft.util.Unit.INSTANCE);
+			return inspector(stick, DataComponents.UNBREAKABLE);
+		});
+		show.take("studio_look_setup", () -> new ItemSetupScreen(null, null, ItemSetups.all().stream().filter(st -> st.name.equals("Custom Look")).findFirst().orElseThrow(),
+			new ItemStack(Items.STICK), registries(), st -> { }));
+		show.take("studio_link_stack", () -> inspector(new ItemStack(Items.STICK), DataComponents.MAX_STACK_SIZE));
+		show.take("studio_glider_alone", () -> {
+			ItemStack block = new ItemStack(Items.GOLD_BLOCK);
+			block.set(DataComponents.GLIDER, net.minecraft.util.Unit.INSTANCE);
+			return inspector(block, DataComponents.GLIDER);
+		});
+		show.take("studio_stand_equipment", () -> {
+			var data = new net.minecraft.nbt.CompoundTag();
+			data.putInt("DisabledSlots", 1 << 4 | 1 << 9 | 1 << 17); // head locked; feet: neither taking nor adding
+			return new de.cubenation.itemstudio.ui.EquipmentScreen(null, new de.cubenation.itemstudio.entity.EntityEdit(data,
+				de.cubenation.itemstudio.entity.EntityProbe.of(net.minecraft.world.entity.EntityTypes.ARMOR_STAND), registries()), true, t -> { });
+		});
+		show.take("studio_picker_tags", () -> {
+			var options = new java.util.ArrayList<>(de.cubenation.itemstudio.ui.Choices.items());
+			options.addAll(0, de.cubenation.itemstudio.ui.Choices.tags(registries(), net.minecraft.core.registries.Registries.ITEM));
+			return new de.cubenation.itemstudio.ui.PickerScreen(null, "Select Repair with", null, options, "", true, e -> { });
+		});
 		show.take("studio_paintings", () -> new de.cubenation.itemstudio.ui.PaintingPickerScreen(null, "Select Painting Variant",
 			(de.cubenation.itemstudio.ui.PaintingPickerScreen.PaintingList) de.cubenation.itemstudio.ui.Choices.registry(registries(),
 				net.minecraft.core.registries.Registries.PAINTING_VARIANT), "minecraft:sunflowers", true, e -> { }));
 		show.take("studio_lore", () -> new LoreStudioScreen(null, sword.getOrDefault(DataComponents.LORE, ItemLore.EMPTY), v -> { }).withPreviewBase(sword));
+	}
+
+	/** A stick based on every weapon in turn: behaves like it, without leftovers of the one before; the spear keeps its own values. */
+	private static void checkWeaponTemplates() {
+		var templates = de.cubenation.itemstudio.ui.ItemTemplates.weapons();
+		System.out.println("[weapon templates] " + templates.stream().map(e -> e.id().replace("minecraft:", "")).toList());
+		for (String id : java.util.List.of("iron_sword", "iron_axe", "iron_spear", "mace", "trident")) {
+			if (templates.stream().noneMatch(e -> e.id().equals("minecraft:" + id))) throw new AssertionError("no weapon template: " + id);
+		}
+		if (templates.stream().anyMatch(e -> e.id().endsWith("_pickaxe"))) throw new AssertionError("tools among the weapon templates");
+		ItemStack stick = new ItemStack(Items.STICK);
+		for (var e : templates) {
+			var weapon = ItemSetups.all().stream().filter(st -> st.name.equals("Weapon")).findFirst().orElseThrow();
+			weapon.load(stick, registries());
+			try {
+				var field = weapon.getClass().getDeclaredField("basedOn");
+				field.setAccessible(true);
+				field.set(weapon, e.id());
+			} catch (ReflectiveOperationException ex) {
+				throw new AssertionError(ex);
+			}
+			weapon.apply(stick, registries());
+			for (var type : java.util.List.of(DataComponents.KINETIC_WEAPON, DataComponents.PIERCING_WEAPON, DataComponents.ATTACK_RANGE, DataComponents.DAMAGE_TYPE)) {
+				if (!java.util.Objects.equals(stick.get(type), e.icon().get(type))) throw new AssertionError(e.id() + ": " + type + " is " + stick.get(type));
+			}
+		}
+		ItemStack spear = new ItemStack(Items.GOLDEN_SPEAR), same = spear.copy();
+		var setup = ItemSetups.all().stream().filter(st -> st.name.equals("Spear")).findFirst().orElseThrow();
+		setup.load(same, registries());
+		setup.apply(same, registries());
+		for (var type : java.util.List.of(DataComponents.KINETIC_WEAPON, DataComponents.PIERCING_WEAPON, DataComponents.ATTACK_RANGE, DataComponents.MAX_DAMAGE,
+			DataComponents.WEAPON, DataComponents.ENCHANTABLE, DataComponents.REPAIRABLE)) {
+			if (!java.util.Objects.equals(spear.get(type), same.get(type))) throw new AssertionError("golden spear, unchanged: " + type + " is " + same.get(type));
+		}
 	}
 
 	private static HolderLookup.Provider registries() {
@@ -535,7 +688,7 @@ public class ScreenshotTest implements FabricClientGameTest {
 		return stack;
 	}
 
-	private static Screen inspector(ItemStack stack, DataComponentType<?> selected) {
+	static Screen inspector(ItemStack stack, DataComponentType<?> selected) {
 		ItemComponentInspectorScreen screen = new ItemComponentInspectorScreen(null, stack,
 			SyncHandler.SlotTarget.forMainhand(Minecraft.getInstance().player));
 		if (selected != null) {
@@ -570,6 +723,20 @@ public class ScreenshotTest implements FabricClientGameTest {
 		} catch (ReflectiveOperationException e) {
 			throw new RuntimeException(e);
 		}
+	}
+
+	/** Opens the inspector of the item and its Rename. */
+	static Screen openRename(ItemStack stack) {
+		Screen screen = inspector(stack, null);
+		Minecraft.getInstance().gui.setScreen(screen);
+		try {
+			var rename = ItemComponentInspectorScreen.class.getDeclaredMethod("openRename");
+			rename.setAccessible(true);
+			rename.invoke(screen);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
+		return Minecraft.getInstance().gui.screen();
 	}
 
 	private static WrittenBookContent sampleBook() {

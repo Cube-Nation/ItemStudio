@@ -20,6 +20,7 @@ public final class EntityPreview {
 	private float yaw = DEFAULT_YAW;
 	private float pitch = DEFAULT_PITCH;
 	private boolean dragging;
+	private final org.joml.Matrix4f toScreen = new org.joml.Matrix4f();
 	private int x0, y0, x1, y1;
 
 	/** Draws the entity into the box; scale in pixels per block. Throws if the renderer fails (caller drops it). */
@@ -47,15 +48,28 @@ public final class EntityPreview {
 		// the renderer turns around the feet: shift by the rotated half height so the model turns around its middle
 		Vector3f offset = rotation.transform(new Vector3f(0.0f, -state.boundingBoxHeight / 2.0f, 0.0f));
 		offset.y += 0.0625f;
+		toScreen.translation((x0 + x1) / 2f, (y0 + y1) / 2f, 0).scale(scale).translate(offset).rotate(rotation).rotateY(-yaw * ((float) Math.PI / 180f));
 		graphics.entity(state, scale, offset, rotation, camera, x0, y0, x1, y1);
+	}
+
+	/** From the entity (in blocks, turned as in the last frame) to the screen; a smaller z is closer to the viewer. */
+	org.joml.Matrix4f toScreen() {
+		return toScreen;
 	}
 
 	/**
 	 * Hint line under the preview ("◀ Drag to turn ▶", brighter while hovered) and the move cursor over the preview,
 	 * so it is clear the model can be turned.
+	 *
+	 * @param other what else the mouse is on (shown instead, and dragging doesn't turn the model), or null
 	 */
-	public void hint(GuiGraphicsExtractor graphics, net.minecraft.client.gui.Font font, int mouseX, int mouseY, int centerX, int y, int width) {
-		pollDrag(mouseX, mouseY);
+	public void hint(GuiGraphicsExtractor graphics, net.minecraft.client.gui.Font font, int mouseX, int mouseY, int centerX, int y, int width, String other) {
+		pollDrag(mouseX, mouseY, other != null);
+		if (other != null) {
+			graphics.requestCursor(com.mojang.blaze3d.platform.cursor.CursorTypes.POINTING_HAND);
+			graphics.centeredText(font, FormBuilder.cut(font, other, width), centerX, y, 0xFFE2E8F0);
+			return;
+		}
 		boolean active = dragging || polling || contains(mouseX, mouseY);
 		if (active) graphics.requestCursor(com.mojang.blaze3d.platform.cursor.CursorTypes.RESIZE_ALL);
 		String text = font.width("◀ Drag to turn ▶") <= width ? "◀ Drag to turn ▶" : FormBuilder.cut(font, "Drag to turn", width);
@@ -71,9 +85,9 @@ public final class EntityPreview {
 	 * the screen's drag events. While this drives the model, the drag events are ignored so nothing turns twice;
 	 * input that bypasses SDL (the game tests) still turns it through the events.
 	 */
-	private void pollDrag(int mouseX, int mouseY) {
+	private void pollDrag(int mouseX, int mouseY, boolean taken) {
 		boolean down = leftDown();
-		if (down && !wasDown) polling = contains(mouseX, mouseY);
+		if (down && !wasDown) polling = !taken && contains(mouseX, mouseY);
 		else if (!down) polling = false;
 		if (polling && wasDown) {
 			yaw = (yaw - (mouseX - lastX) * 1.5f) % 360f;
@@ -84,7 +98,7 @@ public final class EntityPreview {
 		lastY = mouseY;
 	}
 
-	private static boolean leftDown() {
+	static boolean leftDown() {
 		try {
 			return (org.lwjgl.sdl.SDLMouse.SDL_GetMouseState(null, null) & org.lwjgl.sdl.SDLMouse.SDL_BUTTON_LMASK) != 0;
 		} catch (Throwable t) {

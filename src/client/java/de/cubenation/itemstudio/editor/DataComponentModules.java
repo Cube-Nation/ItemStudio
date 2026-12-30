@@ -381,8 +381,8 @@ public final class DataComponentModules {
 			String item = tag.get("items") instanceof StringTag s ? s.value() : "";
 			List<RegistrySearchList.Entry> items = new ArrayList<>();
 			items.add(RegistrySearchList.Entry.of("", "Any item"));
-			items.addAll(Choices.items());
-			form.dropdown("Key item", "Item type the key must be. \"Any item\" = only the name counts.", items, item,
+			items.addAll(Choices.withTags(Choices.items(), ctx.registries(), Registries.ITEM));
+			form.dropdown("Key item", "Item type or tag the key must be. \"Any item\" = only the name counts.", items, item,
 				item.isEmpty() ? "Any item" : Choices.pretty(Choices.shortId(item)), true, e -> {
 					if (e.id().isEmpty()) tag.remove("items");
 					else tag.putString("items", e.id());

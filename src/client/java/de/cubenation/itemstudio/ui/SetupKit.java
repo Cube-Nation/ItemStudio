@@ -124,6 +124,16 @@ public final class SetupKit {
 		}
 	}
 
+	/** Warning if holding use does something else first, in the order of the game; null if it is free. */
+	static String useTaken(ItemStack s, boolean spear) {
+		String what = spear ? "charges" : "blocks";
+		if (s.has(DataComponents.CONSUMABLE)) return "⚠ Right-click eats or drinks this item, so it never " + what + ". Remove consumable first.";
+		var equippable = s.get(DataComponents.EQUIPPABLE);
+		if (equippable != null && equippable.swappable()) return "⚠ Right-click puts this item on, so it never " + what + ". Turn off \"swappable\" in equippable first.";
+		if (spear && s.has(DataComponents.BLOCKS_ATTACKS)) return "⚠ Right-click raises this item as a shield, so it never charges. Remove blocks_attacks first.";
+		return null;
+	}
+
 	/** True if the stack's value differs from the item type's default (the component is "set" on this item). */
 	public static boolean changed(ItemStack s, DataComponentType<?> type) {
 		return !java.util.Objects.equals(s.get(type), s.getItem().components().get(type));
@@ -150,13 +160,17 @@ public final class SetupKit {
 		return id;
 	}
 
-	/** "Start from template" picker: pick → apply preset → rebuild the form. */
-	public static void templatePicker(FormBuilder form, SetupContext ctx, List<String> names, java.util.function.Consumer<String> pick) {
+	/**
+	 * "Start from template" picker: pick → apply preset → rebuild the form.
+	 *
+	 * @param templates "name|what it does"; {@code pick} gets the name
+	 */
+	public static void templatePicker(FormBuilder form, SetupContext ctx, List<String> templates, java.util.function.Consumer<String> pick) {
 		List<RegistrySearchList.Entry> opts = new ArrayList<>();
-		for (String n : names) opts.add(RegistrySearchList.Entry.of(n, n));
+		for (String t : templates) opts.add(RegistrySearchList.Entry.of(t, t.substring(0, t.indexOf('|'))));
 		ctx.add().accept(FormBuilder.actionDropdown(ctx.font(), form.x(), form.y(), form.width(), "template", opts,
 			"Start from a template…", false, e -> {
-				pick.accept(e.id());
+				pick.accept(e.displayName());
 				ctx.rebuild().run();
 			}).withTooltipText("Fills the form with typical values; you can change everything afterwards"));
 		form.gap(24);
@@ -236,6 +250,8 @@ public final class SetupKit {
 
 	/** Repair material: an item id, an item tag (#...) or NONE. */
 	public static void setRepair(ItemStack s, String idOrTag, HolderLookup.Provider r) {
+		// also keeps a list of several materials, of which only the first is shown
+		if (s.has(DataComponents.REPAIRABLE) && repairOf(s, r).equals(idOrTag)) return;
 		if (idOrTag == null || idOrTag.isEmpty() || NONE.equals(idOrTag)) {
 			s.remove(DataComponents.REPAIRABLE);
 			return;
@@ -257,10 +273,14 @@ public final class SetupKit {
 		out.add(RegistrySearchList.Entry.of(NONE, "None (cannot be repaired)"));
 		out.addAll(itemEntries(List.of("minecraft:iron_ingot", "minecraft:gold_ingot", "minecraft:diamond", "minecraft:netherite_ingot",
 			"minecraft:copper_ingot", "minecraft:leather", "minecraft:phantom_membrane", "minecraft:turtle_scute", "minecraft:breeze_rod")));
-		for (RegistrySearchList.Entry e : Choices.tags(r, Registries.ITEM)) {
+		List<RegistrySearchList.Entry> tags = Choices.tags(r, Registries.ITEM);
+		for (RegistrySearchList.Entry e : tags) {
 			if (e.id().contains("repair")) out.add(e);
 		}
-		out.addAll(Choices.items());
+		Set<String> first = new HashSet<>();
+		for (RegistrySearchList.Entry e : out) first.add(e.id());
+		for (RegistrySearchList.Entry e : Choices.items()) if (!first.contains(e.id())) out.add(e);
+		for (RegistrySearchList.Entry e : tags) if (!first.contains(e.id())) out.add(e);
 		return out;
 	}
 
@@ -334,6 +354,7 @@ public final class SetupKit {
 	}
 
 	private static String effectName(String id) {
+		if (id.startsWith("#")) return Choices.shortId(id);
 		for (RegistrySearchList.Entry e : Choices.mobEffects()) {
 			if (e.id().equals(id)) return e.displayName();
 		}
@@ -344,7 +365,7 @@ public final class SetupKit {
 	public static void effectEditor(FormBuilder form, SetupContext ctx, List<EffectRow> rows, String addLabel) {
 		int x = form.x();
 		int w = form.width();
-		int secW = 40, lvlW = 30, delW = 18;
+		int secW = Math.max(40, ctx.font().width("Seconds") + 2), lvlW = Math.max(30, ctx.font().width("Level") + 2), delW = 18;
 		int effW = w - secW - lvlW - delW - 12;
 		if (!rows.isEmpty()) {
 			ctx.add().accept(new TextLabel(x, form.y(), effW, 10, Component.literal("Effect"), COL_MUTED));
@@ -422,7 +443,8 @@ public final class SetupKit {
 				t.putString("type", "minecraft:remove_effects");
 				ListTag ids = new ListTag();
 				for (String id : remove) ids.add(StringTag.valueOf(id));
-				t.put("effects", ids);
+				// a tag stands alone, without a list
+				t.put("effects", remove.getFirst().startsWith("#") ? StringTag.valueOf(remove.getFirst()) : ids);
 				out.add(t);
 			}
 			if (!apply.isEmpty()) {
@@ -487,10 +509,14 @@ public final class SetupKit {
 			String removed = remove.isEmpty() ? "None" : String.join(", ", remove.stream().map(SetupKit::effectName).toList());
 			int x = form.x();
 			int w = form.width();
-			ctx.add().accept(new TextLabel(x, form.y() + 4, w - 70, 10,
-				Component.literal("Removes: " + removed), COL_LABEL));
-			ctx.add().accept(FormBuilder.actionDropdown(ctx.font(), x + w - 66, form.y(), 44, "effect to remove", Choices.mobEffects(),
-				"+", true, e -> {
+			TextLabel removes = new TextLabel(x, form.y(), w - 70, 18, Component.literal("Removes: " + removed), COL_LABEL);
+			removes.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+				"Takes away only these effects, e.g. poison like honey does.\nNow: " + removed)));
+			ctx.add().accept(removes);
+			ctx.add().accept(FormBuilder.actionDropdown(ctx.font(), x + w - 66, form.y(), 44, "effect to remove",
+				Choices.withTags(Choices.mobEffects(), ctx.registries(), Registries.MOB_EFFECT), "+", true, e -> {
+					// either single effects or one tag
+					if (e.id().startsWith("#") || !remove.isEmpty() && remove.getFirst().startsWith("#")) remove.clear();
 					if (!remove.contains(e.id())) remove.add(e.id());
 					ctx.rebuild().run();
 				}).withTooltipText("Remove a specific effect (e.g. poison, like honey)"));

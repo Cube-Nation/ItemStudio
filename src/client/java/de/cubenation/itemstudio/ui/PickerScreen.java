@@ -24,6 +24,9 @@ public class PickerScreen extends PopupScreen {
 	private final String hint;
 
 	private String query = "";
+	/** Shown part of a list that mixes entries and tags: 0 all, 1 no tags, 2 only tags. */
+	private int kind;
+	private int shownCount;
 
 	public PickerScreen(Screen parent, String title, String hint, List<RegistrySearchList.Entry> entries, String selectedId,
 						boolean allowCustomId, Consumer<RegistrySearchList.Entry> onPick) {
@@ -50,6 +53,35 @@ public class PickerScreen extends PopupScreen {
 		mc.gui.setScreen(new PickerScreen(mc.gui.screen(), title, hint, entries, selectedId, allowCustomId, onPick));
 	}
 
+	private static boolean isTag(RegistrySearchList.Entry entry) {
+		return entry.id().startsWith("#");
+	}
+
+	/** A list of tags with one extra option ("None") needs no filter. */
+	private boolean mixesTags() {
+		long tags = entries.stream().filter(PickerScreen::isTag).count();
+		return tags > 0 && entries.size() - tags > 1;
+	}
+
+	private List<RegistrySearchList.Entry> shown() {
+		return kind == 0 ? entries : entries.stream().filter(e -> isTag(e) == (kind == 2)).toList();
+	}
+
+	/** All | Items | Item Tags. */
+	private void addKindFilter(int y) {
+		boolean items = entries.stream().anyMatch(e -> !e.icon().isEmpty());
+		String[] names = {"All", items ? "Items" : "Entries", items ? "Item Tags" : "Tags"};
+		String[] tips = {"Everything in this list", "Only single " + (items ? "items" : "entries"), "Only tags: a tag stands for a whole group"};
+		int w = (pw - 16 - 8) / 3;
+		for (int i = 0; i < 3; i++) {
+			int k = i;
+			this.addRenderableWidget(new StyledButton(px + 8 + i * (w + 4), y, w, 18, Component.literal(names[i]), () -> {
+				kind = k;
+				init();
+			}).setHighlighted(kind == i).withTooltipText(tips[i]));
+		}
+	}
+
 	private boolean needsSearch() {
 		return allowCustomId || entries.size() > 8;
 	}
@@ -59,7 +91,8 @@ public class PickerScreen extends PopupScreen {
 		this.clearWidgets();
 		int rows = Math.min(entries.size(), 14);
 		int listH = Math.max(40, rows * 19 + 6);
-		int searchH = needsSearch() ? 24 : 0;
+		boolean filter = mixesTags();
+		int searchH = (needsSearch() ? 24 : 0) + (filter ? 22 : 0);
 		layoutPanel(Math.min(380, this.width - 32), Math.min(this.height - 24, 26 + searchH + listH + 28));
 		listH = ph - 26 - searchH - 28;
 
@@ -73,7 +106,14 @@ public class PickerScreen extends PopupScreen {
 			cy += 24;
 		}
 
-		RegistrySearchList list = new RegistrySearchList(this.font, px + 8, cy, pw - 16, listH, entries, this::pick)
+		if (filter) {
+			addKindFilter(cy);
+			cy += 22;
+		}
+
+		List<RegistrySearchList.Entry> shown = shown();
+		shownCount = shown.size();
+		RegistrySearchList list = new RegistrySearchList(this.font, px + 8, cy, pw - 16, listH, shown, this::pick)
 			.withSelectedId(selectedId);
 		if (search != null) {
 			list.setFilter(query);
@@ -92,9 +132,11 @@ public class PickerScreen extends PopupScreen {
 		this.addRenderableWidget(new StyledButton(px + pw - 78, by, 70, 18, Component.literal("Cancel"), this::onClose));
 		if (allowCustomId) {
 			this.addRenderableWidget(new StyledButton(px + 8, by, 150, 18, Component.literal("Use typed ID"), () -> {
-				Identifier id = Identifier.tryParse(query.trim().contains(":") ? query.trim() : "minecraft:" + query.trim());
-				if (id != null && !query.isBlank()) {
-					pick(RegistrySearchList.Entry.of(id.toString(), id.toString()));
+				String tag = query.trim().startsWith("#") ? "#" : "";
+				String typed = query.trim().substring(tag.length());
+				Identifier id = Identifier.tryParse(typed.contains(":") ? typed : "minecraft:" + typed);
+				if (id != null && !typed.isBlank()) {
+					pick(RegistrySearchList.Entry.of(tag + id, tag + id));
 				}
 			}, 0xFF22C55E).withTooltipText("Use exactly what you typed as namespace:path (e.g. for datapack content)"));
 		}
@@ -109,7 +151,7 @@ public class PickerScreen extends PopupScreen {
 
 	@Override
 	protected void renderPanel(GuiGraphicsExtractor graphics) {
-		String count = entries.size() + " options";
+		String count = shownCount + " options";
 		graphics.text(this.font, count, px + pw - 8 - this.font.width(count), py + 8, COL_MUTED);
 	}
 }

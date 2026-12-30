@@ -50,7 +50,6 @@ public class CustomModelDataStudioScreen extends StudioScreen {
 	/** One pane instead of two columns. */
 	private int paneX, paneW;
 	private int rowsX, rowsY, rowsW, rowsH, visibleRows;
-	private final List<int[]> swatches = new ArrayList<>();
 
 	public CustomModelDataStudioScreen(Screen parent, CustomModelData initial, Consumer<CustomModelData> onSave) {
 		super(parent, Component.literal("Custom Model Data Studio"));
@@ -83,7 +82,6 @@ public class CustomModelDataStudioScreen extends StudioScreen {
 	@Override
 	protected void init() {
 		this.clearWidgets();
-		swatches.clear();
 		layoutPanel();
 		paneX = panelX + 8;
 		paneW = panelW - 16;
@@ -213,7 +211,6 @@ public class CustomModelDataStudioScreen extends StudioScreen {
 				this.addRenderableWidget(box);
 			}
 			case COLORS -> {
-				swatches.add(new int[]{cx, y, i});
 				int hexX = cx + 22;
 				int presetW = Math.min(70, Math.max(30, cw / 3));
 				int hexW = Math.max(50, cw - 22 - presetW - 4);
@@ -231,6 +228,7 @@ public class CustomModelDataStudioScreen extends StudioScreen {
 					}
 				});
 				this.addRenderableWidget(box);
+				this.addRenderableWidget(ColorButton.picker(cx, y, 18, 18, "Colour " + i, () -> i < colors.size() ? colors.get(i) : 0, c -> colors.set(i, c)));
 				this.addRenderableWidget(FormBuilder.dropdownButton(this.font, hexX + hexW + 4, y, cw - 22 - hexW - 4, "colour", dyeEntries(),
 					hex(colors.get(i)), "Dye", true, e -> {
 						Integer c = parseColor(e.id());
@@ -311,11 +309,6 @@ public class CustomModelDataStudioScreen extends StudioScreen {
 	protected void renderBehind(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		if (list().isEmpty()) {
 			graphics.text(this.font, "No " + tab.label.toLowerCase(Locale.ROOT) + " yet — add one below.", rowsX + 4, rowsY + 6, COL_MUTED);
-		}
-		for (int[] s : swatches) {
-			if (s[2] >= colors.size()) continue;
-			graphics.fill(s[0], s[1], s[0] + 18, s[1] + 18, 0xFF000000 | colors.get(s[2]));
-			graphics.outline(s[0], s[1], 18, 18, 0xFF94A3B8);
 		}
 	}
 

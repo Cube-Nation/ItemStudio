@@ -280,7 +280,7 @@ public class BookStudioScreen extends StudioScreen {
 			Component page = writtenPages.get(selected).raw();
 			int idx = selected;
 			int clearW = 60;
-			StyledButton edit = new StyledButton(x, form.y(), w - clearW - 4, 20, Component.literal("✎ Edit page in Text Studio…"), () -> editInTextStudio(idx), 0xFF38BDF8).withTooltipText("Open the rich text editor (colours, styles, click and hover events) for this page");
+			StyledButton edit = new StyledButton(x, form.y(), w - clearW - 4, 20, Component.literal("✎ Edit page in Text Studio…"), () -> editInTextStudio(idx), 0xFF38BDF8).withTooltipText("Open the rich text editor (colours, styles, click and hover events). You can turn the pages there.");
 			add.accept(edit);
 			add.accept(new StyledButton(x + w - clearW, form.y(), clearW, 20, Component.literal("Clear"), () -> {
 				writtenPages.set(idx, Filterable.passThrough(Component.empty()));
@@ -300,13 +300,8 @@ public class BookStudioScreen extends StudioScreen {
 			int idx = selected;
 			String text = writablePages.get(selected).raw();
 			// Book & quill pages are plain strings: formatting is stored as section-sign codes
-			add.accept(TextStudioLink.plainStringButton(x, form.y(), w, 20, "\u270e Format page in Text Studio\u2026",
-				() -> writablePages.get(idx).raw(), TextCapabilities.plainString("Book & quill page", true), WritableBookContent.PAGE_EDIT_LENGTH,
-				TextPreview.bookPage(idx, pageCount()), v -> {
-					if (idx >= 0 && idx < writablePages.size()) {
-						writablePages.set(idx, Filterable.passThrough(v));
-					}
-				}));
+			add.accept(new StyledButton(x, form.y(), w, 20, Component.literal("✎ Format page in Text Studio…"), () -> editInTextStudio(idx), TextStudioLink.ACCENT)
+				.withTooltipText(TextStudioLink.tooltip(TextCapabilities.plainString("Book & quill page", true), WritableBookContent.PAGE_EDIT_LENGTH)));
 			form.gap(24);
 			int topY = form.y();
 			Component current = BookPageView.plain(text);
@@ -381,14 +376,32 @@ public class BookStudioScreen extends StudioScreen {
 
 	// ---------------------------------------------------------------- rendering & input
 
+	/** Opens Text Studio on the page; the other pages can be turned to there. */
 	private void editInTextStudio(int idx) {
-		if (!written || idx < 0 || idx >= writtenPages.size()) return;
-		String mm = RichTextDocument.itemComponentToMiniMessage(writtenPages.get(idx).raw());
-		Minecraft.getInstance().gui.setScreen(new TextStudioScreen(this, mm, TextCapabilities.BOOK_PAGE, c -> {
-			if (idx >= 0 && idx < writtenPages.size()) {
-				writtenPages.set(idx, Filterable.passThrough(c));
-			}
-		}).withPreview(TextPreview.bookPage(idx, writtenPages.size())));
+		if (idx < 0 || idx >= pageCount()) return;
+		BookPages pages = new BookPages(idx, pageCount(), written ? Integer.MAX_VALUE : WritableBookContent.MAX_PAGES,
+			i -> written ? RichTextDocument.ofMiniMessage(RichTextDocument.itemComponentToMiniMessage(writtenPages.get(i).raw()))
+				: RichTextDocument.ofLegacy(writablePages.get(i).raw()),
+			this::storePage, i -> {
+				selected = Math.min(i, pageCount() - 1);
+				ensureVisible();
+			});
+		Minecraft.getInstance().gui.setScreen(TextStudioScreen.forBook(this,
+			written ? TextCapabilities.BOOK_PAGE : TextCapabilities.plainString("Book & quill page", true), pages));
+	}
+
+	private void storePage(int i, RichTextDocument doc) {
+		if (written) {
+			setOrAdd(writtenPages, i, Filterable.passThrough(doc.toComponent()));
+		} else {
+			String text = doc.toLegacyString();
+			setOrAdd(writablePages, i, Filterable.passThrough(text.substring(0, Math.min(text.length(), WritableBookContent.PAGE_EDIT_LENGTH))));
+		}
+	}
+
+	private static <T> void setOrAdd(List<T> list, int i, T value) {
+		if (i < list.size()) list.set(i, value);
+		else list.add(value);
 	}
 
 	private Component currentPage() {

@@ -1,6 +1,7 @@
 package de.cubenation.itemstudio.ui;
 
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponentType;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.List;
@@ -46,8 +47,25 @@ public abstract class ItemSetup {
 	 */
 	public abstract void apply(ItemStack stack, HolderLookup.Provider registries);
 
-	/** Short component ids this setup writes (shown under the preview). */
-	public abstract List<String> writes();
+	/** The component this setup is named after, which does nothing without others; null if there is none. */
+	public DataComponentType<?> mainComponent() {
+		return null;
+	}
+
+	/** What {@link #mainComponent} still needs on this item to work, e.g. "needs equippable"; null if it works. */
+	public String missing(ItemStack stack) {
+		return null;
+	}
+
+	/** Components that work together in this setup: on an item that is one, their editors link to it. */
+	public List<DataComponentType<?>> linkedComponents() {
+		return List.of();
+	}
+
+	/** True if the editor of this component links here although the item is none of the linked setups yet. */
+	public boolean suggestedBy(DataComponentType<?> type) {
+		return false;
+	}
 
 	/** Item-specific tiles ("For this item") show only for items this returns true for. */
 	public boolean appliesTo(ItemStack stack) {
@@ -55,7 +73,7 @@ public abstract class ItemSetup {
 	}
 
 	/** Non-null: the tile opens this component's editor in the inspector instead of a setup form. */
-	public net.minecraft.core.component.DataComponentType<?> opensComponent() {
+	public DataComponentType<?> opensComponent() {
 		return null;
 	}
 

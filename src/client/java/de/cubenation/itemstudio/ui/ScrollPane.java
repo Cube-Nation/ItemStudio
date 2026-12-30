@@ -131,6 +131,7 @@ public final class ScrollPane {
 
 		@Override
 		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+			ScrollIntent.mouseAt(mouseX, mouseY);
 			if (isHovered()) {
 				graphics.fill(getX() + 1, getY() + 1, getX() + getWidth(), getY() + getHeight() - 1, 0x22FFFFFF);
 			}
@@ -145,9 +146,13 @@ public final class ScrollPane {
 		if (!(mx >= x && mx < x + w && my >= y && my < y + h)) {
 			return false;
 		}
-		// A hovered wheel-enabled dropdown takes the wheel instead of the pane
+		ScrollIntent.mouseAt(mx, my);
+		// A hovered wheel-enabled dropdown or durability bar takes the wheel instead of the pane, unless it only came
+		// under the mouse by scrolling
+		if (ScrollIntent.stillScrolling()) return true;
 		for (AbstractWidget widget : widgets) {
-			if (widget instanceof StyledButton b && b.hasWheel() && b.visible && b.isMouseOver(mx, my)) {
+			boolean wheel = widget instanceof StyledButton b && b.hasWheel() || widget instanceof DurabilityForm.Bar;
+			if (wheel && widget.visible && widget.isMouseOver(mx, my)) {
 				return false;
 			}
 		}
@@ -160,6 +165,7 @@ public final class ScrollPane {
 
 	/** New scroll offset after a mouse wheel step. */
 	public int scrollBy(int scroll, double wheel) {
+		if (maxScroll > 0) ScrollIntent.paneScrolled();
 		return Math.max(0, Math.min(maxScroll, scroll - (int) Math.round(wheel * STEP)));
 	}
 

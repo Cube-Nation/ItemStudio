@@ -2,6 +2,7 @@ package de.cubenation.itemstudio.ui;
 
 import de.cubenation.itemstudio.editor.RegistrySearchList;
 import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -10,6 +11,7 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
@@ -382,7 +384,14 @@ public class ConsumableStudioScreen extends StudioScreen {
 			form.gap(20);
 		}
 		add.accept(FormBuilder.actionDropdown(this.font, form.x(), form.y(), Math.min(200, form.width()), "effect to remove",
-			Choices.mobEffects(), "+ Add effect to remove", false, e -> {
+			Choices.withTags(Choices.mobEffects(), Minecraft.getInstance().level == null ? null : Minecraft.getInstance().level.registryAccess(), Registries.MOB_EFFECT),
+			"+ Add effect to remove", false, e -> {
+				if (e.id().startsWith("#")) {
+					Identifier tag = Identifier.tryParse(e.id().substring(1));
+					if (tag != null) BuiltInRegistries.MOB_EFFECT.get(net.minecraft.tags.TagKey.create(Registries.MOB_EFFECT, tag))
+						.ifPresent(named -> replace(new RemoveStatusEffectsConsumeEffect(named)));
+					return;
+				}
 				Holder<MobEffect> h = effectHolder(e.id());
 				if (h == null || list.contains(h)) return;
 				List<Holder<MobEffect>> next = new ArrayList<>(list);

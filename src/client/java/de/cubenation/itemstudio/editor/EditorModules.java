@@ -145,8 +145,8 @@ public final class EditorModules {
 		@Override
 		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
 			graphics.fill(x, y, x + width, y + 36, 0x3322C55E);
-			graphics.text(ctx.font(), Component.translatable("ici.module.unit.active"), x + 10, y + 8, 0xFF86EFAC);
-			graphics.text(ctx.font(), Component.translatable("ici.module.unit.hint"), x + 10, y + 21, 0xFFCBD5E1);
+			graphics.text(ctx.font(), trimToWidth(ctx, Component.translatable("ici.module.unit.active").getString(), width - 16), x + 10, y + 8, 0xFF86EFAC);
+			graphics.text(ctx.font(), trimToWidth(ctx, Component.translatable("ici.module.unit.hint").getString(), width - 16), x + 10, y + 21, 0xFFCBD5E1);
 		}
 	}
 
@@ -295,6 +295,8 @@ public final class EditorModules {
 
 	// --- Rich Text Component (custom_name, item_name) with MiniMessage & Tellraw ---
 	private static final class TextComponentModule implements ComponentEditorModule {
+		private static final int LOW = 98;
+
 		private Component preview = Component.empty();
 
 		@Override
@@ -307,9 +309,12 @@ public final class EditorModules {
 			Component current = ctx.currentValue() instanceof Component c ? c : Component.empty();
 			preview = current;
 
-			EditBox box = new EditBox(ctx.font(), x, y + 14, width, 20, Component.literal("Text"));
-			box.setMaxLength(1024);
-			String initialText = legacySectionToMiniMessage(current.getString());
+			// low window: field and studio button share one row, without the label and the preview
+			boolean low = height < LOW;
+			int studioW = low ? Math.min(70, width / 2) : Math.min(148, width);
+			EditBox box = new EditBox(ctx.font(), x, low ? y + 2 : y + 14, low ? width - studioW - 4 : width, 20, Component.literal("Text"));
+			box.setMaxLength(8192);
+			String initialText = toText(current, true);
 			box.setValue(initialText);
 			box.setResponder(text -> {
 				Component updated = MiniMessageParser.parse(text);
@@ -318,20 +323,19 @@ public final class EditorModules {
 			});
 			ctx.addWidget().accept(box);
 
-			int btnY = y + 78;
-			int studioW = Math.min(148, width);
+			int btnY = low ? y + 2 : y + 78;
 			ctx.addWidget().accept(
-				new StyledButton(x, btnY, studioW, 20, Component.literal("✦ Open in Text Studio…"), () -> {
+				new StyledButton(low ? x + width - studioW : x, btnY, studioW, 20, Component.literal(low ? "✦ Studio…" : "✦ Open in Text Studio…"), () -> {
 					Minecraft mc = Minecraft.getInstance();
 					@SuppressWarnings("unchecked")
 					DataComponentType<Component> textType = (DataComponentType<Component>) ctx.type();
-					mc.gui.setScreen(new TextStudioScreen(mc.gui.screen(), box.getValue(), de.cubenation.itemstudio.ui.TextCapabilities.ITEM_NAME, updated -> {
+					mc.gui.setScreen(new TextStudioScreen(mc.gui.screen(), toText(preview, false), de.cubenation.itemstudio.ui.TextCapabilities.ITEM_NAME, updated -> {
 						preview = updated;
 						ctx.onValueChanged().accept(updated);
 					}).withPreview(de.cubenation.itemstudio.ui.TextPreview.itemComponent(ctx.stack().get(), textType)));
 				}, 0xFF38BDF8).withTooltipText("Edit colors, gradients, shadows, sprites, hover & click in Text Studio")
 			);
-			if (x + studioW + 6 + 108 <= x + width) {
+			if (!low && studioW + 6 + 108 <= width) {
 				ctx.addWidget().accept(
 					new StyledButton(x + studioW + 6, btnY, 108, 20, Component.translatable("ici.button.copy_tellraw"), () -> {
 						String json = ComponentCodecHelper.encodeToCompactJson(DataComponents.CUSTOM_NAME, preview, ctx.registries());
@@ -340,6 +344,15 @@ public final class EditorModules {
 					}, 0xFF4ADE80).withTooltipText("Copy /tellraw @a JSON command to clipboard")
 				);
 			}
+		}
+
+		/** The name as MiniMessage. A plain translated name (the default of an item) is shown as the text it stands for. */
+		private static String toText(Component name, boolean keepNoItalic) {
+			String plain = name.getString();
+			boolean translated = name.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents
+				&& name.getSiblings().isEmpty() && name.getStyle().isEmpty();
+			return translated || plain.indexOf('§') >= 0 ? legacySectionToMiniMessage(plain)
+				: de.cubenation.itemstudio.ui.RichTextDocument.componentToMiniMessage(name, keepNoItalic);
 		}
 
 		private static String legacySectionToMiniMessage(String raw) {
@@ -401,6 +414,7 @@ public final class EditorModules {
 
 		@Override
 		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
+			if (height < LOW) return;
 			graphics.text(ctx.font(), "Quick Name (use Text Studio for colors, gradients & sprites):", x, y, 0xFF94A3B8);
 			int py = y + 40;
 			graphics.text(ctx.font(), Component.translatable("ici.module.text.preview"), x, py, 0xFF94A3B8);
@@ -611,6 +625,11 @@ public final class EditorModules {
 				ctx.onValueChanged().accept(new DyedItemColor(currentRgb));
 			});
 			ctx.addWidget().accept(hexBox);
+			ctx.addWidget().accept(de.cubenation.itemstudio.ui.ColorButton.picker(x, y + 12, 24, 20, "Dyed color", () -> currentRgb,
+				DyeColor::getTextureDiffuseColor, rgb -> {
+					currentRgb = rgb;
+					ctx.onValueChanged().accept(new DyedItemColor(rgb));
+				}));
 
 			int cols = 4;
 			int gap = 4;
@@ -658,10 +677,7 @@ public final class EditorModules {
 		@Override
 		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
 			graphics.text(ctx.font(), "Hex Color (#RRGGBB):", x, y, 0xFF94A3B8);
-			// Live color swatch
 			int sy = y + 12;
-			graphics.fill(x, sy, x + 24, sy + 20, 0xFF475569);
-			graphics.fill(x + 1, sy + 1, x + 23, sy + 19, 0xFF000000 | currentRgb);
 
 			if (hexError != null) {
 				graphics.text(ctx.font(), "✗ " + hexError, x + 168, sy + 6, 0xFFF87171);

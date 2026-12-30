@@ -31,7 +31,8 @@ abstract class SummaryModule implements ComponentEditorModule {
 	@Override
 	public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
 		int py = y + 28;
-		graphics.text(ctx.font(), "Read-only overview — edit in the studio:", x, py, 0xFF64748B);
+		String title = "Read-only overview — edit in the studio:";
+		graphics.text(ctx.font(), ctx.font().width(title) <= width ? title : "Overview, edit in the studio:", x, py, 0xFF64748B);
 		py += 14;
 		for (Component line : lines) {
 			if (py + 10 > y + height) {

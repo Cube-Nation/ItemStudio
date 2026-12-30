@@ -7,8 +7,12 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
+import net.minecraft.util.Mth;
 import net.minecraft.util.Unit;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.component.AttackRange;
+import net.minecraft.world.item.component.KineticWeapon;
+import net.minecraft.world.item.component.PiercingWeapon;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -25,17 +29,29 @@ final class GearSetups {
 	static final String DAMAGE_ID = "minecraft:base_attack_damage";
 	static final String SPEED_ID = "minecraft:base_attack_speed";
 
-	static final List<String> TIERS = List.of("wooden", "stone", "copper", "iron", "golden", "diamond", "netherite");
+	/** Templates with the choice to change only the values below. */
+	private static List<RegistrySearchList.Entry> withKeep(List<RegistrySearchList.Entry> templates) {
+		List<RegistrySearchList.Entry> out = new ArrayList<>();
+		out.add(RegistrySearchList.Entry.of(SetupKit.NONE, "Keep this item's behaviour"));
+		out.addAll(templates);
+		return out;
+	}
 
-	static List<RegistrySearchList.Entry> tierOptions(String suffix) {
-		List<String> ids = new ArrayList<>();
-		for (String t : TIERS) ids.add("minecraft:" + t + "_" + suffix);
-		return SetupKit.itemEntries(ids);
+	/** Makes the item behave like the vanilla weapon, also if it was another kind of weapon before. */
+	private static void copyWeapon(ItemStack s, String protoId, HolderLookup.Provider r) {
+		ItemStack p = SetupKit.proto(protoId);
+		if (p.isEmpty()) return;
+		for (var type : ItemTemplates.COMBAT) if (!p.has(type)) s.remove(type);
+		SetupKit.copyBehaviour(s, protoId, r);
 	}
 
 	/** Shared durability rows: unbreakable toggle and {@link DurabilityForm}. */
 	static final class Durability {
 		private final DurabilityForm form = new DurabilityForm();
+		/** False: the item has no durability (e.g. a head) and keeps it that way. */
+		private boolean wears = true;
+		/** Only items without durability get the toggle for it. */
+		private boolean askWears;
 
 		/**
 		 * @param item the edited item, for the damage
@@ -43,19 +59,30 @@ final class GearSetups {
 		 */
 		void load(ItemStack item, ItemStack src, int fallback) {
 			form.load(item, fallback);
-			loadTemplate(src, fallback);
+			form.loadMax(src, fallback);
+			wears = item != src || item.has(DataComponents.MAX_DAMAGE);
+			askWears = !wears;
 		}
 
 		/** Only the maximum; damage and Unbreakable always stay the item's own. */
 		void loadTemplate(ItemStack src, int fallback) {
 			form.loadMax(src, fallback);
+			if (src.has(DataComponents.MAX_DAMAGE)) wears = true;
 		}
 
+		/** Nothing the item does costs durability. */
 		boolean unbreakable() {
-			return form.unbreakable();
+			return !wears || form.unbreakable();
 		}
 
 		void build(FormBuilder builder, SetupContext ctx) {
+			if (askWears) {
+				builder.toggle("Wears out", "Gives the item durability, so that it can break. It then doesn't stack.", wears, v -> {
+					wears = v;
+					ctx.rebuild().run();
+				});
+				if (!wears) return;
+			}
 			builder.toggle("Unbreakable", "Never loses durability.", form.unbreakable(), v -> {
 				form.setUnbreakable(v);
 				ctx.rebuild().run();
@@ -64,6 +91,7 @@ final class GearSetups {
 		}
 
 		void apply(ItemStack s) {
+			if (!wears) return;
 			form.apply(s);
 			if (form.unbreakable()) s.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
 			else s.remove(DataComponents.UNBREAKABLE);
@@ -114,9 +142,13 @@ final class GearSetups {
 		}
 
 		@Override
+		public List<net.minecraft.core.component.DataComponentType<?>> linkedComponents() {
+			return List.of(DataComponents.WEAPON, DataComponents.ATTRIBUTE_MODIFIERS);
+		}
+
+		@Override
 		public boolean isKindOf(ItemStack s) {
-			return s.is(net.minecraft.tags.ItemTags.SWORDS) || s.is(net.minecraft.tags.ItemTags.AXES)
-				|| s.is(net.minecraft.world.item.Items.MACE) || s.is(net.minecraft.world.item.Items.TRIDENT);
+			return ItemTemplates.isWeapon(s.getItem()) && !s.has(DataComponents.KINETIC_WEAPON);
 		}
 
 		@Override
@@ -146,12 +178,9 @@ final class GearSetups {
 
 		@Override
 		public void build(FormBuilder form, SetupContext ctx) {
-			List<RegistrySearchList.Entry> bases = new ArrayList<>();
-			bases.add(RegistrySearchList.Entry.of(SetupKit.NONE, "Keep this item's behaviour"));
-			bases.addAll(tierOptions("sword"));
-			bases.addAll(tierOptions("axe"));
-			bases.addAll(SetupKit.itemEntries(List.of("minecraft:mace", "minecraft:trident")));
-			form.dropdown("Based on", "Copies the stats of a vanilla weapon into the form. Swords also get their cobweb-cutting tool rules.",
+			List<RegistrySearchList.Entry> bases = withKeep(ItemTemplates.weapons());
+			form.dropdown("Based on", "Copies the stats and behaviour of a vanilla weapon, e.g. the charge attack of a spear. "
+				+ "Sweeping, throwing and the mace's smash only work if the item itself is such a weapon.",
 				bases, basedOn, SetupKit.label(bases, basedOn), false, e -> {
 					basedOn = e.id();
 					if (!SetupKit.NONE.equals(basedOn)) {
@@ -181,7 +210,7 @@ final class GearSetups {
 
 		@Override
 		public void apply(ItemStack s, HolderLookup.Provider r) {
-			if (!SetupKit.NONE.equals(basedOn)) SetupKit.copyFrom(s, basedOn, DataComponents.TOOL);
+			if (!SetupKit.NONE.equals(basedOn)) copyWeapon(s, basedOn, r);
 			SetupKit.mergeModifiers(s, List.of(
 				SetupKit.modifier(DAMAGE, DAMAGE_ID, damage - 1, "mainhand"),
 				SetupKit.modifier(SPEED, SPEED_ID, speed - 4, "mainhand")), r);
@@ -192,11 +221,6 @@ final class GearSetups {
 			durability.apply(s);
 			er.apply(s, r);
 		}
-
-		@Override
-		public List<String> writes() {
-			return List.of("attribute_modifiers", "weapon", "max_damage", "damage", "max_stack_size", "unbreakable", "enchantable", "repairable");
-		}
 	}
 
 	// ================================================================ Wearable
@@ -204,13 +228,14 @@ final class GearSetups {
 	static final class Wearable extends ItemSetup {
 		private static final List<RegistrySearchList.Entry> SLOTS = SetupKit.options(
 			"head", "Head (helmet)", "chest", "Chest (chestplate)", "legs", "Legs (leggings)", "feet", "Feet (boots)");
-		private static final List<String> MATERIALS = List.of("leather", "chainmail", "copper", "iron", "golden", "diamond", "netherite", "turtle");
 
 		private String slot = "head";
 		private String asset = SetupKit.NONE;
 		private String sound = "minecraft:item.armor.equip_generic";
 		private double armor, toughness, knockback;
 		private boolean swappable = true, damageOnHurt = true;
+		/** Stats and sound of the item when the setup was opened: only changed ones are written. Null: write all. */
+		private String loadedStats, loadedSound;
 		private final Durability durability = new Durability();
 		private final EnchantRepair er = new EnchantRepair();
 
@@ -227,9 +252,9 @@ final class GearSetups {
 			};
 		}
 
-		private static String protoId(String material, String slot) {
-			if ("turtle".equals(material)) return "minecraft:turtle_helmet";
-			return "minecraft:" + material + "_" + piece(slot);
+		@Override
+		public List<net.minecraft.core.component.DataComponentType<?>> linkedComponents() {
+			return List.of(DataComponents.EQUIPPABLE, DataComponents.ATTRIBUTE_MODIFIERS);
 		}
 
 		@Override
@@ -253,11 +278,17 @@ final class GearSetups {
 			durability.load(s, src, 165);
 			if (has) {
 				slot = eq.getStringOr("slot", "head");
+				loadedStats = stats();
+				loadedSound = sound;
 				er.load(s, r);
 			} else {
 				slot = "head";
 				er.loadFrom("minecraft:iron_helmet", r);
 			}
+		}
+
+		private String stats() {
+			return slot + " " + armor + " " + toughness + " " + knockback;
 		}
 
 		private void readFrom(ItemStack src, HolderLookup.Provider r) {
@@ -280,15 +311,9 @@ final class GearSetups {
 					slot = set.iterator().next();
 					ctx.rebuild().run();
 				});
-			List<RegistrySearchList.Entry> mats = new ArrayList<>();
-			for (String m : MATERIALS) {
-				if ("turtle".equals(m) && !"head".equals(slot)) continue;
-				ItemStack p = SetupKit.proto(protoId(m, slot));
-				if (!p.isEmpty()) mats.add(RegistrySearchList.Entry.ofItem(m, p.getHoverName().getString(), p));
-			}
-			ctx.add().accept(FormBuilder.actionDropdown(ctx.font(), form.x(), form.y(), form.width(), "material", mats,
+			ctx.add().accept(FormBuilder.actionDropdown(ctx.font(), form.x(), form.y(), form.width(), "material", ItemTemplates.armor(slot),
 				"Copy stats & look from a vanilla armor piece…", false, e -> {
-					ItemStack p = SetupKit.proto(protoId(e.id(), slot));
+					ItemStack p = SetupKit.proto(e.id());
 					readFrom(p, ctx.registries());
 					durability.loadTemplate(p, 165);
 					er.load(p, ctx.registries());
@@ -319,12 +344,18 @@ final class GearSetups {
 		public void apply(ItemStack s, HolderLookup.Provider r) {
 			CompoundTag eq = SetupKit.compound(s, DataComponents.EQUIPPABLE, r);
 			eq.putString("slot", slot);
-			eq.putString("equip_sound", sound);
+			if (!sound.equals(loadedSound)) eq.putString("equip_sound", sound);
 			if (SetupKit.NONE.equals(asset)) eq.remove("asset_id");
 			else eq.putString("asset_id", asset);
 			eq.putBoolean("swappable", swappable);
 			eq.putBoolean("damage_on_hurt", damageOnHurt);
 			SetupKit.put(s, DataComponents.EQUIPPABLE, eq, r);
+			if (!stats().equals(loadedStats)) applyStats(s, r);
+			durability.apply(s);
+			er.apply(s, r);
+		}
+
+		private void applyStats(ItemStack s, HolderLookup.Provider r) {
 			String id = "minecraft:armor." + piece(slot);
 			SetupKit.removeModifiers(s, Set.of("minecraft:armor", "minecraft:armor_toughness", "minecraft:knockback_resistance"), r);
 			List<CompoundTag> mods = new ArrayList<>();
@@ -332,13 +363,6 @@ final class GearSetups {
 			if (toughness != 0) mods.add(SetupKit.modifier("minecraft:armor_toughness", id, toughness, slot));
 			if (knockback != 0) mods.add(SetupKit.modifier("minecraft:knockback_resistance", id, knockback, slot));
 			if (!mods.isEmpty()) SetupKit.mergeModifiers(s, mods, r);
-			durability.apply(s);
-			er.apply(s, r);
-		}
-
-		@Override
-		public List<String> writes() {
-			return List.of("equippable", "attribute_modifiers", "max_damage", "damage", "max_stack_size", "unbreakable", "enchantable", "repairable");
 		}
 	}
 
@@ -353,7 +377,12 @@ final class GearSetups {
 		private double miningSpeed = 6;
 		private int damagePerBlock = 1;
 		private boolean adventure, adventureLoaded;
-		private boolean keepRules;
+		/** Rules made elsewhere that match no vanilla tool. */
+		private static final String CUSTOM = "custom";
+		/** Copy the vanilla tool: the item was none yet, or type or tier were picked. Otherwise its own rules stay. */
+		private boolean copyTool;
+		private String loadedType;
+		private double loadedSpeed;
 		private final Durability durability = new Durability();
 		private final EnchantRepair er = new EnchantRepair();
 
@@ -363,6 +392,11 @@ final class GearSetups {
 
 		private String protoId() {
 			return "minecraft:" + tier + "_" + type;
+		}
+
+		@Override
+		public List<net.minecraft.core.component.DataComponentType<?>> linkedComponents() {
+			return List.of(DataComponents.TOOL, DataComponents.CAN_BREAK);
 		}
 
 		@Override
@@ -378,31 +412,38 @@ final class GearSetups {
 		@Override
 		public void load(ItemStack s, HolderLookup.Provider r) {
 			CompoundTag tool = SetupKit.compound(s, DataComponents.TOOL, r);
-			keepRules = s.has(DataComponents.TOOL);
+			boolean known = false;
 			String rules = tool.getListOrEmpty("rules").toString();
 			for (String t : List.of("pickaxe", "axe", "shovel", "hoe")) {
-				if (rules.contains("mineable/" + t + "\"")) type = t;
+				if (rules.contains("mineable/" + t + "\"")) {
+					type = t;
+					known = true;
+				}
 			}
-			for (String t : TIERS) {
+			if (!known && isPresent(s)) type = CUSTOM;
+			copyTool = !known && !type.equals(CUSTOM);
+			loadedType = type;
+			for (String t : ItemTemplates.tiers(type)) {
 				if (rules.contains("incorrect_for_" + t + "_tool")) tier = t;
 			}
 			if (rules.contains("incorrect_for_gold_tool")) tier = "golden";
 			if (rules.contains("incorrect_for_wooden_tool")) tier = "wooden";
-			ItemStack src = keepRules ? s : SetupKit.proto(protoId());
-			CompoundTag t = keepRules ? tool : SetupKit.compound(src, DataComponents.TOOL, r);
+			ItemStack src = copyTool ? SetupKit.proto(protoId()) : s;
+			CompoundTag t = SetupKit.compound(src, DataComponents.TOOL, r);
 			miningSpeed = 0;
 			for (Tag rule : t.getListOrEmpty("rules")) {
 				if (rule instanceof CompoundTag c && c.contains("speed")) miningSpeed = Math.max(miningSpeed, c.getFloatOr("speed", 1f));
 			}
 			if (miningSpeed == 0) miningSpeed = 6;
+			loadedSpeed = miningSpeed;
 			damagePerBlock = t.getIntOr("damage_per_block", 1);
 			durability.load(s, src, 250);
 			er.load(src, r);
 			adventure = adventureLoaded = s.has(DataComponents.CAN_BREAK);
-			keepRules = false;
 		}
 
 		private void readTier(HolderLookup.Provider r) {
+			copyTool = true;
 			ItemStack p = SetupKit.proto(protoId());
 			CompoundTag t = SetupKit.compound(p, DataComponents.TOOL, r);
 			for (Tag rule : t.getListOrEmpty("rules")) {
@@ -415,8 +456,7 @@ final class GearSetups {
 
 		@Override
 		public String note() {
-			return "Stripping logs, tilling and path making only work if the item itself is an axe, hoe or shovel; "
-				+ "mining speed and drops work on any item.";
+			return "Works on any item. Picking a type also sets its right-click: axes strip logs, hoes till, shovels make paths.";
 		}
 
 		@Override
@@ -426,17 +466,18 @@ final class GearSetups {
 				String t = e.id().substring(e.id().indexOf('_') + 1);
 				types.add(RegistrySearchList.Entry.ofItem(t, Choices.pretty(t), e.icon()));
 			}
-			form.dropdown("Tool type", "Which blocks it mines fast.", types, type, Choices.pretty(type), false, e -> {
+			boolean custom = type.equals(CUSTOM);
+			form.dropdown("Tool type", "Which blocks it mines fast.", types, type, custom ? "Keep own rules" : Choices.pretty(type), false, e -> {
 				type = e.id();
 				readTier(ctx.registries());
 				ctx.rebuild().run();
 			});
 			List<RegistrySearchList.Entry> tiers = new ArrayList<>();
-			for (String t : TIERS) {
+			for (String t : custom ? List.<String>of() : ItemTemplates.tiers(type)) {
 				ItemStack p = SetupKit.proto("minecraft:" + t + "_" + type);
 				if (!p.isEmpty()) tiers.add(RegistrySearchList.Entry.ofItem(t, Choices.pretty(t), p));
 			}
-			form.dropdown("Tier", "Which blocks drop items (e.g. diamond ore needs iron or better). Fills speed, durability and repair.",
+			if (!custom) form.dropdown("Tier", "Which blocks drop items (e.g. diamond ore needs iron or better). Fills speed, durability and repair.",
 				tiers, tier, Choices.pretty(tier), false, e -> {
 					tier = e.id();
 					readTier(ctx.registries());
@@ -450,53 +491,77 @@ final class GearSetups {
 				form.number("Durability per block", "Durability lost per mined block.", damagePerBlock, 0, 1000, 1, true,
 					v -> damagePerBlock = (int) v);
 			}
-			form.heading("Adventure mode");
-			form.toggle("Can break in Adventure", "Players in Adventure mode may break the blocks this tool mines (writes can_break).",
-				adventure, v -> adventure = v);
+			if (!custom || adventureLoaded) {
+				form.heading("Adventure mode");
+				form.toggle("Can break in Adventure", adventureLoaded ? "Players in Adventure mode may break blocks with it. Its own list (can_break) stays as it is."
+					: "Players in Adventure mode may break the blocks this tool mines (writes can_break).", adventure, v -> adventure = v);
+			}
 			form.heading("Enchanting & repair");
 			er.build(form, ctx);
 		}
 
 		@Override
 		public void apply(ItemStack s, HolderLookup.Provider r) {
-			SetupKit.copyBehaviour(s, protoId(), r);
-			CompoundTag tool = SetupKit.compound(s, DataComponents.TOOL, r);
-			ListTag rules = tool.getListOrEmpty("rules").copy();
-			for (Tag rule : rules) {
-				if (rule instanceof CompoundTag c && c.contains("speed")) c.putFloat("speed", (float) miningSpeed);
+			boolean ownBlocks = adventureLoaded && !s.get(DataComponents.CAN_BREAK).equals(minedBlocks(loadedType, r));
+			if (copyTool) {
+				SetupKit.copyBehaviour(s, protoId(), r);
+				if (!SetupKit.proto(protoId()).has(DataComponents.BLOCK_TRANSFORMER)) s.remove(DataComponents.BLOCK_TRANSFORMER);
 			}
-			tool.put("rules", rules);
+			CompoundTag tool = SetupKit.compound(s, DataComponents.TOOL, r);
+			if (copyTool || miningSpeed != loadedSpeed) {
+				// slower rules for other blocks keep their speed
+				ListTag rules = tool.getListOrEmpty("rules").copy();
+				float fastest = 0;
+				for (Tag rule : rules) if (rule instanceof CompoundTag c) fastest = Math.max(fastest, c.getFloatOr("speed", 0));
+				for (Tag rule : rules) {
+					if (rule instanceof CompoundTag c && c.contains("speed") && c.getFloatOr("speed", 0) == fastest) c.putFloat("speed", (float) miningSpeed);
+				}
+				tool.put("rules", rules);
+			}
 			tool.putInt("damage_per_block", damagePerBlock);
 			SetupKit.put(s, DataComponents.TOOL, tool, r);
 			if (adventure) {
-				ListTag preds = new ListTag();
-				CompoundTag p = new CompoundTag();
-				p.putString("blocks", "#minecraft:mineable/" + type);
-				preds.add(p);
-				SetupKit.put(s, DataComponents.CAN_BREAK, preds, r);
+				if (!ownBlocks && !type.equals(CUSTOM)) s.set(DataComponents.CAN_BREAK, minedBlocks(type, r));
 			} else if (adventureLoaded) {
 				s.remove(DataComponents.CAN_BREAK);
 			}
 			durability.apply(s);
 			er.apply(s, r);
 		}
+	}
 
-		@Override
-		public List<String> writes() {
-			return List.of("tool", "weapon", "attribute_modifiers", "max_damage", "damage", "max_stack_size", "unbreakable", "enchantable",
-				"repairable", "can_break");
-		}
+	/** can_break for the blocks a tool type mines. */
+	private static net.minecraft.world.item.AdventureModePredicate minedBlocks(String type, HolderLookup.Provider r) {
+		if (type.equals("custom")) return null;
+		ListTag preds = new ListTag();
+		CompoundTag p = new CompoundTag();
+		p.putString("blocks", "#minecraft:mineable/" + type);
+		preds.add(p);
+		ItemStack probe = SetupKit.proto("minecraft:stick");
+		SetupKit.put(probe, DataComponents.CAN_BREAK, preds, r);
+		return probe.get(DataComponents.CAN_BREAK);
 	}
 
 	// ================================================================ Shield
 
 	static final class Shield extends ItemSetup {
+		private String note;
 		private double delay = 0.25, blockedPercent = 100, cooldownScale = 1;
 		private final Durability durability = new Durability();
 		private final EnchantRepair er = new EnchantRepair();
 
 		Shield() {
 			super("Shield", GROUP, "Blocks attacks", "minecraft:shield");
+		}
+
+		@Override
+		public List<net.minecraft.core.component.DataComponentType<?>> linkedComponents() {
+			return List.of(DataComponents.BLOCKS_ATTACKS);
+		}
+
+		@Override
+		public String note() {
+			return note;
 		}
 
 		@Override
@@ -511,6 +576,7 @@ final class GearSetups {
 
 		@Override
 		public void load(ItemStack s, HolderLookup.Provider r) {
+			note = SetupKit.useTaken(s, false);
 			ItemStack src = s.has(DataComponents.BLOCKS_ATTACKS) ? s : SetupKit.proto("minecraft:shield");
 			CompoundTag b = SetupKit.compound(src, DataComponents.BLOCKS_ATTACKS, r);
 			delay = b.getFloatOr("block_delay_seconds", 0.25f);
@@ -553,27 +619,35 @@ final class GearSetups {
 			durability.apply(s);
 			er.apply(s, r);
 		}
-
-		@Override
-		public List<String> writes() {
-			return List.of("blocks_attacks", "max_damage", "damage", "max_stack_size", "unbreakable", "enchantable", "repairable");
-		}
 	}
 
 	// ================================================================ Spear
 
 	static final class Spear extends ItemSetup {
-		private String tier = "iron";
-		private double damage;
-		private double reach;
+		private String note;
+		private String basedOn = SetupKit.NONE;
+		private double damage, speed;
+		private int damagePerHit;
+		private boolean knockback, dismounts;
+		private double minReach, reach;
+		private KineticWeapon charge;
+		/** Whether the item already is a spear, so that its own behaviour can be kept. */
+		private boolean isSpear;
 		private final Durability durability = new Durability();
+		private final EnchantRepair er = new EnchantRepair();
 
 		Spear() {
 			super("Spear", GROUP, "Charge attack, reach", "minecraft:iron_spear");
 		}
 
-		private String protoId() {
-			return "minecraft:" + tier + "_spear";
+		@Override
+		public String note() {
+			return note;
+		}
+
+		@Override
+		public List<net.minecraft.core.component.DataComponentType<?>> linkedComponents() {
+			return List.of(DataComponents.KINETIC_WEAPON, DataComponents.PIERCING_WEAPON, DataComponents.ATTACK_RANGE, DataComponents.WEAPON, DataComponents.ATTRIBUTE_MODIFIERS);
 		}
 
 		@Override
@@ -588,47 +662,103 @@ final class GearSetups {
 
 		@Override
 		public void load(ItemStack s, HolderLookup.Provider r) {
-			ItemStack src = s.has(DataComponents.KINETIC_WEAPON) ? s : SetupKit.proto(protoId());
+			note = SetupKit.useTaken(s, true);
+			isSpear = s.has(DataComponents.KINETIC_WEAPON);
+			basedOn = isSpear ? SetupKit.NONE : "minecraft:iron_spear";
+			ItemStack src = isSpear ? s : SetupKit.proto(basedOn);
 			read(src, r);
 			durability.load(s, src, 250);
 		}
 
 		private void read(ItemStack src, HolderLookup.Provider r) {
-			damage = SetupKit.amount(SetupKit.list(src, DataComponents.ATTRIBUTE_MODIFIERS, r), DAMAGE, 0) + 1;
-			reach = SetupKit.compound(src, DataComponents.ATTACK_RANGE, r).getFloatOr("max_reach", 4.5f);
+			ListTag mods = SetupKit.list(src, DataComponents.ATTRIBUTE_MODIFIERS, r);
+			damage = SetupKit.amount(mods, DAMAGE, 0) + 1;
+			speed = SetupKit.amount(mods, SPEED, 0) + 4;
+			damagePerHit = SetupKit.compound(src, DataComponents.WEAPON, r).getIntOr("item_damage_per_attack", 1);
+			PiercingWeapon jab = src.get(DataComponents.PIERCING_WEAPON);
+			knockback = jab == null || jab.dealsKnockback();
+			dismounts = jab != null && jab.dismounts();
+			AttackRange range = src.get(DataComponents.ATTACK_RANGE);
+			minReach = range == null ? 0 : range.minReach();
+			reach = range == null ? 3 : range.maxReach();
+			charge = src.getOrDefault(DataComponents.KINETIC_WEAPON, KineticWeaponStudioScreen.defaultValue());
+			er.load(src, r);
+		}
+
+		/** The charge with other values for the fields shown in the form. */
+		private void setCharge(int delay, float multiplier, java.util.Optional<KineticWeapon.Condition> hit) {
+			charge = new KineticWeapon(charge.contactCooldownTicks(), delay, charge.dismountConditions(), charge.knockbackConditions(), hit,
+				charge.forwardMovement(), multiplier, charge.sound(), charge.hitSound());
 		}
 
 		@Override
 		public void build(FormBuilder form, SetupContext ctx) {
-			form.dropdown("Tier", "Copies charge attack, reach, animation and repair from this vanilla spear.", tierOptions("spear"),
-				protoId(), Choices.pretty(tier), false, e -> {
-					tier = Choices.shortId(e.id()).replace("_spear", "");
-					ItemStack p = SetupKit.proto(protoId());
-					read(p, ctx.registries());
-					durability.loadTemplate(p, 250);
+			List<RegistrySearchList.Entry> spears = ItemTemplates.spears();
+			List<RegistrySearchList.Entry> bases = isSpear ? withKeep(spears) : spears;
+			form.dropdown("Based on", "Copies all values, sounds and the animation of a vanilla spear.", bases,
+				basedOn, SetupKit.label(bases, basedOn), false, e -> {
+					basedOn = e.id();
+					if (!SetupKit.NONE.equals(basedOn)) {
+						ItemStack p = SetupKit.proto(basedOn);
+						read(p, ctx.registries());
+						durability.loadTemplate(p, 250);
+					}
 					ctx.rebuild().run();
 				});
-			form.number("Attack damage", "Damage of a normal hit including the player's base damage of 1.", damage, 0, 2048, 0.5, false,
+			form.heading("Jab (attack)");
+			form.number("Attack damage", "Damage of a jab including the player's base damage of 1. The charge adds it to its own damage.", damage, 0, 2048, 0.5, false,
 				v -> damage = v);
-			form.number("Max reach", "How far it reaches in blocks.", reach, 0, 64, 0.5, false, v -> reach = v);
+			form.number("Attack speed", "Full-strength jabs per second (wooden spear: 1.54, netherite: 0.87).", speed, 0, 1024, 0.1, false, v -> speed = v);
+			form.toggle("Knockback", "A jab pushes back everything it hits.", knockback, v -> knockback = v);
+			form.toggle("Dismounts", "A jab knocks riders off their mount.", dismounts, v -> dismounts = v);
+			form.heading("Reach");
+			form.number("Min reach", "Closer targets are not hit (vanilla: 2 blocks).", minReach, 0, 64, 0.5, false, v -> minReach = v);
+			form.number("Max reach", "How far it hits (vanilla: 4.5 blocks). Creative mode reaches a bit further.", reach, 0, 64, 0.5, false, v -> reach = v);
+			form.heading("Charge (hold use)");
+			form.number("Delay (ticks)", "How long to hold it before the charge hits (20 ticks = 1 s).", charge.delayTicks(), 0, 72000, 1, true,
+				v -> setCharge((int) v, charge.damageMultiplier(), charge.damageConditions()));
+			form.number("Damage \u00d7", "Multiplies the damage, which grows with the speed towards the target.", charge.damageMultiplier(), -1000, 1000, 0.1, false,
+				v -> setCharge(charge.delayTicks(), (float) v, charge.damageConditions()));
+			charge.damageConditions().ifPresent(c -> {
+				form.number("Hits for (ticks)", "How long the charge deals damage before you have to start again (20 ticks = 1 s).", c.maxDurationTicks(), 0, 72000, 5, true,
+					v -> setCharge(charge.delayTicks(), charge.damageMultiplier(), charge.damageConditions().map(o -> new KineticWeapon.Condition((int) v, o.minSpeed(), o.minRelativeSpeed()))));
+				form.number("Min speed", "Speed towards the target needed for damage (blocks per second).", c.minRelativeSpeed(), 0, 1000, 0.5, false,
+					v -> setCharge(charge.delayTicks(), charge.damageMultiplier(), charge.damageConditions().map(o -> new KineticWeapon.Condition(o.maxDurationTicks(), o.minSpeed(), (float) v))));
+			});
+			form.button("\u2726 All charge settings\u2026", "Knockback, dismounting, lunge, cooldown and sounds in the Kinetic Weapon Studio.", 0xFF38BDF8, () -> {
+				var mc = net.minecraft.client.Minecraft.getInstance();
+				mc.gui.setScreen(new KineticWeaponStudioScreen(mc.gui.screen(), charge, v -> charge = v));
+			});
 			form.heading("Durability");
 			durability.build(form, ctx);
+			if (!durability.unbreakable()) {
+				form.number("Durability per hit", "Durability lost per attack (vanilla: 1).", damagePerHit, 0, 1000, 1, true, v -> damagePerHit = (int) v);
+			}
+			form.heading("Enchanting & repair");
+			er.build(form, ctx);
 		}
 
 		@Override
 		public void apply(ItemStack s, HolderLookup.Provider r) {
-			SetupKit.copyBehaviour(s, protoId(), r);
-			SetupKit.mergeModifiers(s, List.of(SetupKit.modifier(DAMAGE, DAMAGE_ID, damage - 1, "mainhand")), r);
-			CompoundTag range = SetupKit.compound(s, DataComponents.ATTACK_RANGE, r);
-			range.putFloat("max_reach", (float) reach);
-			SetupKit.put(s, DataComponents.ATTACK_RANGE, range, r);
+			if (!SetupKit.NONE.equals(basedOn)) copyWeapon(s, basedOn, r);
+			SetupKit.mergeModifiers(s, List.of(
+				SetupKit.modifier(DAMAGE, DAMAGE_ID, damage - 1, "mainhand"),
+				SetupKit.modifier(SPEED, SPEED_ID, speed - 4, "mainhand")), r);
+			PiercingWeapon jab = s.get(DataComponents.PIERCING_WEAPON);
+			s.set(DataComponents.PIERCING_WEAPON, new PiercingWeapon(knockback, dismounts,
+				jab == null ? java.util.Optional.empty() : jab.sound(), jab == null ? java.util.Optional.empty() : jab.hitSound()));
+			if (minReach > reach) throw new IllegalArgumentException("Min reach is above max reach");
+			AttackRange old = s.getOrDefault(DataComponents.ATTACK_RANGE, new AttackRange(2, 4.5f, 2, 6.5f, 0.125f, 0.5f));
+			// Creative has its own values: they keep their distance to the normal ones
+			s.set(DataComponents.ATTACK_RANGE, new AttackRange((float) minReach, (float) reach,
+				Mth.clamp((float) minReach + old.minCreativeReach() - old.minReach(), 0, 64),
+				Mth.clamp((float) reach + old.maxCreativeReach() - old.maxReach(), 0, 64), old.hitboxMargin(), old.mobFactor()));
+			s.set(DataComponents.KINETIC_WEAPON, charge);
+			CompoundTag w = SetupKit.compound(s, DataComponents.WEAPON, r);
+			w.putInt("item_damage_per_attack", damagePerHit);
+			SetupKit.put(s, DataComponents.WEAPON, w, r);
 			durability.apply(s);
-		}
-
-		@Override
-		public List<String> writes() {
-			return List.of("kinetic_weapon", "piercing_weapon", "attack_range", "attribute_modifiers", "weapon", "max_damage", "damage",
-				"enchantable", "repairable", "…");
+			er.apply(s, r);
 		}
 	}
 }

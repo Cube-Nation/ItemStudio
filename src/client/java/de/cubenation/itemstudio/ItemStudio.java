@@ -84,6 +84,12 @@ public class ItemStudio implements ClientModInitializer {
 		if (!ModConfig.get().enabled || mc.player == null) {
 			return;
 		}
+		// the items of the creative tabs (also the saved hotbars) are only for taking: a change would have no place to go
+		if (slot != null && parent instanceof net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen creative
+			&& !creative.isInventoryOpen() && !(slot.container instanceof net.minecraft.world.entity.player.Inventory)) {
+			ContainerTools.say("Take the item into your inventory first to edit it.", true);
+			return;
+		}
 		if (slot != null && slot.hasItem()) {
 			SyncHandler.SlotTarget target = SyncHandler.SlotTarget.forContainerSlot(slot, mc.player);
 			mc.gui.setScreen(new ItemComponentInspectorScreen(parent, slot.getItem(), target));

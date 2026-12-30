@@ -21,7 +21,9 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 
 - **UI text is English, written directly in code.** No new lang keys; there is no German translation.
 - **Prefer general solutions** over special cases for one component or one screen.
-- **Layouts must work from a 427×240 GUI** (vanilla minimum) up to large screens: compute the right-hand
+- **Layouts look good from a 480×270 GUI** (1080p at auto GUI scale) up to large screens. **At 427×240** (default window;
+  1440p and 4K fullscreen at auto GUI scale) they only have to be usable: nothing overlaps, every button can be reached. Cut
+  texts, scrolling and missing extras are fine there; no polishing for that size. Compute the right-hand
   buttons first and give the rest to flexible elements; shorten labels or switch to icons (with the full text in the
   tooltip) instead of letting widgets overlap. `StyledButton` already cuts labels that don't fit with "…".
 - **Studios extend `StudioScreen`** (panel, title, columns, Save & Close/Cancel, scrolling `Column`s) and use `RowList` for
@@ -44,9 +46,13 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 ./gradlew.bat build                 # compile + jar (compiler messages may be German: "Fehler")
 ./gradlew.bat runClient             # dev client
 ./gradlew.bat runClientGameTest     # screenshot test, opens a Minecraft window (~1 min)
-./gradlew.bat runClientGameTest -Pshots=entity,pose   # only shots whose name contains a word, in 427×240; other GUI widths with -Psizes=800,427 (800/480/427)
+./gradlew.bat runClientGameTest -Pshots=entity,pose   # only shots whose name contains a word, in 480×270; other GUI widths with -Psizes=800,427 (800/480/427)
 ./gradlew.bat runClientGameTest -Pshots=fields    # regression check after a Minecraft update (see below)
 ./gradlew.bat runClientGameTest -Pshots=preview   # entity preview: drag to turn, mannequin skin (needs internet)
+./gradlew.bat runClientGameTest -Pshots=pose      # Pose Studio: dragging body parts and rings on the 3D model (PoseTest)
+./gradlew.bat runClientGameTest -Pshots=book_pages # book pages in Text Studio: turning, adding, Escape, Apply
+./gradlew.bat runClientGameTest -Pshots=rename  # Rename as custom name or item name, inline name field keeps formatting
+./gradlew.bat runClientGameTest -Pshots=setups  # Quick Setups (SetupsTest): applied without a change they must leave every item as it is
 ./gradlew.bat runClientGameTest -Pshots=slots     # slot controls (shadow, trash can) and the inventory tools in a chest (Delete key, Ctrl/Shift + middle click)
 ./gradlew.bat runClientGameTest -Pshots=refused   # a server menu that refuses every click, answering late: nothing of the player gets lost (PendingWrites); the menu of a plugin (PluginMenu): clicks only, no Creative packets
 ./gradlew.bat runClientGameTest -Pshots=refused -Pmods=C:/some/folder   # any test together with other mods: all jars in the folder are loaded (e.g. Item Scroller + MaLiLib)
@@ -63,14 +69,14 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 and opens the main screens (Map Marker Studio in a second world with real terrain), saving a PNG of each in the wanted GUI sizes (`Profile`):
 
 - 800×450 → `build/run/clientGameTest/screenshots/` (README images)
-- 427×240 (minimum, where layouts break first) and 480×270 (1080p at auto GUI scale, only with `-Psizes=480`) → `.../screenshots/layout/<size>/`
+- 480×270 (default for single shots) and 427×240 (only usable, not pretty; with `-Psizes=427` or a run of everything) → `.../screenshots/layout/<size>/`
 
 It is **not** part of `build` and is only run by hand after deliberate UI changes. After a UI change:
-1. Take as few images as possible: only the changed screen with `-Pshots=<name>` (427×240). For a change in a shared widget one
+1. Take as few images as possible: only the changed screen with `-Pshots=<name>` (480×270); 427×240 only for a new screen or a very different layout. For a change in a shared widget one
    or two typical screens are enough; for wording or tooltips no image is needed if the text clearly fits. Tell the user a
    Minecraft window will open; clicking into it can break the run.
 2. Look at the images for overlaps or clipped text and fix them.
-3. If a README image changed visibly, take just that one with `-Psizes=800` (or `800,427` in step 1 right away), run
+3. If a README image changed visibly, take just that one with `-Psizes=800` (or `800,480` in step 1 right away), run
    `updateScreenshots` and commit it together with the UI change. A run of everything is only for big redesigns.
 
 To show a new screen in the README, add a `show.take("name", () -> screen)` call in `shootAll` and reference

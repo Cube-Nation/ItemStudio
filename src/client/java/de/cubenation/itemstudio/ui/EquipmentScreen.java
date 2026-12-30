@@ -24,7 +24,7 @@ import java.util.function.Consumer;
  * Items an entity spawns with ({@code equipment}) as inventory slots ({@link SlotBoard} controls): head on top,
  * hands left and right of the chest, body/saddle below; on small screens two rows. Mobs also get the drop chance per
  * slot ({@code drop_chances}), with presets for one or all slots; armor stands get the slot lock
- * ({@code DisabledSlots}) per slot. Works on a copy of the entity data; Done hands it back.
+ * ({@code DisabledSlots}) for one or all slots. Works on a copy of the entity data; Done hands it back.
  */
 public class EquipmentScreen extends SlotScreen {
 	private static final String[][] BODY = {
@@ -40,6 +40,8 @@ public class EquipmentScreen extends SlotScreen {
 	private static final List<String> ORDER = List.of("mainhand", "offhand", "head", "chest", "legs", "feet", "body", "saddle");
 	/** Default drop chance of mob equipment (Mob.DEFAULT_EQUIPMENT_DROP_CHANCE). */
 	private static final float DEFAULT_DROP = 0.085f;
+	/** The hands can't be used while the armor stand has no arms, but they are locked together with the rest. */
+	private static final List<String> STAND_SLOTS = List.of("mainhand", "offhand", "head", "chest", "legs", "feet");
 	private static final int GAP = 2;
 
 	private final EntityEdit edit;
@@ -94,13 +96,15 @@ public class EquipmentScreen extends SlotScreen {
 		int gridW = cols * cell - GAP;
 		int gx = editX + (editW - gridW) / 2;
 		allPresets = null;
-		if (edit.probe().is(Mob.class) && !usable.isEmpty()) {
+		boolean mob = edit.probe().is(Mob.class);
+		if ((mob || armorStand) && !usable.isEmpty()) {
 			// right of the slots; where that is too narrow the slots move to the left
 			int w = Math.min(130, editW - gridW - 12);
 			gx = Math.min(gx, editX + editW - w - 12 - gridW);
 			int space = editX + editW - gx - gridW;
 			FormBuilder form = new FormBuilder(this.font, this::addRenderableWidget, gx + gridW + (space - w + 12) / 2, editY + Math.max(0, (editH - 31) / 2), w);
-			allPresets = dropPreset(form, "Drops of All Slots", "Sets the drop chance of every slot, also of empty ones. \"Always, undamaged\" is what "
+			if (armorStand) lockDropdown(form, "Lock of All Slots", "What players may do with every slot of the armor stand, also with empty ones.", usable, STAND_SLOTS);
+			else allPresets = dropPreset(form, "Drops of All Slots", "Sets the drop chance of every slot, also of empty ones. \"Always, undamaged\" is what "
 				+ "the game does with items a mob picked up.", usable);
 		}
 		int gy = editY + Math.max(0, (editH - (grid.length * cell - GAP)) / 2);
@@ -160,30 +164,51 @@ public class EquipmentScreen extends SlotScreen {
 			presets[0] = dropPreset(form, "Drop Preset", "Common drop chances for this slot.", List.of(slot));
 		}
 		if (armorStand) {
-			int bit = filterBit(slot);
-			int mask = edit.stored("DisabledSlots") instanceof NumericTag n ? n.intValue() : 0;
-			boolean all = (mask & (1 << bit)) != 0;
-			boolean noTake = (mask & (1 << (bit + 8))) != 0;
-			boolean noPut = (mask & (1 << (bit + 16))) != 0;
-			String state = all ? "locked" : noTake ? "keep" : noPut ? "noput" : "free";
-			List<RegistrySearchList.Entry> opts = List.of(RegistrySearchList.Entry.of("free", "Free"),
-				RegistrySearchList.Entry.of("locked", "Locked (no taking, no adding)"),
-				RegistrySearchList.Entry.of("keep", "Can't take the item out"),
-				RegistrySearchList.Entry.of("noput", "Can't put an item in"));
-			String shown = opts.stream().filter(o -> o.id().equals(state)).findFirst().map(RegistrySearchList.Entry::displayName).orElse("Free");
-			form.dropdown("Players", "What players may do with this slot of the armor stand.", opts, state, shown, false, e -> {
-				int m = mask & ~((1 << bit) | (1 << (bit + 8)) | (1 << (bit + 16)));
-				switch (e.id()) {
-					case "locked" -> m |= 1 << bit;
-					case "keep" -> m |= 1 << (bit + 8);
-					case "noput" -> m |= 1 << (bit + 16);
-					default -> { }
-				}
-				if (m == 0) edit.remove("DisabledSlots");
-				else edit.put("DisabledSlots", IntTag.valueOf(m));
-				this.init();
-			});
+			lockDropdown(form, "Slot Lock", "What players may do with this slot of the armor stand.", List.of(slot), List.of(slot));
 		}
+	}
+
+	private static List<RegistrySearchList.Entry> locks() {
+		return List.of(RegistrySearchList.Entry.of("free", "Free"), RegistrySearchList.Entry.of("locked", "Locked"),
+			RegistrySearchList.Entry.of("keep", "No taking out"), RegistrySearchList.Entry.of("noput", "No putting in"));
+	}
+
+	/** Dropdown that locks the slots {@code all}; it shows the lock the {@code shown} ones have now, "Mixed" if they differ. */
+	private void lockDropdown(FormBuilder form, String label, String tooltip, List<String> shown, List<String> all) {
+		String now = lock(shown.getFirst());
+		if (shown.stream().anyMatch(s -> !lock(s).equals(now))) {
+			form.dropdown(label, tooltip, locks(), "", "Mixed", false, e -> setLock(all, e.id()));
+		} else {
+			form.dropdown(label, tooltip, locks(), now, SetupKit.label(locks(), now), false, e -> setLock(all, e.id()));
+		}
+	}
+
+	private int lockMask() {
+		return edit.stored("DisabledSlots") instanceof NumericTag n ? n.intValue() : 0;
+	}
+
+	private String lock(String slot) {
+		int bits = lockMask() >> filterBit(slot);
+		boolean noTake = (bits & 1 << 8) != 0, noPut = (bits & 1 << 16) != 0;
+		// neither taking nor adding is the same as the lock of its own
+		return (bits & 1) != 0 || noTake && noPut ? "locked" : noTake ? "keep" : noPut ? "noput" : "free";
+	}
+
+	private void setLock(List<String> slots, String lock) {
+		int mask = lockMask();
+		for (String slot : slots) {
+			int bit = filterBit(slot);
+			mask &= ~((1 << bit) | (1 << (bit + 8)) | (1 << (bit + 16)));
+			switch (lock) {
+				case "locked" -> mask |= 1 << bit;
+				case "keep" -> mask |= 1 << (bit + 8);
+				case "noput" -> mask |= 1 << (bit + 16);
+				default -> { }
+			}
+		}
+		if (mask == 0) edit.remove("DisabledSlots");
+		else edit.put("DisabledSlots", IntTag.valueOf(mask));
+		this.init();
 	}
 
 	private static List<RegistrySearchList.Entry> dropPresets() {
