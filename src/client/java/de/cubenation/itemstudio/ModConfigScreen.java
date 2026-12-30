@@ -1,5 +1,7 @@
 package de.cubenation.itemstudio;
 
+import de.cubenation.itemstudio.editor.RegistrySearchList;
+import de.cubenation.itemstudio.ui.PickerScreen;
 import de.cubenation.itemstudio.ui.ScrollPane;
 import de.cubenation.itemstudio.ui.StyledButton;
 import de.cubenation.itemstudio.ui.TabSwitch;
@@ -9,9 +11,11 @@ import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
+import net.minecraft.world.item.ItemStack;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.Supplier;
@@ -25,7 +29,7 @@ import static de.cubenation.itemstudio.ui.StudioColors.*;
  */
 public class ModConfigScreen extends Screen {
 	private static final int COL_DESC = 0xFF708199;
-	private static final int CONTROL_W = 84;
+	private static final int CONTROL_W = 104;
 
 	public static final int TAB_GENERAL = 0, TAB_INVENTORIES = 1, TAB_TEXT = 2;
 	private static final List<TabSwitch.Tab> TABS = List.of(
@@ -102,17 +106,17 @@ public class ModConfigScreen extends Screen {
 				"Opening Text Studio and the item library have no key at first.", "Controls…",
 				() -> this.minecraft.gui.setScreen(new net.minecraft.client.gui.screens.options.controls.KeyBindsScreen(this, this.minecraft.options)));
 		} else if (tab == TAB_INVENTORIES) {
-			row.cycle("Show buttons", "Game modes in which the buttons below appear.",
+			row.choice("Show buttons", "Game modes in which the buttons below appear.",
 				"The Delete key works in both cases, in Creative or with OP.",
 				new String[]{"Creative + OP", "Creative only"}, () -> cfg.buttonsCreativeOnly ? 1 : 0, v -> cfg.buttonsCreativeOnly = v == 1);
-			row.cycle("Trash can", "Drop items on it to delete them, click to undo.",
+			row.choice("Trash can", "Drop items on it to delete them, click to undo.",
 				"The deleted items are kept until you quit the game.",
 				new String[]{"Button", "Icon only", "Off"}, () -> Math.max(0, Math.min(2, cfg.containerTrash)), v -> cfg.containerTrash = v);
 			row.toggle("Library button", "Opens your saved items next to the inventory.", "Drop an item on it to save it.",
 				() -> cfg.libraryButton, v -> cfg.libraryButton = v);
 			row.toggle("Controls button", "Lists all extra keys and clicks when you point at it.", null,
 				() -> cfg.controlsButton, v -> cfg.controlsButton = v);
-			row.cycle("Ctrl + wheel", "Scroll over a stack to change its count (Creative).",
+			row.choice("Ctrl + wheel", "Scroll over a stack to change its count (Creative).",
 				"Choose \"Own inventory\" if it triggers buttons in a server's chest menus, \"Off\" if another mod uses Ctrl + wheel.",
 				new String[]{"Everywhere", "Own inventory", "Off"}, () -> !cfg.inventoryCountWheel ? 2 : cfg.containerCountWheel ? 0 : 1,
 				v -> {
@@ -133,7 +137,7 @@ public class ModConfigScreen extends Screen {
 			row.action("Item library", "Opens all your saved items in full screen.", null, "Open…",
 				() -> de.cubenation.itemstudio.library.LibraryScreen.open(this));
 		} else {
-			row.cycle("Chat button", "Opens Text Studio from the chat.",
+			row.choice("Chat button", "Opens Text Studio from the chat.",
 				"The finished text goes into the chat's input line.",
 				new String[]{"Prominent", "Grey frame", "Icon only", "Off"},
 				() -> !cfg.chatTextStudioButton ? 3 : Math.max(0, Math.min(2, cfg.chatTextStudioButtonStyle)),
@@ -188,15 +192,16 @@ public class ModConfigScreen extends Screen {
 			add.accept(new ToggleSwitch(right - ToggleSwitch.WIDTH, ry + 3, Component.literal(name), get.get(), set));
 		}
 
-		void cycle(String name, String desc, String details, String[] values, Supplier<Integer> get, IntConsumer set) {
+		/** One of a few values, picked from a list. The mouse wheel is left to scrolling, so it can't change a setting by accident. */
+		void choice(String name, String desc, String details, String[] values, Supplier<Integer> get, IntConsumer set) {
 			int ry = describe(name, desc, details, CONTROL_W);
-			StyledButton[] b = new StyledButton[1];
-			b[0] = new StyledButton(right - CONTROL_W, ry + 1, CONTROL_W, 18, Component.literal(values[get.get()]), () -> {
-				int next = (get.get() + 1) % values.length;
-				set.accept(next);
-				b[0].setMessage(Component.literal(values[next]));
-			}).withTooltipText("Click for the next option: " + String.join(", ", values));
-			add.accept(b[0]);
+			add.accept(new StyledButton(right - CONTROL_W, ry + 1, CONTROL_W, 18, Component.literal(values[get.get()]), () -> {
+				List<RegistrySearchList.Entry> options = new ArrayList<>();
+				for (int i = 0; i < values.length; i++) {
+					options.add(new RegistrySearchList.Entry(Integer.toString(i), values[i], ItemStack.EMPTY, 0, values[i].toLowerCase(Locale.ROOT), ""));
+				}
+				PickerScreen.open(name, "Search…", options, Integer.toString(get.get()), false, e -> set.accept(Integer.parseInt(e.id())));
+			}, COL_ACCENT).withDropdownArrow());
 		}
 
 		void action(String name, String desc, String details, String label, Runnable run) {

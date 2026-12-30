@@ -84,6 +84,7 @@ public class ConsumableStudioScreen extends StudioScreen {
 	private int selected = -1;
 	private int selectedInstance = 0;
 
+	private final Column general = new Column();
 	private final Column details = new Column();
 	private final RowList list = addList(new EffectList());
 	/** Status effects of an "apply" effect. It is inside the scrolling column, so this class draws and clicks it itself. */
@@ -130,7 +131,7 @@ public class ConsumableStudioScreen extends StudioScreen {
 		splitColumns(share(0.44, 190, 300));
 		addSaveAndCancel("Write the changes back to the item", this::save);
 
-		buildLeftPane();
+		general.build(leftX, leftY, leftW, leftH, 0, this::buildLeftPane);
 		details.build(rightX, rightY, rightW, rightH, selected, this::buildDetails);
 	}
 
@@ -145,35 +146,36 @@ public class ConsumableStudioScreen extends StudioScreen {
 
 	// ---------------------------------------------------------------- left pane
 
-	private void buildLeftPane() {
+	/** @return the y where the content ended */
+	private int buildLeftPane(Consumer<AbstractWidget> add, int scroll) {
 		int x = leftX + 8;
 		int w = leftW - 16;
-		FormBuilder form = new FormBuilder(this.font, this::addRenderableWidget, x, leftY + 8, w, Math.min(110, w / 2));
+		FormBuilder form = new FormBuilder(this.font, add, x, leftY + 8 - scroll, w, Math.min(110, w / 2));
 		if (consumableMode) {
 			form.heading("Consumption");
-			form.number("Consume time (s)", "How long the use button must be held. Vanilla food: 1.6, potions: 1.6, dried kelp: 0.8.",
+			form.number("Consume seconds", "How long the use button must be held. Vanilla food: 1.6, potions: 1.6, dried kelp: 0.8.",
 				seconds, 0, 3600, 0.1, false, v -> seconds = (float) v);
 			form.dropdown("Animation", "Hand/arm animation while using the item.", Choices.ofEnum(ItemUseAnimation.values()),
 				animation.getSerializedName(), Choices.pretty(animation.getSerializedName()), false, e -> {
 					animation = Choices.findEnum(ItemUseAnimation.values(), e.id(), animation);
 				});
-			form.dropdown("Sound", "Sound played repeatedly while consuming.", Choices.sounds(),
+			form.dropdown("Sound", "Sound played repeatedly while consuming.", Sounds.ranged(null, null),
 				Choices.id(sound), Choices.shortId(sound), true, e -> {
-					Holder<SoundEvent> h = soundHolder(e.id());
+					Holder<SoundEvent> h = Sounds.holder(e.id());
 					if (h != null) sound = h;
 				});
-			form.toggle("Particles", "Show item particles while consuming.", particles, v -> particles = v);
+			form.toggle("Consume particles", "Show item particles while consuming.", particles, v -> particles = v);
 			form.gap(4);
 		}
 		form.heading(consumableMode ? "Effects when consumed" : "Effects");
 
 		int listY = form.y();
-		int listH = Math.max(ROW_H * 2, leftY + leftH - listY - 56);
-		list.place(x, listY, w, listH);
+		int listH = Math.max(ROW_H * 2, leftY + leftH - (listY + scroll) - 56);
+		list.place(x, listY, w, listH, leftY + 1, leftY + leftH - 1);
 
 		int by = listY + listH + 6;
 		int half = (w - 4) / 2;
-		this.addRenderableWidget(FormBuilder.actionDropdown(this.font, x, by, half, "effect type to add", kindEntries(), "+ Add effect", false, e -> {
+		add.accept(FormBuilder.actionDropdown(this.font, x, by, half, "effect type to add", kindEntries(), "+ Add effect", false, e -> {
 			for (EffectKind k : EffectKind.values()) {
 				if (k.id.equals(e.id())) {
 					effects.add(createDefault(k));
@@ -192,15 +194,16 @@ public class ConsumableStudioScreen extends StudioScreen {
 			}
 		}, COL_RED).withTooltipText("Remove the selected effect");
 		remove.active = selected >= 0 && selected < effects.size();
-		this.addRenderableWidget(remove);
+		add.accept(remove);
 
-		addMoveButtons(x, by + 22, w, selected, effects.size(), this::move, () -> {
+		addMoveButtons(add, x, by + 22, w, selected, effects.size(), this::move, () -> {
 			if (selected >= 0 && selected < effects.size()) {
 				effects.add(selected + 1, effects.get(selected));
 				selected++;
 				this.init();
 			}
 		}, "Move the selected effect up (effects run in order)", "Move the selected effect down", "Copy the selected effect");
+		return by + 40;
 	}
 
 	private void move(int delta) {
@@ -259,9 +262,9 @@ public class ConsumableStudioScreen extends StudioScreen {
 			}
 			case SOUND -> {
 				PlaySoundConsumeEffect s = (PlaySoundConsumeEffect) eff;
-				form.dropdown("Sound", "Sound played once when the item is consumed.", Choices.sounds(),
+				form.dropdown("Sound", "Sound played once when the item is consumed.", Sounds.ranged(null, null),
 					Choices.id(s.sound()), Choices.shortId(s.sound()), true, e -> {
-						Holder<SoundEvent> h = soundHolder(e.id());
+						Holder<SoundEvent> h = Sounds.holder(e.id());
 						if (h != null) replace(new PlaySoundConsumeEffect(h));
 					});
 			}
@@ -280,7 +283,7 @@ public class ConsumableStudioScreen extends StudioScreen {
 	}
 
 	private void buildApplyEditor(FormBuilder form, Consumer<AbstractWidget> add, ApplyStatusEffectsConsumeEffect apply) {
-		form.number("Chance (%)", "Probability that the effects are applied at all (one roll for the whole list).",
+		form.number("Probability (%)", "Probability that the effects are applied at all (one roll for the whole list).",
 			apply.probability() * 100.0, 0, 100, 5, false, v -> {
 				ApplyStatusEffectsConsumeEffect cur = (ApplyStatusEffectsConsumeEffect) effects.get(selected);
 				replace(new ApplyStatusEffectsConsumeEffect(cur.effects(), (float) (v / 100.0)));
@@ -294,14 +297,15 @@ public class ConsumableStudioScreen extends StudioScreen {
 		form.gap(instances.height() + 4);
 
 		int half = (form.width() - 4) / 2;
-		add.accept(FormBuilder.actionDropdown(this.font, form.x(), form.y(), half, "status effect to add", Choices.mobEffects(), "+ Add status effect", false, e -> {
-			Holder<MobEffect> h = effectHolder(e.id());
-			if (h == null) return;
-			List<MobEffectInstance> next = new ArrayList<>(currentApply().effects());
-			next.add(new MobEffectInstance(h, 200, 0));
-			replace(new ApplyStatusEffectsConsumeEffect(next, currentApply().probability()));
-			selectedInstance = next.size() - 1;
-		}).withTooltipText("Add another status effect to this entry"));
+		add.accept(FormBuilder.severalDropdown(this.font, form.x(), form.y(), half, "Choose status effects", Choices.mobEffects(), "Choose effects…",
+			list.stream().map(e -> Choices.id(e.getEffect())).toList(), null, ids -> {
+				List<MobEffectInstance> next = Several.merge(currentApply().effects(), e -> Choices.id(e.getEffect()), ids, id -> {
+					Holder<MobEffect> h = effectHolder(id);
+					return h == null ? null : new MobEffectInstance(h, 200, 0);
+				});
+				if (next.size() > currentApply().effects().size()) selectedInstance = next.size() - 1;
+				replace(new ApplyStatusEffectsConsumeEffect(next, currentApply().probability()));
+			}).withTooltipText("Choose the status effects of this entry"));
 		StyledButton rm = new StyledButton(form.x() + half + 4, form.y(), form.width() - half - 4, 18, Component.literal("Remove status effect"), () -> {
 			List<MobEffectInstance> next = new ArrayList<>(currentApply().effects());
 			if (selectedInstance >= 0 && selectedInstance < next.size()) {
@@ -342,7 +346,7 @@ public class ConsumableStudioScreen extends StudioScreen {
 			v -> updateInstance(i -> copy(i, i.getEffect(), i.getDuration(), i.getAmplifier(), i.isAmbient(), v, i.showIcon())));
 		form.toggle("Ambient (faint)", "Makes particles translucent, like beacon effects.", inst.isAmbient(),
 			v -> updateInstance(i -> copy(i, i.getEffect(), i.getDuration(), i.getAmplifier(), v, i.isVisible(), i.showIcon())));
-		form.toggle("Show HUD icon", "Show the effect icon in the top-right corner.", inst.showIcon(),
+		form.toggle("Show icon", "Show the effect icon in the top-right corner.", inst.showIcon(),
 			v -> updateInstance(i -> copy(i, i.getEffect(), i.getDuration(), i.getAmplifier(), i.isAmbient(), i.isVisible(), v)));
 	}
 
@@ -365,7 +369,7 @@ public class ConsumableStudioScreen extends StudioScreen {
 	private void buildRemoveEditor(FormBuilder form, Consumer<AbstractWidget> add, RemoveStatusEffectsConsumeEffect remove) {
 		HolderSet<MobEffect> set = remove.effects();
 		if (set.unwrapKey().isPresent()) {
-			form.note("Currently uses the tag #" + set.unwrapKey().get().location() + ". Adding an effect below converts it into an explicit list.");
+			form.note("Currently uses the tag #" + set.unwrapKey().get().location() + ". Choosing single effects below replaces it.");
 		}
 		List<Holder<MobEffect>> list = set.unwrapKey().isPresent() ? new ArrayList<>() : new ArrayList<>(set.stream().toList());
 		form.heading("Effects to remove (" + list.size() + ")");
@@ -383,20 +387,17 @@ public class ConsumableStudioScreen extends StudioScreen {
 			}, COL_RED).withTooltipText("Remove from list"));
 			form.gap(20);
 		}
-		add.accept(FormBuilder.actionDropdown(this.font, form.x(), form.y(), Math.min(200, form.width()), "effect to remove",
+		add.accept(FormBuilder.severalDropdown(this.font, form.x(), form.y(), Math.min(200, form.width()), "Choose effects to remove",
 			Choices.withTags(Choices.mobEffects(), Minecraft.getInstance().level == null ? null : Minecraft.getInstance().level.registryAccess(), Registries.MOB_EFFECT),
-			"+ Add effect to remove", false, e -> {
-				if (e.id().startsWith("#")) {
-					Identifier tag = Identifier.tryParse(e.id().substring(1));
-					if (tag != null) BuiltInRegistries.MOB_EFFECT.get(net.minecraft.tags.TagKey.create(Registries.MOB_EFFECT, tag))
+			"Choose effects to remove…", set.unwrapKey().map(tag -> List.of("#" + tag.location())).orElseGet(() -> list.stream().map(Choices::id).toList()), null, ids -> {
+				// either single effects or one tag
+				String first = ids.isEmpty() ? "" : ids.iterator().next();
+				if (first.startsWith("#")) {
+					BuiltInRegistries.MOB_EFFECT.get(net.minecraft.tags.TagKey.create(Registries.MOB_EFFECT, Identifier.parse(first.substring(1))))
 						.ifPresent(named -> replace(new RemoveStatusEffectsConsumeEffect(named)));
-					return;
+				} else {
+					replace(new RemoveStatusEffectsConsumeEffect(HolderSet.direct(Several.merge(list, Choices::id, ids, ConsumableStudioScreen::effectHolder))));
 				}
-				Holder<MobEffect> h = effectHolder(e.id());
-				if (h == null || list.contains(h)) return;
-				List<Holder<MobEffect>> next = new ArrayList<>(list);
-				next.add(h);
-				replace(new RemoveStatusEffectsConsumeEffect(HolderSet.direct(next)));
 			}));
 	}
 
@@ -405,13 +406,6 @@ public class ConsumableStudioScreen extends StudioScreen {
 	private static Holder<MobEffect> effectHolder(String id) {
 		Identifier rl = Identifier.tryParse(id);
 		return rl == null ? null : BuiltInRegistries.MOB_EFFECT.get(rl).map(r -> (Holder<MobEffect>) r).orElse(null);
-	}
-
-	private static Holder<SoundEvent> soundHolder(String id) {
-		Identifier rl = Identifier.tryParse(id);
-		if (rl == null) return null;
-		return BuiltInRegistries.SOUND_EVENT.get(rl).map(r -> (Holder<SoundEvent>) r)
-			.orElseGet(() -> Holder.direct(SoundEvent.createVariableRangeEvent(rl)));
 	}
 
 	public static String summary(ConsumeEffect eff) {
@@ -447,7 +441,7 @@ public class ConsumableStudioScreen extends StudioScreen {
 	@Override
 	protected void renderBehind(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
 		// the texts of empty lists aren't in RowList.emptyText(): that would cut them in the narrowest layout
-		if (effects.isEmpty()) {
+		if (effects.isEmpty() && list.contains(list.x(), list.y() + 6) && list.contains(list.x(), list.y() + 14)) {
 			graphics.text(this.font, "Nothing happens when consumed.", list.x() + 6, list.y() + 6, COL_MUTED);
 		}
 		if (selected < 0 || selected >= effects.size()) {

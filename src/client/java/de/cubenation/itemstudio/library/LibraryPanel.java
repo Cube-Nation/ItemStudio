@@ -1610,7 +1610,7 @@ public final class LibraryPanel {
 				listOpen = false;
 			});
 		}
-		search.setHint(Component.literal(font.width("Search all…") + 10 <= sw ? "Search all…" : font.width("Search") + 10 <= sw ? "Search" : "…"));
+		de.cubenation.itemstudio.ui.FormBuilder.hint(search, font.width("Search all…") + 10 <= sw ? "Search all…" : font.width("Search") + 10 <= sw ? "Search" : "…");
 		search.setPosition(sx, y);
 		search.setWidth(sw);
 		search.extractRenderState(g, mx, my, 0);

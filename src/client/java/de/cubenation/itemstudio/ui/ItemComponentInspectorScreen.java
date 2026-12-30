@@ -255,11 +255,11 @@ public class ItemComponentInspectorScreen extends Screen {
 			if (parsed > max) {
 				countBox.setTextColor(0xFFFBBF24);
 				pendingCountAboveMax = parsed;
-				if (applyBtn != null && canApplySync && !workingStack.has(DataComponents.MAX_DAMAGE)) applyBtn.active = true;
-				showToast(workingStack.has(DataComponents.MAX_DAMAGE)
-					? "Damageable items can't stack above 1 (remove max_damage first)."
+				if (applyBtn != null && canApplySync && !countLocked()) applyBtn.active = true;
+				showToast(countLocked()
+					? SyncHandler.COMMANDS_REFUSE
 					: parsed + " is above the max stack size " + max + " — Enter, right-click or Apply raises max_stack_size to " + parsed + ".",
-					workingStack.has(DataComponents.MAX_DAMAGE));
+					countLocked());
 				return;
 			}
 			countBox.setTextColor(0xFFE0E0E0);
@@ -333,7 +333,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		defaultsPrefix = listW - 3 - this.font.width("Show " + most) - 8 < minSearchW ? "" : "Show ";
 		int defaultsW = this.font.width(defaultsPrefix + most) + 8;
 		EditBox listSearch = new EditBox(this.font, listX, rowY, listW - defaultsW - 3, 16, Component.literal("Search"));
-		listSearch.setHint(Component.literal("Search…").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+		FormBuilder.hint(listSearch, "Search…");
 		listSearch.setValue(listSearchQuery);
 		listSearch.setResponder(q -> {
 			listSearchQuery = q;
@@ -422,6 +422,11 @@ public class ItemComponentInspectorScreen extends Screen {
 	}
 
 	private void openSetup(ItemSetup setup) {
+		openSetup(setup, null);
+	}
+
+	/** @param from the component whose editor links to the setup, or null */
+	private void openSetup(ItemSetup setup, DataComponentType<?> from) {
 		if (setup.opensComponent() == DataComponents.ATTRIBUTE_MODIFIERS) {
 			// straight into the studio; no detour over the component editor
 			net.minecraft.world.item.component.ItemAttributeModifiers current =
@@ -470,7 +475,9 @@ public class ItemComponentInspectorScreen extends Screen {
 			}
 			return;
 		}
-		this.minecraft.gui.setScreen(new ItemSetupScreen(this, this, setup, workingStack, getRegistries(), this::acceptMadeItem));
+		ItemSetupScreen screen = new ItemSetupScreen(this, this, setup, workingStack, getRegistries(), this::acceptMadeItem);
+		if (from != null) setup.focus(from);
+		this.minecraft.gui.setScreen(screen);
 	}
 
 	/** Everything about the entity that the item releases, stored in entity_data. False if it releases none. */
@@ -572,8 +579,8 @@ public class ItemComponentInspectorScreen extends Screen {
 	/** The stack as another item: changed components stay, the others get the defaults of the new item. */
 	public static ItemStack withItem(ItemStack stack, net.minecraft.world.item.Item item) {
 		ItemStack out = stack.transmuteCopy(item, stack.getCount());
-		// an item with durability can't stack, the game refuses both together
-		if (out.has(DataComponents.MAX_DAMAGE) && out.getMaxStackSize() > 1) out.set(DataComponents.MAX_STACK_SIZE, 1);
+		// a stackable item that becomes a tool doesn't stack, unless it was made to do both
+		if (SyncHandler.wearsAndStacks(out) && !SyncHandler.wearsAndStacks(stack)) out.set(DataComponents.MAX_STACK_SIZE, 1);
 		out.setCount(Math.min(out.getCount(), out.getMaxStackSize()));
 		return out;
 	}
@@ -607,7 +614,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		} catch (NumberFormatException e) {
 			shown = workingStack.getCount();
 		}
-		int next = countWheel.step(shown, max, workingStack.has(DataComponents.MAX_DAMAGE), scrollY);
+		int next = countWheel.step(shown, max, countLocked(), scrollY);
 		if (next != shown) headerCountBox.setValue(Integer.toString(next));
 		return true;
 	}
@@ -651,9 +658,10 @@ public class ItemComponentInspectorScreen extends Screen {
 	}
 	private int pendingCountAboveMax = 0;
 
-	/** Damageable items (max_damage) can't stack: the count is locked at 1 until max_damage is removed. */
+	/** Commands refuse items with durability that stack, so the count is locked where Apply uses commands. */
 	private boolean countLocked() {
-		return workingStack.has(DataComponents.MAX_DAMAGE);
+		return workingStack.has(DataComponents.MAX_DAMAGE) && nestedSave == null
+			&& SyncHandler.resolveStatus(this.minecraft, slotTarget).mode() == SyncHandler.SyncMode.COMMAND_ITEM_MODIFY;
 	}
 
 	/** Why the count is locked, or null: then the header draws the controls. */
@@ -661,8 +669,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		if (countLocked()) {
 			return net.minecraft.client.gui.components.Tooltip.create(Component.literal(
 				"Stack count (locked at 1)\n"
-					+ "Damageable items can't stack: the max_damage component forces a stack size of 1.\n"
-					+ "Remove max_damage to change the count."));
+					+ SyncHandler.COMMANDS_REFUSE));
 		}
 		return null;
 	}
@@ -687,7 +694,7 @@ public class ItemComponentInspectorScreen extends Screen {
 
 	/** A count typed/scrolled above the max is only written (raising max_stack_size) on Enter, right-click or Apply. */
 	private void commitPendingCount() {
-		if (pendingCountAboveMax > 0 && !workingStack.has(DataComponents.MAX_DAMAGE)) {
+		if (pendingCountAboveMax > 0 && !countLocked()) {
 			workingStack.set(DataComponents.MAX_STACK_SIZE, pendingCountAboveMax);
 			workingStack.setCount(pendingCountAboveMax);
 		}
@@ -695,8 +702,8 @@ public class ItemComponentInspectorScreen extends Screen {
 	}
 
 	private void raiseMaxStackSizeTo(int count) {
-		if (workingStack.has(DataComponents.MAX_DAMAGE)) {
-			showToast("Damageable items can't stack above 1 (remove max_damage first).", true);
+		if (countLocked()) {
+			showToast(SyncHandler.COMMANDS_REFUSE, true);
 			return;
 		}
 		workingStack.set(DataComponents.MAX_STACK_SIZE, count);
@@ -1070,7 +1077,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		for (ItemSetup setup : ItemSetups.linkedTo(selectedType, workingStack)) {
 			// one that must add something missing gets its own row below
 			if (setup.mainComponent() == selectedType && (setup.missing(workingStack) != null || currentVal instanceof net.minecraft.util.Unit)) continue;
-			out.add(new EditorLink("✦ " + setup.name + " Setup…", "✦ " + setup.name, setupHelp(setup, null), 0xFFA78BFA, () -> openSetup(setup)));
+			out.add(new EditorLink("✦ " + setup.name + " Setup…", "✦ " + setup.name, setupHelp(setup, null), 0xFFA78BFA, () -> openSetup(setup, selectedType)));
 		}
 		for (RelatedComponents.Related related : RelatedComponents.of(selectedType, workingStack)) {
 			String id = ComponentCodecHelper.getShortComponentId(related.type());
@@ -1229,7 +1236,8 @@ public class ItemComponentInspectorScreen extends Screen {
 				if (registries != null) {
 					String cmd = ComponentCodecHelper.buildGiveCommand(workingStack, registries);
 					this.minecraft.keyboardHandler.setClipboard(cmd);
-					showToast(Component.translatable("ici.toast.copied_give").getString(), false);
+					boolean refused = SyncHandler.wearsAndStacks(workingStack);
+					showToast(refused ? "Copied, but: " + SyncHandler.COMMANDS_REFUSE : Component.translatable("ici.toast.copied_give").getString(), refused);
 				}
 			}).withTooltipComponent(Component.translatable("ici.button.copy_give.tooltip")));
 			bx += giveW + 4;
@@ -1395,7 +1403,14 @@ public class ItemComponentInspectorScreen extends Screen {
 		DataComponentPatch.SplitResult split = workingStack.getComponentsPatch().split();
 		all.addAll(split.added().keySet());
 		all.addAll(split.removed());
+		all.removeIf(ComponentCodecHelper::isInternal);
 		return all.size();
+	}
+
+	private int countChangedComponents() {
+		DataComponentPatch.SplitResult split = workingStack.getComponentsPatch().split();
+		return (int) java.util.stream.Stream.concat(split.added().keySet().stream(), split.removed().stream())
+			.filter(type -> !ComponentCodecHelper.isInternal(type)).count();
 	}
 
 	private void refreshComponentRows() {
@@ -1408,14 +1423,15 @@ public class ItemComponentInspectorScreen extends Screen {
 		if (showDefaults) {
 			types.addAll(workingStack.getComponents().keySet());
 		}
+		types.removeIf(ComponentCodecHelper::isInternal);
 
-		String q = listSearchQuery == null ? "" : listSearchQuery.trim().toLowerCase(Locale.ROOT);
+		String q = listSearchQuery == null ? "" : listSearchQuery.trim();
 		List<ComponentRow> rows = new ArrayList<>();
 
 		for (DataComponentType<?> type : types) {
 			String shortId = ComponentCodecHelper.getShortComponentId(type);
 			String fullId = ComponentCodecHelper.getComponentId(type);
-			if (!q.isEmpty() && !shortId.toLowerCase(Locale.ROOT).contains(q) && !fullId.toLowerCase(Locale.ROOT).contains(q)) {
+			if (!q.isEmpty() && de.cubenation.itemstudio.SearchRank.of(q, shortId, fullId) == de.cubenation.itemstudio.SearchRank.NONE) {
 				continue;
 			}
 
@@ -1437,18 +1453,28 @@ public class ItemComponentInspectorScreen extends Screen {
 			rows.add(new ComponentRow(type, shortId, preview, kind));
 		}
 
-		rows.sort(Comparator.comparingInt((ComponentRow r) -> r.kind().order()).thenComparing(ComponentRow::shortId));
+		rows.sort(Comparator.comparingInt((ComponentRow r) -> q.isEmpty() ? 0 : de.cubenation.itemstudio.SearchRank.of(q, r.shortId()))
+			.thenComparingInt(r -> r.kind().order()).thenComparing(ComponentRow::shortId));
 		visibleRows = rows;
 		if (defaultsBtn != null) defaultsBtn.setMessage(defaultsLabel());
 	}
 
 	private Component defaultsLabel() {
-		return Component.literal(defaultsPrefix + "+" + (countAllComponents() - workingStack.getComponentsPatch().size()) + " defaults");
+		return Component.literal(defaultsPrefix + "+" + (countAllComponents() - countChangedComponents()) + " defaults");
 	}
 
-	/** True for components whose editor has a choice for "not set", so adding them needs no sample value. */
-	private static boolean startsUnset(DataComponentType<?> type) {
-		return type == DataComponents.ENCHANTMENT_GLINT_OVERRIDE || type == DataComponents.TOOLTIP_STYLE;
+	/**
+	 * True for components whose editor also works without a value ("not set", an empty list, nothing chosen). Adding them changes nothing
+	 * yet, so no made-up value looks like the default of the game.
+	 */
+	private boolean startsUnset(DataComponentType<?> type) {
+		return type == DataComponents.ENCHANTMENT_GLINT_OVERRIDE || type == DataComponents.TOOLTIP_STYLE
+			|| type == DataComponents.CAN_BREAK || type == DataComponents.CAN_PLACE_ON
+			|| type == DataComponents.DAMAGE_RESISTANT || type == DataComponents.REPAIRABLE
+			// what the item has by itself is shown as removed instead, with the way back
+			|| !workingStack.getPrototype().has(type) && (type == DataComponents.ENTITY_DATA || type == DataComponents.BLOCK_ENTITY_DATA
+				|| type == DataComponents.NOTE_BLOCK_SOUND || type == DataComponents.USE_REMAINDER || type == DataComponents.SULFUR_CUBE_CONTENT
+				|| type == DataComponents.CONTAINER_LOOT || type == DataComponents.TRIM || EditorModules.isChoice(type));
 	}
 
 	private void addComponentFromCatalog(ComponentCatalog.Entry entry) {
@@ -1462,6 +1488,16 @@ public class ItemComponentInspectorScreen extends Screen {
 
 		HolderLookup.Provider registries = getRegistries();
 		if (registries == null) {
+			return;
+		}
+		if (workingStack.getPrototype().has(entry.type())) {
+			// removed before: back to what the item has by itself
+			resetComponentToDefault(entry.type());
+			selectedType = entry.type();
+			addPickerOpen = false;
+			forceSnbtMode = false;
+			showToast(Component.translatable("ici.toast.added", entry.shortId()).getString(), false);
+			rebuild();
 			return;
 		}
 		var parsed = ComponentCodecHelper.decodeFromSnbt(entry.type(), entry.defaultSnbt(), registries);
@@ -1681,7 +1717,7 @@ public class ItemComponentInspectorScreen extends Screen {
 	}
 
 	/** A 9x9 checkbox; the check mark is drawn in pixels because the font's one looks thin. */
-	static void drawCheckbox(GuiGraphicsExtractor g, int x, int y, boolean checked, boolean hovered) {
+	public static void drawCheckbox(GuiGraphicsExtractor g, int x, int y, boolean checked, boolean hovered) {
 		StudioScreen.drawPanel(g, x, y, 9, 9, checked ? COL_BLUE : 0xFF0B1120, hovered ? COL_TEXT_PRIMARY : checked ? COL_HEADING : COL_MUTED);
 		if (!checked) return;
 		int[] top = {4, 5, 4, 3, 2};

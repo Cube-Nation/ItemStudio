@@ -97,15 +97,15 @@ public class KineticWeaponStudioScreen extends StudioScreen {
 			delayTicks, 0, Integer.MAX_VALUE, 1, true, v -> delayTicks = (int) v);
 		left.number("Contact cooldown", "Ticks before the same entity can be hit again during one charge. Default 10.",
 			contactCooldownTicks, 0, Integer.MAX_VALUE, 1, true, v -> contactCooldownTicks = (int) v);
-		left.number("Forward movement", "How far the user lunges forward when starting the charge. 0 = none.",
+		left.number("Forward movement", "How far the item moves forward in the hand while charging. Only looks, the player doesn't move (spears: 0.38).",
 			forwardMovement, -1000, 1000, 0.1, false, v -> forwardMovement = (float) v);
-		left.number("Damage ×", "Multiplier applied to the speed-based damage. Default 1.",
+		left.number("Damage multiplier", "Multiplier applied to the speed-based damage. Default 1.",
 			damageMultiplier, -1000, 1000, 0.1, false, v -> damageMultiplier = (float) v);
 		left.gap(4);
 		left.heading("Sounds");
-		left.dropdown("Charge sound", "Sound played when the charge starts. None = silent.", soundOptions(),
+		left.dropdown("Sound", "Sound played when the charge starts. None = silent.", soundOptions(),
 			sound.map(Choices::id).orElse(NONE), sound.map(Choices::shortId).orElse("none"), true, e -> sound = pickSound(e.id()));
-		left.dropdown("Hit sound", "Sound played when the charge hits an entity. None = silent.", soundOptions(),
+		left.dropdown("Hit sound", "Sound played when the charge hits an entity. None = silent.", chargeHitSounds(),
 			hitSound.map(Choices::id).orElse(NONE), hitSound.map(Choices::shortId).orElse("none"), true, e -> hitSound = pickSound(e.id()));
 
 		return left.y();
@@ -155,19 +155,20 @@ public class KineticWeaponStudioScreen extends StudioScreen {
 	}
 
 	public static List<RegistrySearchList.Entry> soundOptions() {
-		List<RegistrySearchList.Entry> out = new Choices.SoundList();
-		out.add(RegistrySearchList.Entry.of(NONE, "None (no sound)"));
-		out.addAll(Choices.sounds());
+		return Sounds.ranged(NONE, "None (no sound)");
+	}
+
+	/** Every client plays the hit sound of a charge by itself, so a range does nothing. */
+	public static List<RegistrySearchList.Entry> chargeHitSounds() {
+		Choices.SoundList out = Sounds.ranged(NONE, "None (no sound)");
+		out.ranged = false;
 		return out;
 	}
 
 	/** Maps a picked dropdown id to an optional sound ({@link #NONE} = empty). */
 	public static Optional<Holder<SoundEvent>> pickSound(String id) {
 		if (id == null || NONE.equals(id)) return Optional.empty();
-		Identifier rl = Identifier.tryParse(id);
-		if (rl == null) return Optional.empty();
-		return Optional.of(BuiltInRegistries.SOUND_EVENT.get(rl).map(r -> (Holder<SoundEvent>) r)
-			.orElseGet(() -> Holder.direct(SoundEvent.createVariableRangeEvent(rl))));
+		return Optional.ofNullable(Sounds.holder(id));
 	}
 
 	public static String describe(Optional<KineticWeapon.Condition> c) {

@@ -13,7 +13,6 @@ import net.minecraft.core.Holder;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.DamageTypeTags;
-import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.damagesource.DamageType;
 
@@ -23,18 +22,30 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 import static de.cubenation.itemstudio.ui.StudioColors.*;
 
 /** Picker for damage types: a table of what each one does; the headings of the columns filter it. */
-public class DamagePickerScreen extends PopupScreen {
+public class DamagePickerScreen extends PopupScreen implements Several.Picker {
 	/** Options of the damage type registry. */
 	public static final class DamageList extends ArrayList<RegistrySearchList.Entry> implements PicturePickerScreen.Pictures {
 		private final Map<String, Holder<DamageType>> types = new HashMap<>();
+		private List<Trait> traits = HIT;
 
 		void add(RegistrySearchList.Entry entry, Holder<DamageType> type) {
 			add(entry);
 			types.put(entry.id(), type);
+		}
+
+		/** The same list with only some of the types and other columns. */
+		DamageList only(Predicate<Holder<DamageType>> wanted, List<Trait> traits) {
+			DamageList out = new DamageList();
+			out.traits = traits;
+			for (RegistrySearchList.Entry entry : this) {
+				if (wanted.test(types.get(entry.id()))) out.add(entry, types.get(entry.id()));
+			}
+			return out;
 		}
 
 		@Override
@@ -43,13 +54,14 @@ public class DamagePickerScreen extends PopupScreen {
 		}
 	}
 
-	private record Trait(String name, String tooltip, TagKey<DamageType> tag) {
+	/** A column of the table. */
+	record Trait(String name, String tooltip, Predicate<Holder<DamageType>> has) {
 	}
 
-	private static final List<Trait> TRAITS = List.of(
-		new Trait("Ignores armor", "Only types that armor does not weaken", DamageTypeTags.BYPASSES_ARMOR),
-		new Trait("Ignores shields", "Only types that shields don't block", DamageTypeTags.BYPASSES_SHIELD),
-		new Trait("No knockback", "Only types that don't push the target back", DamageTypeTags.NO_KNOCKBACK));
+	private static final List<Trait> HIT = List.of(
+		new Trait("Ignores armor", "Only types that armor does not weaken", type -> type.is(DamageTypeTags.BYPASSES_ARMOR)),
+		new Trait("Ignores shields", "Only types that shields don't block", type -> type.is(DamageTypeTags.BYPASSES_SHIELD)),
+		new Trait("No knockback", "Only types that don't push the target back", type -> type.is(DamageTypeTags.NO_KNOCKBACK)));
 	private static final int ROW = 16, COLUMN = 68, HEAD_H = 26;
 
 	private final DamageList entries;
@@ -57,7 +69,8 @@ public class DamagePickerScreen extends PopupScreen {
 	private final boolean allowCustomId;
 	private final Consumer<RegistrySearchList.Entry> onPick;
 
-	private final boolean[] only = new boolean[TRAITS.size()];
+	private final List<Trait> traits;
+	private final boolean[] only;
 	/** Only types with this {@link DamageInfo.Special}, or null. */
 	private DamageInfo.Special special;
 	private String query = "";
@@ -73,14 +86,25 @@ public class DamagePickerScreen extends PopupScreen {
 							  Consumer<RegistrySearchList.Entry> onPick) {
 		super(parent, Component.literal(title));
 		this.entries = entries;
+		this.traits = entries.traits;
+		this.only = new boolean[traits.size()];
 		this.selectedId = selectedId == null ? "" : selectedId;
 		this.allowCustomId = allowCustomId;
 		this.onPick = onPick;
 	}
 
+	/** Null if only one type can be chosen. */
+	private Several several;
+
+	@Override
+	public DamagePickerScreen several(Several several) {
+		this.several = several;
+		return this;
+	}
+
 	/** Width of the last column: what the names and the other columns leave. */
 	private int specialW() {
-		return Math.max(84, pw - 16 - 8 - TRAITS.size() * COLUMN - 118);
+		return Math.max(84, pw - 16 - 8 - traits.size() * COLUMN - 118);
 	}
 
 	private List<net.minecraft.util.FormattedCharSequence> specialLines(RegistrySearchList.Entry entry) {
@@ -93,7 +117,7 @@ public class DamagePickerScreen extends PopupScreen {
 	}
 
 	private int columnX(int i) {
-		return px + pw - 8 - 8 - specialW() - (TRAITS.size() - i) * COLUMN;
+		return px + pw - 8 - 8 - specialW() - (traits.size() - i) * COLUMN;
 	}
 
 	private int listY() {
@@ -112,10 +136,19 @@ public class DamagePickerScreen extends PopupScreen {
 		titleOffset = 11;
 		this.addRenderableWidget(new StyledButton(px + pw - 66, py + 6, 58, 18, Component.literal("Cancel"), this::onClose));
 
+		if (several != null) {
+			this.addRenderableWidget(new StyledButton(px + pw - 66 - 62, py + 6, 58, 18, Component.literal("Apply"), () -> {
+				several.apply();
+				onClose();
+			}, COL_GREEN));
+			this.addRenderableWidget(new StyledButton(px + pw - 66, py + 28, 58, 18, Component.literal("Clear"), several::clear, COL_ERROR)
+				.withTooltipText("Choose none of the types"));
+		}
+		int clearW = several != null ? 62 : 0;
 		int idW = allowCustomId ? 82 : 0;
-		search = new EditBox(this.font, px + 8, py + 28, pw - 16 - (idW > 0 ? idW + 4 : 0), 18, Component.literal("Search"));
+		search = new EditBox(this.font, px + 8, py + 28, pw - 16 - clearW - (idW > 0 ? idW + 4 : 0), 18, Component.literal("Search"));
 		search.setMaxLength(256);
-		search.setHint(Component.literal("Search…"));
+		FormBuilder.hint(search, "Search…");
 		search.setValue(query);
 		search.setResponder(q -> {
 			query = q;
@@ -124,20 +157,21 @@ public class DamagePickerScreen extends PopupScreen {
 		this.addRenderableWidget(search);
 		this.setInitialFocus(search);
 		if (allowCustomId) {
-			this.addRenderableWidget(new StyledButton(px + pw - 8 - idW, py + 28, idW, 18, Component.literal("Use typed ID"), () -> {
+			this.addRenderableWidget(new StyledButton(px + pw - 8 - clearW - idW, py + 28, idW, 18, Component.literal("Use typed ID"), () -> {
 				String typed = query.trim();
 				Identifier id = typed.isEmpty() ? null : Identifier.tryParse(typed.contains(":") ? typed : "minecraft:" + typed);
-				if (id != null) pick(RegistrySearchList.Entry.of(id.toString(), id.toString()));
+				if (id != null && several != null) several.type(id.toString());
+				else if (id != null) pick(RegistrySearchList.Entry.of(id.toString(), id.toString()));
 			}, COL_GREEN).withTooltipText("Use exactly what you typed as namespace:path (e.g. for datapack content)"));
 		}
-		for (int i = 0; i < TRAITS.size(); i++) {
+		for (int i = 0; i < traits.size(); i++) {
 			int trait = i;
-			this.addRenderableWidget(new Heading(columnX(i), COLUMN, TRAITS.get(i).name(), only[i], only[i] ? "Show all types again" : TRAITS.get(i).tooltip(), () -> {
+			this.addRenderableWidget(new Heading(columnX(i), COLUMN, traits.get(i).name(), only[i], only[i] ? "Show all types again" : traits.get(i).tooltip(), () -> {
 				filter(trait);
 				init();
 			}));
 		}
-		this.addRenderableWidget(new Heading(columnX(TRAITS.size()), specialW(), special == null ? "Special" : special.name(), special != null, special == null ? "Choose what the types must do" : special.name() + ": " + special.effect(), this::chooseSpecial));
+		this.addRenderableWidget(new Heading(columnX(traits.size()), specialW(), special == null ? "Special" : special.name(), special != null, special == null ? "Choose what the types must do" : special.name() + ": " + special.effect(), this::chooseSpecial));
 		buildRows();
 	}
 
@@ -167,7 +201,7 @@ public class DamagePickerScreen extends PopupScreen {
 
 	private boolean matches(RegistrySearchList.Entry entry) {
 		Holder<DamageType> type = entries.types.get(entry.id());
-		for (int i = 0; i < only.length; i++) if (only[i] && !type.is(TRAITS.get(i).tag())) return false;
+		for (int i = 0; i < only.length; i++) if (only[i] && !traits.get(i).has().test(type)) return false;
 		if (special != null && !special.has().test(type)) return false;
 		String text = entry.searchBlob() + " " + specialText(type).toLowerCase(Locale.ROOT);
 		for (String word : query.trim().toLowerCase(Locale.ROOT).split("\\s+")) if (!text.contains(word)) return false;
@@ -178,7 +212,7 @@ public class DamagePickerScreen extends PopupScreen {
 	private void buildRows() {
 		rows.forEach(this::removeWidget);
 		rows.clear();
-		found = entries.stream().filter(this::matches).toList();
+		found = RegistrySearchList.bestFirst(entries.stream().filter(this::matches).toList(), query);
 		int x = px + 8, y = listY(), w = pw - 16, h = listH();
 		if (showSelected) {
 			showSelected = false;
@@ -203,11 +237,15 @@ public class DamagePickerScreen extends PopupScreen {
 	}
 
 	private void scrollTo(int next) {
+		pane.move(scroll, next);
 		scroll = next;
-		buildRows();
 	}
 
 	private void pick(RegistrySearchList.Entry entry) {
+		if (several != null) {
+			several.toggle(entry.id());
+			return;
+		}
 		onPick.accept(entry);
 		onClose();
 	}
@@ -234,6 +272,7 @@ public class DamagePickerScreen extends PopupScreen {
 	@Override
 	protected void renderPanel(GuiGraphicsExtractor graphics) {
 		String count = (found.size() < entries.size() ? found.size() + " of " : "") + entries.size() + " types · click a heading to filter";
+		if (several != null) count = several.status();
 		graphics.text(this.font, count, px + 8 + this.font.width(this.title) + 8, py + titleOffset, COL_MUTED);
 		// heading and rows in one frame
 		StudioScreen.drawPanel(graphics, px + 8, py + 51, pw - 16, HEAD_H + 1, 0xFF1E293B);
@@ -313,18 +352,20 @@ public class DamagePickerScreen extends PopupScreen {
 
 		@Override
 		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
-			boolean selected = entry.id().equals(selectedId);
+			boolean selected = several != null ? several.has(entry.id()) : entry.id().equals(selectedId);
 			if (selected || isHoveredOrFocused()) graphics.fill(getX(), getY(), getX() + width, getY() + height, selected ? 0x772563EB : 0x553B82F6);
 			int ty = getY() + (height - 8) / 2;
-			graphics.text(font, FormBuilder.cut(font, entry.displayName(), columnX(0) - getX() - 8), getX() + 4, ty, COL_TEXT);
-			for (int i = 0; i < TRAITS.size(); i++) {
-				boolean yes = type.is(TRAITS.get(i).tag());
+			int box = several != null ? 14 : 0;
+			if (several != null) ItemComponentInspectorScreen.drawCheckbox(graphics, getX() + 4, getY() + (height - 9) / 2, selected, isHoveredOrFocused());
+			graphics.text(font, FormBuilder.cut(font, entry.displayName(), columnX(0) - getX() - 8 - box), getX() + 4 + box, ty, COL_TEXT);
+			for (int i = 0; i < traits.size(); i++) {
+				boolean yes = traits.get(i).has().test(type);
 				graphics.centeredText(font, yes ? "✔" : "–", columnX(i) + COLUMN / 2, ty, yes ? COL_GREEN : 0xFF475569);
 			}
 			var lines = specialLines(entry);
 			int ly = getY() + (height - lines.size() * 10 + 2) / 2;
 			for (var line : lines) {
-				graphics.text(font, line, columnX(TRAITS.size()) + (specialW() - font.width(line)) / 2, ly, COL_LABEL);
+				graphics.text(font, line, columnX(traits.size()) + (specialW() - font.width(line)) / 2, ly, COL_LABEL);
 				ly += 10;
 			}
 		}

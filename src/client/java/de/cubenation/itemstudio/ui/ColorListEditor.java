@@ -19,7 +19,7 @@ import static de.cubenation.itemstudio.ui.StudioColors.*;
 /**
  * Reusable editor for a list of RGB colours (firework colours, fade colours, ...) inside a studio screen.
  * <p>
- * Shows one swatch chip per colour (with its dye name and an × to remove it), a "+ Add colour" dropdown offering
+ * Shows one swatch chip per colour (with its dye name and an × to remove it), a dropdown offering
  * the 16 dye firework colours with colour dots, and a button for any other colour. A click on a chip's square changes it.
  * The host screen must re-run {@code init()} after a change; picks from the dropdown do this automatically
  * (the picker returns to its parent), the × button calls the given {@code rebuild} runnable.
@@ -85,14 +85,12 @@ public final class ColorListEditor {
 		}
 
 		int addW = Math.max(70, Math.min(120, w * 2 / 5));
-		adder.accept(FormBuilder.actionDropdown(font, x, y, addW, "colour", dyeOptions(), "+ Add colour", false, e -> {
-			Integer rgb = parseHex(e.id());
-			if (rgb != null) {
-				IntList next = new IntArrayList(colors);
-				next.add(rgb.intValue());
-				onChange.accept(next);
-			}
-		}).withTooltipText("Add one of the 16 dye colours (as used by firework stars)"));
+		List<RegistrySearchList.Entry> dyes = dyeOptions(DyeColor::getFireworkColor);
+		java.util.function.Function<Integer, String> dyeId = rgb -> dyes.stream().map(RegistrySearchList.Entry::id).filter(id -> id.equals(hex(rgb))).findFirst().orElse("");
+		adder.accept(FormBuilder.severalDropdown(font, x, y, addW, "Choose colours", dyes, "Dye colours…",
+			colors.intStream().mapToObj(dyeId::apply).filter(id -> !id.isEmpty()).toList(), null, ids ->
+				onChange.accept(new IntArrayList(Several.merge(new ArrayList<Integer>(colors), dyeId, ids, ColorListEditor::parseHex)))
+		).withTooltipText("Choose any of the 16 dye colours (as used by firework stars)"));
 
 		adder.accept(new StyledButton(x + addW + 4, y, Math.min(120, w - addW - 4), 18, Component.literal("+ Custom…"), () -> {
 			net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
@@ -108,11 +106,11 @@ public final class ColorListEditor {
 		form.gap(y - form.y());
 	}
 
-	/** The 16 dye firework colours as dropdown entries with colour dots; ids are "#RRGGBB". */
-	public static List<RegistrySearchList.Entry> dyeOptions() {
+	/** The 16 dyes with their colour hex as id; {@code color} = which of their colours counts (fireworks, leather …). */
+	public static List<RegistrySearchList.Entry> dyeOptions(java.util.function.ToIntFunction<DyeColor> color) {
 		List<RegistrySearchList.Entry> out = new ArrayList<>();
 		for (DyeColor dc : DyeColor.values()) {
-			int rgb = dc.getFireworkColor() & 0xFFFFFF;
+			int rgb = color.applyAsInt(dc) & 0xFFFFFF;
 			out.add(RegistrySearchList.Entry.ofColor(hex(rgb), Choices.name(dc) + "  " + hex(rgb), rgb));
 		}
 		return out;

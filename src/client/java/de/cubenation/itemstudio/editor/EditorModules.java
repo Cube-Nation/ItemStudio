@@ -78,7 +78,6 @@ public final class EditorModules {
 			new DyedColorModule(),
 			new IdentifierModule(),
 			new EnchantableModule(),
-			new DyeColorModule(),
 			new PotionContentsModule()
 		));
 		list.addAll(SimpleValueModules.all());
@@ -91,6 +90,11 @@ public final class EditorModules {
 	private static final SnbtFallbackModule SNBT_FALLBACK = new SnbtFallbackModule();
 
 	private EditorModules() {
+	}
+
+	/** @see StudioModules#isChoice */
+	public static boolean isChoice(DataComponentType<?> type) {
+		return StudioModules.isChoice(type);
 	}
 
 	public static boolean hasSpecialized(DataComponentType<?> type, Object value) {
@@ -194,7 +198,7 @@ public final class EditorModules {
 			};
 			if (!ctx.stack().get().has(DataComponents.MAX_DAMAGE)) {
 				form.note("Has no effect: this item has no max durability.");
-				form.button("+ Set a max durability", "Lets the item wear out (max_damage). It then doesn't stack.", 0xFF4ADE80, () -> {
+				form.button("+ Set a max durability", "Lets the item wear out (max_damage). Its stack size becomes 1.", 0xFF4ADE80, () -> {
 					store.run();
 					ctx.requestRebuild().run();
 				});
@@ -217,9 +221,8 @@ public final class EditorModules {
 		}
 
 		private static Spec spec(DataComponentType<?> type) {
-			if (type == DataComponents.MAX_STACK_SIZE) return new Spec("Max stack size", "How many items fit in one slot (1 – 99). Not combinable with durability.", 1, 99, 1);
+			if (type == DataComponents.MAX_STACK_SIZE) return new Spec("Max stack size", "How many items fit in one slot (1 – 99). With durability only in Creative mode, commands refuse it.", 1, 99, 1);
 			if (type == DataComponents.REPAIR_COST) return new Spec("Repair cost (levels)", "Extra XP levels added to anvil operations. Grows with every anvil use.", 0, Integer.MAX_VALUE, 1);
-			if (type == DataComponents.ADDITIONAL_TRADE_COST) return new Spec("Extra trade cost", "Additional emeralds villagers charge for this item.", -1000, 1000, 1);
 			return new Spec("Value", null, Integer.MIN_VALUE, Integer.MAX_VALUE, 1);
 		}
 
@@ -614,11 +617,10 @@ public final class EditorModules {
 		}
 	}
 
-	// --- Dyed Color (16 presets + #RRGGBB Hex + live preview swatch) ---
+	// --- Dyed Color (#RRGGBB hex, color picker, vanilla dyes) ---
 	private static final class DyedColorModule implements ComponentEditorModule {
 		private int currentRgb = DyedItemColor.LEATHER_COLOR & 0xFFFFFF;
 		private String hexError = null;
-		private boolean updatingFromPreset = false;
 
 		@Override
 		public boolean supports(DataComponentType<?> type, Object currentValue) {
@@ -634,13 +636,8 @@ public final class EditorModules {
 			hexBox.setMaxLength(9);
 			hexBox.setValue(String.format(Locale.ROOT, "#%06X", currentRgb));
 
-			DyeColor[] colors = DyeColor.values();
-			StyledButton[] presetButtons = new StyledButton[colors.length];
-
+			Runnable[] showDye = new Runnable[1];
 			hexBox.setResponder(text -> {
-				if (updatingFromPreset) {
-					return;
-				}
 				Integer parsed = ColorListEditor.parseHex(text);
 				if (parsed == null) {
 					hexError = "Use #RRGGBB";
@@ -648,7 +645,7 @@ public final class EditorModules {
 				}
 				hexError = null;
 				currentRgb = parsed;
-				syncPresetHighlights(colors, presetButtons);
+				showDye[0].run();
 				ctx.onValueChanged().accept(new DyedItemColor(currentRgb));
 			});
 			ctx.addWidget().accept(hexBox);
@@ -658,47 +655,12 @@ public final class EditorModules {
 					ctx.onValueChanged().accept(new DyedItemColor(rgb));
 				}));
 
-			int cols = 4;
-			int gap = 4;
-			int bw = Math.max(48, (width - gap * (cols - 1)) / cols);
-			int startY = y + 48;
-			for (int i = 0; i < colors.length; i++) {
-				DyeColor dc = colors[i];
-				int rgb = dc.getTextureDiffuseColor() & 0xFFFFFF;
-				int col = i % cols;
-				int row = i / cols;
-				int bx = x + col * (bw + gap);
-				int by = startY + row * 21;
-
-				StyledButton btn = new StyledButton(bx, by, bw, 18, Component.literal(shortDyeName(dc)), () -> {
-					currentRgb = rgb;
-					hexError = null;
-					updatingFromPreset = true;
-					hexBox.setValue(String.format(Locale.ROOT, "#%06X", rgb));
-					updatingFromPreset = false;
-					syncPresetHighlights(colors, presetButtons);
-					ctx.onValueChanged().accept(new DyedItemColor(currentRgb));
-				}, 0xFF000000 | rgb)
-					.setHighlighted(currentRgb == rgb)
-					.withTooltipText(dc.getSerializedName() + String.format(Locale.ROOT, " (#%06X)", rgb));
-				presetButtons[i] = btn;
-				ctx.addWidget().accept(btn);
-			}
-		}
-
-		private void syncPresetHighlights(DyeColor[] colors, StyledButton[] buttons) {
-			for (int i = 0; i < colors.length; i++) {
-				int rgb = colors[i].getTextureDiffuseColor() & 0xFFFFFF;
-				buttons[i].setHighlighted(currentRgb == rgb);
-			}
-		}
-
-		private static String shortDyeName(DyeColor dc) {
-			return switch (dc) {
-				case LIGHT_BLUE -> "lt_blue";
-				case LIGHT_GRAY -> "lt_gray";
-				default -> dc.getSerializedName();
-			};
+			var form = new de.cubenation.itemstudio.ui.FormBuilder(ctx.font(), ctx.addWidget(), x, y + 38, width);
+			showDye[0] = form.presets("Vanilla dye", "The color a single dye gives. Sets the color above.",
+				ColorListEditor.dyeOptions(DyeColor::getTextureDiffuseColor), () -> ColorListEditor.hex(currentRgb), e -> {
+					Integer rgb = ColorListEditor.parseHex(e.id());
+					if (rgb != null) ctx.commitAndRebuild(new DyedItemColor(rgb));
+				});
 		}
 
 		@Override
@@ -709,7 +671,6 @@ public final class EditorModules {
 			if (hexError != null) {
 				graphics.text(ctx.font(), "✗ " + hexError, x + 168, sy + 6, 0xFFF87171);
 			}
-			graphics.text(ctx.font(), "Vanilla Dye Presets:", x, y + 37, 0xFF94A3B8);
 		}
 	}
 
@@ -724,13 +685,14 @@ public final class EditorModules {
 		public boolean supports(DataComponentType<?> type, Object currentValue) {
 			return type == DataComponents.ITEM_MODEL
 				|| type == DataComponents.TOOLTIP_STYLE
+				|| type == DataComponents.NOTE_BLOCK_SOUND
 				|| currentValue instanceof Identifier;
 		}
 
 		@Override
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
 			boolean style = ctx.type() == DataComponents.TOOLTIP_STYLE;
-			String current = ctx.currentValue() instanceof Identifier id ? id.toString() : style ? "" : "minecraft:diamond";
+			String current = ctx.currentValue() instanceof Identifier id ? id.toString() : "";
 			valid = true;
 			typed = current;
 
@@ -738,7 +700,7 @@ public final class EditorModules {
 			int studioW = sound ? 104 : 0;
 			RegistrySearchList.SearchEditBox box = new RegistrySearchList.SearchEditBox(ctx.font(), x, y + 14, width - (sound ? studioW + 4 : 0), 18, Component.literal("Identifier"));
 			box.setMaxLength(256);
-			box.setHint(Component.literal(style ? "Search or type namespace:name…" : "Search or type namespace:path (Tab = autocomplete)…"));
+			de.cubenation.itemstudio.ui.FormBuilder.hint(box, sound ? "Search sounds…" : style ? "Search or type namespace:name…" : "Search or type namespace:path…");
 			box.setValue(current);
 
 			List<RegistrySearchList.Entry> entries = new ArrayList<>();
@@ -758,6 +720,7 @@ public final class EditorModules {
 				for (Identifier id : BuiltInRegistries.SOUND_EVENT.keySet()) {
 					entries.add(RegistrySearchList.Entry.of(id.toString(), id.getPath()));
 				}
+				entries.sort(java.util.Comparator.comparing(RegistrySearchList.Entry::id));
 			}
 
 			int listY = y + 48;
@@ -782,7 +745,7 @@ public final class EditorModules {
 					finalList.setFilter(trimmed);
 				}
 				typed = trimmed;
-				if (style && trimmed.isEmpty()) {
+				if ((style || sound) && trimmed.isEmpty()) {
 					valid = true;
 					ctx.onValueChanged().accept(null);
 					return;
@@ -811,12 +774,14 @@ public final class EditorModules {
 		@Override
 		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
 			boolean style = ctx.type() == DataComponents.TOOLTIP_STYLE;
-			graphics.text(ctx.font(), style ? "Style from a resource pack:" : "Resource Identifier (namespace:path):", x, y, 0xFF94A3B8);
+			graphics.text(ctx.font(), style ? "Style from a resource pack:" : ctx.type() == DataComponents.NOTE_BLOCK_SOUND ? "Sound of a note block below the head:" : "Resource Identifier (namespace:path):", x, y, 0xFF94A3B8);
 			if (style && valid) {
 				var found = typed.isEmpty() ? null : styles.get(typed.indexOf(':') < 0 ? "minecraft:" + typed : typed);
 				String state = typed.isEmpty() ? "Normal tooltip" : found == null ? "⚠ Not in your packs: missing texture"
 					: found.complete() ? "✓ Found in your packs" : "⚠ Background or frame is missing";
 				graphics.text(ctx.font(), trimToWidth(ctx, state, width), x, y + 36, typed.isEmpty() ? 0xFF94A3B8 : found != null && found.complete() ? 0xFF4ADE80 : 0xFFFBBF24);
+			} else if (valid && typed.isEmpty()) {
+				graphics.text(ctx.font(), "Nothing chosen yet", x, y + 36, 0xFF94A3B8);
 			} else if (valid) {
 				graphics.text(ctx.font(), "✓ Valid Identifier  (Tab = autocomplete, ↑/↓ + Enter)", x, y + 36, 0xFF4ADE80);
 			} else {
@@ -839,80 +804,6 @@ public final class EditorModules {
 			form.number("Enchantability", "Higher values give better enchanting table results. Gold: 22 / 25, iron: 9 / 14, diamond: 10, netherite: 15, books: 1.",
 				current, 1, Integer.MAX_VALUE, 1, true, v -> ctx.onValueChanged().accept(new Enchantable((int) v)));
 			form.note("Which enchantments are offered depends on the item's tags; this value only affects their quality.");
-		}
-	}
-
-	// --- DyeColor (sheep_color, shulker_color, cat_collar, wolf_collar, cushion_color) ---
-	private static final class DyeColorModule implements ComponentEditorModule {
-		private static final de.cubenation.itemstudio.ui.EntityPreview view = new de.cubenation.itemstudio.ui.EntityPreview();
-		private DyeColor current = DyeColor.WHITE;
-
-		@Override
-		public boolean supports(DataComponentType<?> type, Object currentValue) {
-			return type == DataComponents.SHEEP_COLOR
-				|| type == DataComponents.SHULKER_COLOR
-				|| type == DataComponents.CAT_COLLAR
-				|| type == DataComponents.CUSHION_COLOR
-				|| currentValue instanceof DyeColor;
-		}
-
-		@Override
-		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			current = ctx.currentValue() instanceof DyeColor dc ? dc : DyeColor.WHITE;
-			DyeColor[] colors = DyeColor.values();
-			StyledButton[] buttons = new StyledButton[colors.length];
-
-			// the mob with the chosen color, for components that color one
-			List<RegistrySearchList.Entry> options = java.util.Arrays.stream(colors).map(c -> RegistrySearchList.Entry.of(c.getSerializedName(), c.getSerializedName())).toList();
-			var mobs = de.cubenation.itemstudio.ui.MobPickerScreen.forComponent(options, ctx.type(), ctx.stack().get(), ctx.registries());
-			if (mobs != null) {
-				int previewW = width * 2 / 5;
-				ctx.addWidget().accept(new de.cubenation.itemstudio.ui.ModelWidget(x + width - previewW, y, previewW, Math.max(70, height),
-					(graphics, v, x0, y0, x1, y1) -> mobs.model(current.getSerializedName()).draw(graphics, v, x0, y0, x1, y1), view));
-				width -= previewW + 6;
-			}
-
-			int gap = 4;
-			int cols = Math.max(2, Math.min(4, (width + gap) / (48 + gap)));
-			int bw = Math.max(48, (width - gap * (cols - 1)) / cols);
-			int startY = y + 14;
-
-			for (int i = 0; i < colors.length; i++) {
-				DyeColor dc = colors[i];
-				int rgb = dc.getTextureDiffuseColor() & 0xFFFFFF;
-				int col = i % cols;
-				int row = i / cols;
-				int bx = x + col * (bw + gap);
-				int by = startY + row * 22;
-
-				StyledButton btn = new StyledButton(bx, by, bw, 18, dyeLabel(dc, dc == current), () -> {
-					current = dc;
-					for (int j = 0; j < colors.length; j++) {
-						boolean sel = colors[j] == current;
-						buttons[j].setMessage(dyeLabel(colors[j], sel));
-						buttons[j].setHighlighted(sel);
-					}
-					ctx.onValueChanged().accept(dc);
-				}, 0xFF000000 | rgb)
-					.setHighlighted(dc == current)
-					.withTooltipText("Set color to " + dc.getSerializedName());
-				buttons[i] = btn;
-				ctx.addWidget().accept(btn);
-			}
-		}
-
-		private static Component dyeLabel(DyeColor dc, boolean selected) {
-			String name = switch (dc) {
-				case LIGHT_BLUE -> "lt_blue";
-				case LIGHT_GRAY -> "lt_gray";
-				default -> dc.getSerializedName();
-			};
-			return Component.literal((selected ? "● " : "") + name);
-		}
-
-		@Override
-		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
-			graphics.text(ctx.font(), "Select Dye Color:", x, y, 0xFF94A3B8);
 		}
 	}
 

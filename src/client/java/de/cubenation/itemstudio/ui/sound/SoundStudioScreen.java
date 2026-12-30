@@ -3,6 +3,7 @@ package de.cubenation.itemstudio.ui.sound;
 import de.cubenation.itemstudio.editor.RegistrySearchList;
 import de.cubenation.itemstudio.ui.Choices;
 import de.cubenation.itemstudio.ui.FormBuilder;
+import de.cubenation.itemstudio.ui.Sounds;
 import de.cubenation.itemstudio.ui.StudioScreen;
 import de.cubenation.itemstudio.ui.StyledButton;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -50,6 +51,11 @@ public class SoundStudioScreen extends StudioScreen {
 	private String loadError;
 	private boolean autoPlay;
 	private float pitch = 1f;
+	/** In blocks; null = the normal one. Only offered where it does something. */
+	private Float range;
+	private final boolean ranged;
+	/** No room for the line below the pitch. */
+	private boolean pitchNote;
 	private final SoundPreviewPlayer player = new SoundPreviewPlayer();
 
 	private String query = "";
@@ -69,6 +75,9 @@ public class SoundStudioScreen extends StudioScreen {
 		this.allowCustomId = allowCustomId;
 		this.onPick = onPick;
 		this.sounds = given instanceof Choices.SoundList list ? list.sounds() : null;
+		this.range = Sounds.range(selectedId);
+		this.ranged = range != null || given instanceof Choices.SoundList list && list.ranged;
+		String selected = Sounds.plain(selectedId);
 		// the given options, plus sounds only resource packs define
 		List<RegistrySearchList.Entry> all = new ArrayList<>(given);
 		Set<String> ids = new HashSet<>();
@@ -78,9 +87,11 @@ public class SoundStudioScreen extends StudioScreen {
 		for (Identifier id : extra) {
 			if (ids.add(id.toString())) all.add(RegistrySearchList.Entry.of(id.toString(), id.getPath() + "  (resource pack)"));
 		}
+		// a sound of a pack that isn't loaded
+		if (sounds == null && selected.contains(":") && !ids.contains(selected)) all.add(RegistrySearchList.Entry.of(selected, Choices.shortId(selected) + "  (not loaded)"));
 		this.entries = all;
 		for (var e : all) {
-			if (e.id().equals(selectedId)) {
+			if (e.id().equals(selected)) {
 				select(e, false);
 				break;
 			}
@@ -157,7 +168,7 @@ public class SoundStudioScreen extends StudioScreen {
 		// left: search + list
 		RegistrySearchList.SearchEditBox search = new RegistrySearchList.SearchEditBox(this.font, leftX, contentY, leftW, 18, Component.literal("Search"));
 		search.setMaxLength(256);
-		search.setHint(Component.literal(sounds != null ? "Search…" : "Search sounds…").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+		de.cubenation.itemstudio.ui.FormBuilder.hint(search, sounds != null ? "Search…" : "Search sounds…");
 		search.setValue(query);
 		int listY = contentY + 22;
 		int listH = contentH - 22 - (allowCustomId ? 22 : 0);
@@ -219,7 +230,9 @@ public class SoundStudioScreen extends StudioScreen {
 			y += 20;
 		}
 		y += 12;
-		int waveH = Math.max(50, Math.min(110, contentH - (y - contentY) - 80));
+		int room = contentH - (y - contentY) - (ranged ? 86 : 80);
+		pitchNote = !ranged || room >= 36;
+		int waveH = Math.max(ranged ? 36 : 50, Math.min(110, pitchNote ? room : room + 14));
 		wave = new Waveform(rightX, y, rightW, waveH, player, () -> clip, () -> loading != null ? "Decoding…" : loadError != null ? "No waveform" : "");
 		this.addRenderableWidget(wave);
 		y += waveH + 16;
@@ -240,16 +253,31 @@ public class SoundStudioScreen extends StudioScreen {
 			.withTooltipText("Forward 1 second (→, Shift: 5 s)"));
 		bx += stepW + 6;
 		FormBuilder form = new FormBuilder(this.font, this::addRenderableWidget, bx, y, Math.min(170, rightX + rightW - bx), 40);
-		form.number("Pitch", "Preview only: plays faster and higher (2) or slower and deeper (0.5), like a pitch in sounds.json "
-			+ "or a /playsound pitch. The item stores just the sound id.", pitch, 0.5, 2, 0.05, false, v -> {
+		form.number("Pitch", "Plays faster and higher (2) or slower and deeper (0.5), the same as the pitch of /playsound or in sounds.json.", pitch, 0.5, 2, 0.05, false, v -> {
 			pitch = (float) v;
 			if (variant < variants.size()) player.setPitch(pitch * variants.get(variant).pitch());
 		});
+		if (ranged && current.id().contains(":")) {
+			FormBuilder below = new FormBuilder(this.font, this::addRenderableWidget, rightX + 4, y + (pitchNote ? 47 : 34), 230, 90); // wide enough for one row
+			EditBox[] box = {null};
+			box[0] = below.text("Range (blocks)", "Only players within this distance hear the sound. Empty = normal (16 blocks).\nA larger range doesn't make it louder: most sounds fade out within 16 blocks. "
+				+ "It only helps for stereo sounds and those that reach further by themselves.", range == null ? "" : FormBuilder.fmt(range, false), "normal", 8, t -> {
+				Float parsed = Sounds.parseRange(t);
+				boolean ok = parsed != null || t.isBlank();
+				if (box[0] != null) box[0].setTextColor(ok ? 0xFFE0E0E0 : COL_ERROR);
+				if (ok) range = parsed;
+			});
+			box[0].setWidth(Math.min(110, rightW - 8 - 96));
+		}
 	}
 
 	private RegistrySearchList list;
 
 	private void pick(RegistrySearchList.Entry e) {
+		// "None" has no range
+		if (range != null && e.id().contains(":")) {
+			e = new RegistrySearchList.Entry(Sounds.withRange(e.id(), range), e.displayName(), e.icon(), e.colorDot(), e.searchBlob(), e.note());
+		}
 		if (onPick != null) onPick.accept(e);
 		onClose();
 	}
@@ -342,8 +370,8 @@ public class SoundStudioScreen extends StudioScreen {
 				g.text(this.font, "No sound file behind this id (silent, or unknown to this client).", rightX + 4, vy + 2, COL_MUTED);
 			} else if (variant < variants.size()) {
 				SoundClips.Variant v = variants.get(variant);
-				String info = v.file().getPath().replaceFirst("^sounds/", "") + (variants.size() > 1 ? "  ·  " + (variant + 1) + "/" + variants.size() + ", weight " + v.weight() : "")
-					+ (v.volume() != 1f ? "  ·  vol " + fmt(v.volume()) : "") + (v.pitch() != 1f ? "  ·  pitch " + fmt(v.pitch()) : "");
+				String info = v.file().getPath().replaceFirst("^sounds/", "") + (variants.size() > 1 ? "  ·  " + (variant + 1) + "/" + variants.size() + ", " + Math.round(100f * v.weight() / Math.max(1, variants.stream().mapToInt(SoundClips.Variant::weight).sum())) + " % chance" : "")
+					+ (v.volume() != 1f ? "  ·  volume " + fmt(v.volume()) : "") + (v.pitch() != 1f ? "  ·  pitch " + fmt(v.pitch()) : "");
 				g.text(this.font, FormBuilder.cut(this.font, info, rightW - 8), rightX + 4, vy + 1, COL_MUTED);
 			}
 		}
@@ -360,11 +388,13 @@ public class SoundStudioScreen extends StudioScreen {
 				+ (pitch != 1f ? "  ·  at pitch " + fmt(pitch) + ": " + Waveform.time(player.duration() / pitch) : "")
 				+ (clip.channels == 1 ? "  ·  mono" : "  ·  stereo") + "  ·  " + clip.sampleRate + " Hz";
 			g.text(this.font, FormBuilder.cut(this.font, status, rightW - 8), rightX + 4, wave.getY() + wave.getHeight() + 4, loadError != null ? 0xFFFBBF24 : COL_MUTED);
+			// below the pitch field; stands out once a pitch is set
+			if (pitchNote) g.text(this.font, FormBuilder.cut(this.font, "Pitch: only for listening, not saved", rightW - 8), rightX + 4, playBtn.getY() + 35, pitch != 1f ? 0xFFFBBF24 : COL_MUTED);
 		}
 	}
 
 	private static String fmt(double d) {
-		return String.format(Locale.ROOT, d == Math.floor(d) ? "%.0f" : "%.2f", d).replaceAll("0+$", "").replaceAll("\\.$", "");
+		return d == Math.floor(d) ? String.format(Locale.ROOT, "%.0f", d) : String.format(Locale.ROOT, "%.2f", d).replaceAll("0+$", "").replaceAll("\\.$", "");
 	}
 
 }

@@ -282,7 +282,7 @@ public class NbtStudioScreen extends StudioScreen {
 		});
 
 		EditBox searchBox = new EditBox(this.font, leftX + 6, leftY + 6, leftW - 12, 17, Component.literal("Search"));
-		searchBox.setHint(Component.literal("Filter keys / values…"));
+		FormBuilder.hint(searchBox, "Filter keys / values…");
 		searchBox.setTooltip(Tooltip.create(Component.literal("Show only entries whose key or value contains this text (their parents stay visible)")));
 		searchBox.setValue(searchQuery);
 		searchBox.setResponder(q -> {

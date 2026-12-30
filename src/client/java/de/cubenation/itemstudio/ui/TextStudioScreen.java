@@ -97,14 +97,13 @@ public class TextStudioScreen extends Screen {
 	}
 
 	private static final String[][] CLICK_ACTIONS = {
-		{"Off", "none"},
-		{"Run", "run_command"},
-		{"Suggest", "suggest_command"},
-		{"URL", "open_url"},
-		{"Copy", "copy_to_clipboard"},
-		{"Page", "change_page"},
-		{"Dialog", "show_dialog"},
-		{"Custom", "custom"}
+		{"Run command", "run_command"},
+		{"Suggest text", "suggest_command"},
+		{"Open link", "open_url"},
+		{"Copy text", "copy_to_clipboard"},
+		{"Turn to page", "change_page"},
+		{"Show dialog", "show_dialog"},
+		{"Custom (plugins)", "custom"}
 	};
 
 	/**
@@ -123,10 +122,6 @@ public class TextStudioScreen extends Screen {
 		{"Player head", "<head:Notch> <yellow>Notch</yellow>"}
 	};
 	private static final int TEMPLATE_SEED_VERSION = 2;
-	private static final String[] KEYBIND_PRESETS = {
-		"key.jump", "key.use", "key.attack", "key.inventory", "key.sneak", "key.sprint"
-	};
-
 	private static final int LINE_HEIGHT = 14;
 
 	private enum PopoverKind {
@@ -263,6 +258,10 @@ public class TextStudioScreen extends Screen {
 	private double dragStartY = 0;
 	private boolean dragThresholdPassed = false;
 	private double canvasScrollY = 0;
+	/** The caret the canvas was last scrolled to; -1 = leave the scroll as it is. */
+	private int shownCursor = -1;
+	/** Where up and down aim in every line, valid while the caret is still where the last of them put it. */
+	private int goalX, goalCursor = -1;
 	private int canvasContentH = LINE_HEIGHT;
 	private int hoveredTokenIdx = -1;
 	private int hoveredSwatchIdx = -1;
@@ -365,6 +364,7 @@ public class TextStudioScreen extends Screen {
 		draggingSelection = false;
 		clearExportSelection();
 		canvasScrollY = 0;
+		shownCursor = -1;
 		exportScrollY = 0;
 		this.init();
 	}
@@ -1126,7 +1126,7 @@ public class TextStudioScreen extends Screen {
 		// Item custom_name/lore render italic by default; one root-level italic:false keeps them upright
 		// without tagging every segment. Explicitly italic segments still override it.
 		if (caps.itemText()) {
-			return Component.empty().withStyle(st -> st.withItalic(false)).append(doc.toComponent());
+			return MiniMessageParser.unwrap(Component.empty().withStyle(st -> st.withItalic(false)).append(doc.toComponent()));
 		}
 		return doc.toComponent();
 	}
@@ -1369,7 +1369,7 @@ public class TextStudioScreen extends Screen {
 
 				pickerHexBox = new EditBox(this.font, popX + 10, popY + 112, 74, 16, Component.literal("Hex"));
 				pickerHexBox.setMaxLength(7);
-				pickerHexBox.setHint(Component.literal("#RRGGBB"));
+				FormBuilder.hint(pickerHexBox, "#RRGGBB");
 				pickerHexBox.setValue(ColorListEditor.hex(picker.rgb()));
 				pickerHexBox.setResponder(v -> {
 					if (suppressPickerHex) return;
@@ -1531,7 +1531,7 @@ public class TextStudioScreen extends Screen {
 
 				EditBox shBox = new EditBox(this.font, popX + 10, popY + 46, 126, 16, Component.literal("Shadow"));
 				shBox.setMaxLength(10);
-				shBox.setHint(Component.literal("#AARRGGBB"));
+				FormBuilder.hint(shBox, "#AARRGGBB");
 				shBox.setValue(draftShadowHex);
 				shBox.setResponder(v -> {
 					draftShadowHex = v.trim();
@@ -1556,13 +1556,13 @@ public class TextStudioScreen extends Screen {
 			}
 			case KEYBIND -> {
 				popW = 266;
-				popH = 84;
+				popH = 68;
 				popX = clampPopoverX(centerX - popW / 2, popW);
 				popY = topY;
 
 				EditBox keyBox = new EditBox(this.font, popX + 10, popY + 22, 176, 16, Component.literal("Keybind"));
 				keyBox.setMaxLength(128);
-				keyBox.setHint(Component.literal("key.jump"));
+				FormBuilder.hint(keyBox, "key.jump");
 				keyBox.setValue(draftKeybind);
 				keyBox.setResponder(v -> draftKeybind = v.trim());
 				this.addRenderableWidget(keyBox);
@@ -1580,24 +1580,11 @@ public class TextStudioScreen extends Screen {
 					}, COL_OK).withTooltipText("Insert keybind token at the cursor")
 				);
 
-				int px = popX + 10;
-				int py = popY + 44;
-				for (String preset : KEYBIND_PRESETS) {
-					int pw = this.font.width(preset) + 8;
-					if (px + pw > popX + popW - 10) {
-						px = popX + 10;
-						py += 18;
-					}
-					this.addRenderableWidget(
-						new StyledButton(px, py, pw, 15, Component.literal(preset), () -> {
-							draftKeybind = preset;
-							doc.insertKeybind(preset);
-							showToast("Inserted <key:" + preset + ">");
-							closePopover();
-						}).withTooltipText("Insert " + preset)
-					);
-					px += pw + 3;
-				}
+				this.addRenderableWidget(FormBuilder.actionDropdown(this.font, popX + 10, popY + 42, popW - 20, "key", keyEntries(), "Choose key\u2026", false, e -> {
+					doc.insertKeybind(e.id());
+					showToast("Inserted <key:" + e.id() + ">");
+					activePopover = PopoverKind.NONE;
+				}).withTooltipText("Insert one of the keys of the game. Everyone sees the key they have set for it."));
 				addPopoverCloseBtn();
 			}
 			case HOVER -> {
@@ -1620,7 +1607,7 @@ public class TextStudioScreen extends Screen {
 					case "item" -> {
 						EditBox itemBox = new EditBox(this.font, popX + 10, popY + 40, popW - 20, 16, Component.literal("Item"));
 						itemBox.setMaxLength(2048);
-						itemBox.setHint(Component.literal("minecraft:diamond_sword[enchantments={sharpness:5}] 1"));
+						FormBuilder.hint(itemBox, "minecraft:diamond_sword[enchantments={sharpness:5}] 1");
 						itemBox.setValue(draftHoverItem);
 						itemBox.setResponder(v -> draftHoverItem = v);
 						this.addRenderableWidget(itemBox);
@@ -1656,31 +1643,26 @@ public class TextStudioScreen extends Screen {
 						int uuidW = popW - 20 - typeW - nameW - 8;
 						EditBox typeBox = new EditBox(this.font, popX + 10, popY + 40, typeW, 16, Component.literal("Type"));
 						typeBox.setMaxLength(128);
-						typeBox.setHint(Component.literal("minecraft:zombie"));
+						FormBuilder.hint(typeBox, "minecraft:zombie");
 						typeBox.setValue(draftEntType);
 						typeBox.setResponder(v -> draftEntType = v.trim());
 						this.addRenderableWidget(typeBox);
 						this.setFocused(typeBox);
 						EditBox uuidBox = new EditBox(this.font, popX + 14 + typeW, popY + 40, uuidW, 16, Component.literal("UUID"));
 						uuidBox.setMaxLength(36);
-						uuidBox.setHint(Component.literal("UUID (optional)"));
+						FormBuilder.hint(uuidBox, "UUID (optional)");
 						uuidBox.setValue(draftEntUuid);
 						uuidBox.setResponder(v -> draftEntUuid = v.trim());
 						this.addRenderableWidget(uuidBox);
 						EditBox nameBox = new EditBox(this.font, popX + popW - 10 - nameW, popY + 40, nameW, 16, Component.literal("Name"));
 						nameBox.setMaxLength(256);
-						nameBox.setHint(Component.literal("Name (optional)"));
+						FormBuilder.hint(nameBox, "Name (optional)");
 						nameBox.setValue(draftEntName);
 						nameBox.setResponder(v -> draftEntName = v);
 						this.addRenderableWidget(nameBox);
 
-						List<de.cubenation.itemstudio.editor.RegistrySearchList.Entry> types = new ArrayList<>();
-						for (var key : net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.keySet()) {
-							types.add(de.cubenation.itemstudio.editor.RegistrySearchList.Entry.of(key.toString(), key.toString()));
-						}
-						types.sort(java.util.Comparator.comparing(de.cubenation.itemstudio.editor.RegistrySearchList.Entry::id));
 						this.addRenderableWidget(new StyledButton(popX + 10, popY + 60, 44, 15, Component.literal("Type\u2026"), () ->
-							PickerScreen.open("Select entity type", "Search\u2026", types, draftEntType, true, e -> draftEntType = e.id()))
+							PickerScreen.open("Select entity type", "Search\u2026", EntityDataStudioScreen.entityTypeEntries(), draftEntType, true, e -> draftEntType = e.id()))
 							.withTooltipText("Choose the entity type"));
 						this.addRenderableWidget(new StyledButton(popX + 58, popY + 60, 28, 15, Component.literal("\u263a\u25be"), () ->
 							PickerScreen.open("Select player", "Name\u2026", onlinePlayerEntries(), null, false, e -> {
@@ -1697,7 +1679,7 @@ public class TextStudioScreen extends Screen {
 					default -> {
 						EditBox hoverBox = new EditBox(this.font, popX + 10, popY + 40, popW - 20, 16, Component.literal("Hover"));
 						hoverBox.setMaxLength(1024);
-						hoverBox.setHint(Component.literal("Hover text (MiniMessage supported, e.g. <gold>Click me!)"));
+						FormBuilder.hint(hoverBox, "Hover text (MiniMessage supported, e.g. <gold>Click me!)");
 						hoverBox.setValue(draftHoverText);
 						hoverBox.setResponder(v -> draftHoverText = v);
 						this.addRenderableWidget(hoverBox);
@@ -1731,28 +1713,20 @@ public class TextStudioScreen extends Screen {
 				popX = clampPopoverX(panelX + panelW - popW - 12, popW);
 				popY = topY;
 
-				int ax = popX + 10;
+				List<de.cubenation.itemstudio.editor.RegistrySearchList.Entry> clicks = new ArrayList<>();
+				String clickName = "Choose action\u2026";
 				for (String[] act : CLICK_ACTIONS) {
-					int aw = Math.max(26, this.font.width(act[0]) + 8);
-					this.addRenderableWidget(
-						new StyledButton(ax, popY + 20, aw, 16, Component.literal(act[0]), () -> {
-							draftClickAction = act[1];
-							if ("none".equals(act[1])) {
-								applyTargetStyle(st -> st.withClick("none", ""));
-								closePopover();
-							} else {
-								this.init();
-							}
-						}).setHighlighted(act[1].equals(draftClickAction))
-							.withTooltipText(clickActionHelp(act[1]))
-					);
-					ax += aw + 3;
+					clicks.add(de.cubenation.itemstudio.editor.RegistrySearchList.Entry.of(act[1], act[0]));
+					if (act[1].equals(draftClickAction)) clickName = act[0];
 				}
+				this.addRenderableWidget(FormBuilder.dropdownButton(this.font, popX + 10, popY + 19, Math.min(170, popW - 20), "click action", clicks,
+					draftClickAction, clickName, false, e -> draftClickAction = e.id())
+					.withTooltipText("none".equals(draftClickAction) ? "What a click on the text does" : clickActionHelp(draftClickAction)));
 
 				boolean dialog = "show_dialog".equals(draftClickAction);
 				EditBox valBox = new EditBox(this.font, popX + 10, popY + 40, popW - 20 - (dialog ? 20 : 0), 16, Component.literal("ClickValue"));
 				valBox.setMaxLength(1024);
-				valBox.setHint(Component.literal(clickValueHint(draftClickAction)));
+				FormBuilder.hint(valBox, clickValueHint(draftClickAction));
 				valBox.setValue(draftClickValue);
 				valBox.setResponder(v -> draftClickValue = v);
 				this.addRenderableWidget(valBox);
@@ -1771,7 +1745,7 @@ public class TextStudioScreen extends Screen {
 
 				EditBox insBox = new EditBox(this.font, popX + 104, popY + 60, popW - 114, 16, Component.literal("Insertion"));
 				insBox.setMaxLength(256);
-				insBox.setHint(Component.literal("Text put into the chat input (optional)"));
+				FormBuilder.hint(insBox, "Text put into the chat input (optional)");
 				insBox.setValue(draftInsertion);
 				insBox.setResponder(v -> draftInsertion = v);
 				this.addRenderableWidget(insBox);
@@ -1822,7 +1796,7 @@ public class TextStudioScreen extends Screen {
 
 				EditBox targetBox = new EditBox(this.font, popX + 10, popY + 22, 82, 16, Component.literal("Target"));
 				targetBox.setMaxLength(64);
-				targetBox.setHint(Component.literal("@s / Player"));
+				FormBuilder.hint(targetBox, "@s / Player");
 				targetBox.setValue(draftScoreTarget);
 				targetBox.setResponder(v -> draftScoreTarget = v.trim());
 				this.addRenderableWidget(targetBox);
@@ -1830,7 +1804,7 @@ public class TextStudioScreen extends Screen {
 
 				EditBox objBox = new EditBox(this.font, popX + 98, popY + 22, 94, 16, Component.literal("Objective"));
 				objBox.setMaxLength(64);
-				objBox.setHint(Component.literal("kills"));
+				FormBuilder.hint(objBox, "kills");
 				objBox.setValue(draftScoreObj);
 				objBox.setResponder(v -> draftScoreObj = v.trim());
 				this.addRenderableWidget(objBox);
@@ -1852,7 +1826,7 @@ public class TextStudioScreen extends Screen {
 
 				EditBox selBox = new EditBox(this.font, popX + 10, popY + 22, 182, 16, Component.literal("Selector"));
 				selBox.setMaxLength(128);
-				selBox.setHint(Component.literal("@p / @s / @e[limit=1]"));
+				FormBuilder.hint(selBox, "@p / @s / @e[limit=1]");
 				selBox.setValue(draftSelector);
 				selBox.setResponder(v -> draftSelector = v.trim());
 				this.addRenderableWidget(selBox);
@@ -1875,7 +1849,7 @@ public class TextStudioScreen extends Screen {
 
 				EditBox transBox = new EditBox(this.font, popX + 10, popY + 22, popW - 86, 16, Component.literal("Key"));
 				transBox.setMaxLength(256);
-				transBox.setHint(Component.literal("item.minecraft.diamond"));
+				FormBuilder.hint(transBox, "item.minecraft.diamond");
 				transBox.setValue(draftTransKey);
 				transBox.setResponder(v -> draftTransKey = v.trim());
 				this.addRenderableWidget(transBox);
@@ -1883,14 +1857,14 @@ public class TextStudioScreen extends Screen {
 
 				EditBox fbBox = new EditBox(this.font, popX + 10, popY + 42, popW - 20, 16, Component.literal("Fallback"));
 				fbBox.setMaxLength(512);
-				fbBox.setHint(Component.literal("Fallback if the key is unknown (optional)"));
+				FormBuilder.hint(fbBox, "Fallback if the key is unknown (optional)");
 				fbBox.setValue(draftTransFallback);
 				fbBox.setResponder(v -> draftTransFallback = v);
 				this.addRenderableWidget(fbBox);
 
 				EditBox argBox = new EditBox(this.font, popX + 10, popY + 62, popW - 20, 16, Component.literal("Args"));
 				argBox.setMaxLength(1024);
-				argBox.setHint(Component.literal("Arguments %s, separated by |  (MiniMessage, e.g. <gold>Steve|3)"));
+				FormBuilder.hint(argBox, "Arguments %s, separated by |  (MiniMessage, e.g. <gold>Steve|3)");
 				argBox.setValue(draftTransArgs);
 				argBox.setResponder(v -> draftTransArgs = v);
 				this.addRenderableWidget(argBox);
@@ -1921,7 +1895,7 @@ public class TextStudioScreen extends Screen {
 
 				EditBox nameBox = new EditBox(this.font, popX + 10, popY + 22, 118, 16, Component.literal("Player"));
 				nameBox.setMaxLength(36);
-				nameBox.setHint(Component.literal("Name or UUID"));
+				FormBuilder.hint(nameBox, "Name or UUID");
 				nameBox.setValue(draftHeadPlayer);
 				nameBox.setResponder(v -> draftHeadPlayer = v.trim());
 				this.addRenderableWidget(nameBox);
@@ -2009,7 +1983,7 @@ public class TextStudioScreen extends Screen {
 				int by = popY + popH - 22;
 				EditBox nameBox = new EditBox(this.font, popX + 10, by, popW - 20 - 96, 16, Component.literal("Name"));
 				nameBox.setMaxLength(48);
-				nameBox.setHint(Component.literal("Name for a new template"));
+				FormBuilder.hint(nameBox, "Name for a new template");
 				nameBox.setValue(draftTemplateName);
 				nameBox.setResponder(v -> draftTemplateName = v);
 				this.addRenderableWidget(nameBox);
@@ -2147,6 +2121,17 @@ public class TextStudioScreen extends Screen {
 			case "entity" -> draftEntType.isBlank() ? "" : draftEntType.trim() + "|" + draftEntUuid.trim() + "|" + draftEntName;
 			default -> draftHoverText;
 		};
+	}
+
+	/** The keys of the game and of mods, named as in the controls. Names that are no id (mods without a lang key) mean nothing to others. */
+	private static List<de.cubenation.itemstudio.editor.RegistrySearchList.Entry> keyEntries() {
+		List<de.cubenation.itemstudio.editor.RegistrySearchList.Entry> out = new ArrayList<>();
+		for (var key : net.minecraft.client.Minecraft.getInstance().options.keyMappings) {
+			if (key.getName().contains(" ")) continue;
+			out.add(de.cubenation.itemstudio.editor.RegistrySearchList.Entry.of(key.getName(),
+				Component.translatable(key.getName()).getString() + " (" + key.getTranslatedKeyMessage().getString() + ")"));
+		}
+		return out;
 	}
 
 	private static String clickActionHelp(String action) {
@@ -2846,6 +2831,10 @@ public class TextStudioScreen extends Screen {
 		}
 		lineLayouts.add(new LineLayout(lineIdx, cy, lineStartTok, tokens.size(), cx));
 		canvasContentH = (lineIdx + 1) * LINE_HEIGHT + 8;
+		if (doc.getCursor() != shownCursor) {
+			if (shownCursor >= 0) scrollTo(computeCaretPixelPos(doc.getCursor(), startX, viewY - (int) canvasScrollY)[1], viewY, viewH);
+			shownCursor = doc.getCursor();
+		}
 
 		graphics.enableScissor(canvasX + 2, canvasY + 20, canvasX + canvasW - 2, canvasY + canvasH - 2);
 
@@ -2916,6 +2905,38 @@ public class TextStudioScreen extends Screen {
 			int thumbY = sbY + (int) ((canvasScrollY / maxScroll) * (sbH - thumbH));
 			graphics.fill(sbX, thumbY, sbX + 3, thumbY + thumbH, 0xAA60A5FA);
 		}
+	}
+
+	/** Scrolls so that the line at this y is visible, from the next frame on. */
+	private void scrollTo(int lineY, int viewY, int viewH) {
+		if (lineY < viewY) canvasScrollY -= viewY - lineY;
+		else if (lineY + LINE_HEIGHT > viewY + viewH) canvasScrollY += lineY + LINE_HEIGHT - viewY - viewH;
+	}
+
+	/** The line as shown (long ones wrap) with the caret, or -1 before the text was drawn. */
+	private int caretLine() {
+		int cursor = doc.getCursor();
+		for (int i = lineLayouts.size() - 1; i >= 0; i--) if (cursor >= lineLayouts.get(i).startTokenIdx()) return i;
+		return -1;
+	}
+
+	/** The last place of the caret in a line; at the end of a wrapped one it would be shown in the next line. */
+	private int endOfLine(int line) {
+		LineLayout l = lineLayouts.get(line);
+		return line == lineLayouts.size() - 1 ? doc.size() : Math.max(l.startTokenIdx(), l.endTokenIdx() - 1);
+	}
+
+	/** Up (-1) and down (1): to the nearest place in the next line; past the first and the last line to the start and the end. */
+	private void moveCaretVertically(int direction, boolean select) {
+		int line = caretLine(), target = line + direction;
+		if (line < 0 || target < 0 || target >= lineLayouts.size()) {
+			doc.setCursor(direction < 0 ? 0 : doc.size(), select);
+			return;
+		}
+		if (doc.getCursor() != goalCursor) goalX = computeCaretPixelPos(doc.getCursor(), canvasX + 10, 0)[0];
+		LineLayout to = lineLayouts.get(target);
+		doc.setCursor(Math.min(hitTestCursorPos(goalX, to.y() + 5.0), endOfLine(target)), select);
+		goalCursor = doc.getCursor();
 	}
 
 	private int[] computeCaretPixelPos(int cursorIdx, int defaultX, int defaultY) {
@@ -3520,13 +3541,22 @@ public class TextStudioScreen extends Screen {
 				this.init();
 				return true;
 			}
+			case InputConstants.KEYCODE_UP, InputConstants.KEYCODE_DOWN -> {
+				moveCaretVertically(event.shortcutKey() == InputConstants.KEYCODE_UP ? -1 : 1, event.hasShiftDown());
+				this.init();
+				return true;
+			}
 			case InputConstants.KEYCODE_HOME -> {
-				doc.moveCursorHome(event.hasShiftDown());
+				int line = caretLine();
+				if (event.hasControlDownWithQuirk() || line < 0) doc.moveCursorHome(event.hasShiftDown());
+				else doc.setCursor(lineLayouts.get(line).startTokenIdx(), event.hasShiftDown());
 				this.init();
 				return true;
 			}
 			case InputConstants.KEYCODE_END -> {
-				doc.moveCursorEnd(event.hasShiftDown());
+				int line = caretLine();
+				if (event.hasControlDownWithQuirk() || line < 0) doc.moveCursorEnd(event.hasShiftDown());
+				else doc.setCursor(endOfLine(line), event.hasShiftDown());
 				this.init();
 				return true;
 			}

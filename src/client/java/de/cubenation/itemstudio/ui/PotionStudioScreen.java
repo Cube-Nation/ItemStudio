@@ -117,14 +117,18 @@ public class PotionStudioScreen extends StudioScreen {
 		list.place(x, listY, w, listH);
 
 		int by = listY + listH + 4;
-		this.addRenderableWidget(FormBuilder.actionDropdown(this.font, x, by, w, "status effect to add", Choices.mobEffects(), "+ Add custom effect", false, e -> {
-			Holder<MobEffect> h = effectHolder(e.id());
-			if (h != null) {
-				effects.add(new MobEffectInstance(h, 3600, 0));
-				selectedRow = effects.size();
-				list.scrollToEnd();
-			}
-		}).withTooltipText("Add a custom effect. Custom effects are applied in addition to the base potion's effects."));
+		this.addRenderableWidget(FormBuilder.severalDropdown(this.font, x, by, w, "Choose custom effects", Choices.mobEffects(), "Choose custom effects…",
+			effects.stream().map(e -> Choices.id(e.getEffect())).toList(), null, ids -> {
+				List<MobEffectInstance> next = Several.merge(effects, e -> Choices.id(e.getEffect()), ids, id -> {
+					Holder<MobEffect> h = effectHolder(id);
+					return h == null ? null : new MobEffectInstance(h, 3600, 0);
+				});
+				boolean added = !next.isEmpty() && !effects.contains(next.getLast());
+				effects.clear();
+				effects.addAll(next);
+				selectedRow = added ? effects.size() : effects.isEmpty() ? SETTINGS_ROW : Math.min(selectedRow, effects.size());
+				if (added) list.scrollToEnd();
+			}).withTooltipText("Choose custom effects. They are applied in addition to the base potion's effects."));
 
 		int sel = selectedEffect();
 		boolean has = sel >= 0;
@@ -173,7 +177,7 @@ public class PotionStudioScreen extends StudioScreen {
 		if (effectsOnly) {
 			FormBuilder info = new FormBuilder(this.font, add, rightX + 6, rightY + 6 - scroll, rightW - 12);
 			info.heading("Effects");
-			info.note("Add effects with \"+ Add custom effect\" and select one in the list to edit its level, duration and particles.");
+			info.note("Add effects with \"Choose custom effects…\" and select one in the list to edit its level, duration and particles.");
 			return info.y();
 		}
 		int x = rightX + 6;
@@ -282,7 +286,7 @@ public class PotionStudioScreen extends StudioScreen {
 				eff.getDisplayName().getString() + " colour  " + ColorListEditor.hex(rgb), rgb));
 		}
 		effectColors.sort((a, b) -> a.displayName().compareToIgnoreCase(b.displayName()));
-		out.addAll(ColorListEditor.dyeOptions());
+		out.addAll(ColorListEditor.dyeOptions(net.minecraft.world.item.DyeColor::getFireworkColor));
 		for (RegistrySearchList.Entry e : effectColors) {
 			if (out.stream().noneMatch(o -> o.id().equals(e.id()))) out.add(e);
 		}
@@ -321,7 +325,7 @@ public class PotionStudioScreen extends StudioScreen {
 			v -> updateEffect(i -> copy(i.getEffect(), i.getDuration(), i.getAmplifier(), i.isAmbient(), v, i.showIcon())));
 		form.toggle("Ambient (faint)", "Makes particles translucent, like beacon effects.", inst.isAmbient(),
 			v -> updateEffect(i -> copy(i.getEffect(), i.getDuration(), i.getAmplifier(), v, i.isVisible(), i.showIcon())));
-		form.toggle("Show HUD icon", "Show the effect icon in the top-right corner of the screen.", inst.showIcon(),
+		form.toggle("Show icon", "Show the effect icon in the top-right corner of the screen.", inst.showIcon(),
 			v -> updateEffect(i -> copy(i.getEffect(), i.getDuration(), i.getAmplifier(), i.isAmbient(), i.isVisible(), v)));
 		return form.y();
 	}

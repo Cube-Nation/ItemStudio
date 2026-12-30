@@ -41,7 +41,7 @@ final class FolderLook {
 		letters = new EditBox(font, x + 74, y + 18, 28, 14, Component.literal("Letters"));
 		letters.setMaxLength(4);
 		letters.setValue(folder.letters);
-		letters.setHint(Component.literal(folder.letters()));
+		de.cubenation.itemstudio.ui.FormBuilder.hint(letters, folder.letters());
 	}
 
 	/** Color of the folder's face. */

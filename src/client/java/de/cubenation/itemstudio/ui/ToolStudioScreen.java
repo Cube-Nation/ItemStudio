@@ -38,6 +38,7 @@ public class ToolStudioScreen extends StudioScreen {
 	private int selected;
 	private final HolderSetEditor<Block> blocksEditor = new HolderSetEditor<>(Registries.BLOCK, "block");
 
+	private final Column general = new Column();
 	private final Column details = new Column();
 	private final RowList list = addList(new RuleList());
 
@@ -63,52 +64,51 @@ public class ToolStudioScreen extends StudioScreen {
 			onClose();
 		});
 
-		buildLeftPane();
+		general.build(leftX, leftY, leftW, leftH, 0, this::buildLeftPane);
 		details.build(rightX, rightY, rightW, rightH, selected, this::buildDetails);
 	}
 
 	// ---------------------------------------------------------------- left pane
 
-	private void buildLeftPane() {
+	/** @return the y where the content ended */
+	private int buildLeftPane(Consumer<AbstractWidget> add, int scroll) {
 		int x = leftX + 8;
 		int w = leftW - 16;
-		FormBuilder form = new FormBuilder(this.font, this::addRenderableWidget, x, leftY + 8, w, Math.min(110, w / 2));
+		FormBuilder form = new FormBuilder(this.font, add, x, leftY + 8 - scroll, w, Math.min(110, w / 2));
 		form.heading("General");
-		form.number("Default speed", "Mining speed for blocks that no rule matches. 1 = like an empty hand. "
+		form.number("Default mining speed", "Mining speed for blocks that no rule matches. 1 = like an empty hand. "
 				+ "Vanilla tools: wood 2, stone 4, iron 6, diamond 8, netherite 9, gold 12.",
 			defaultMiningSpeed, 0, 1024, 0.5, false, v -> defaultMiningSpeed = (float) v);
-		form.number("Durability per block", "Durability lost for every block mined (only blocks that take time to break). "
+		form.number("Damage per block", "Durability lost for every block mined (only blocks that take time to break). "
 				+ "Tools: 1, swords: 2, 0 = never wears out from mining.",
 			damagePerBlock, 0, Integer.MAX_VALUE, 1, true, v -> damagePerBlock = (int) v);
-		form.toggle("Break in Creative", "Whether a Creative-mode player can break blocks while holding this item. "
+		form.toggle("Destroy in Creative", "Whether a Creative-mode player can break blocks while holding this item. "
 			+ "Swords, tridents and maces turn this off.", canDestroyInCreative, v -> canDestroyInCreative = v);
 		form.gap(2);
 		form.heading("Rules (first matching rule wins)");
 
 		int listY = form.y();
-		int listH = Math.max(ROW_H * 2, leftY + leftH - listY - 52);
-		list.place(x, listY, w, listH);
+		int listH = Math.max(ROW_H * 2, leftY + leftH - (listY + scroll) - 56);
+		list.place(x, listY, w, listH, leftY + 1, leftY + leftH - 1);
 
 		int by = listY + listH + 6;
 		int half = (w - 4) / 2;
-		this.addRenderableWidget(FormBuilder.actionDropdown(this.font, x, by, half, "rule preset", presetEntries(), "+ Add rule", false, e -> {
+		add.accept(FormBuilder.actionDropdown(this.font, x, by, half, "rule preset", presetEntries(), "+ Add rule", false, e -> {
 			rules.add(createPreset(e.id()));
 			selected = rules.size() - 1;
-			blocksEditor.resetPage();
 		}).withTooltipText("Add a new rule from a preset; set its blocks on the right"));
 
 		StyledButton remove = new StyledButton(x + half + 4, by, w - half - 4, 18, Component.literal("Remove"), () -> {
 			if (selected >= 0 && selected < rules.size()) {
 				rules.remove(selected);
 				selected = Math.min(selected, rules.size() - 1);
-				blocksEditor.resetPage();
 				this.init();
 			}
 		}, COL_RED).withTooltipText("Remove the selected rule");
 		remove.active = selected >= 0 && selected < rules.size();
-		this.addRenderableWidget(remove);
+		add.accept(remove);
 
-		addMoveButtons(x, by + 22, w, selected, rules.size(), this::move, () -> {
+		addMoveButtons(add, x, by + 22, w, selected, rules.size(), this::move, () -> {
 			if (selected >= 0 && selected < rules.size()) {
 				rules.add(selected + 1, rules.get(selected));
 				selected++;
@@ -116,6 +116,7 @@ public class ToolStudioScreen extends StudioScreen {
 			}
 		}, "Move the selected rule up. Rules are checked top to bottom; the first one whose blocks match is used.",
 			"Move the selected rule down", "Copy the selected rule");
+		return by + 40;
 	}
 
 	private void move(int delta) {
@@ -163,7 +164,7 @@ public class ToolStudioScreen extends StudioScreen {
 			this.init();
 		});
 		if (customSpeed) {
-			form.number("Mining speed", "Speed multiplier for the matched blocks. 1 = hand. "
+			form.number("Speed", "Speed multiplier for the matched blocks. 1 = hand. "
 					+ "Wood 2, stone 4, iron 6, diamond 8, netherite 9, gold 12. Efficiency adds to this.",
 				rule.speed().get(), 0, 1024, 0.5, false, v -> {
 					Tool.Rule r = current();
@@ -185,9 +186,7 @@ public class ToolStudioScreen extends StudioScreen {
 			});
 		form.gap(2);
 		form.heading("Blocks this rule applies to");
-		// page size follows the pane height (independent of the scroll), but always shows at least 3 rows
-		int maxY = Math.max(rightY + rightH - 8 - scroll, form.y() + 126);
-		return blocksEditor.build(this.font, add, registries, x, form.y(), w, maxY, rule.blocks(), set -> {
+		return blocksEditor.build(this.font, add, registries, x, form.y(), w, rule.blocks(), set -> {
 			Tool.Rule r = current();
 			replace(new Tool.Rule(set, r.speed(), r.correctForDrops()));
 		}, this::init);
@@ -250,7 +249,6 @@ public class ToolStudioScreen extends StudioScreen {
 
 		@Override
 		protected void select(int index) {
-			if (index != selected) blocksEditor.resetPage();
 			selected = index;
 		}
 

@@ -79,7 +79,7 @@ public class SaveToLibraryScreen extends PopupScreen {
 		list.place(px + 8, py + 30, pw - 16, rows * ROW + 2);
 		int by = py + ph - 24;
 		box = new EditBox(this.font, px + 9, by + 1, pw - 18 - 58, 16, Component.literal("New folder"));
-		box.setHint(Component.literal("New folder…"));
+		FormBuilder.hint(box, "New folder…");
 		box.setMaxLength(64);
 		box.setValue(name);
 		box.setResponder(v -> {

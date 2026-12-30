@@ -28,6 +28,14 @@ public final class ComponentCodecHelper {
 	private ComponentCodecHelper() {
 	}
 
+	/**
+	 * Components the game only uses for itself (additional_trade_cost, creative_slot_lock, map_post_processing): they can't
+	 * be saved on an item or used in commands, so the mod doesn't show them.
+	 */
+	public static boolean isInternal(DataComponentType<?> type) {
+		return type.codec() == null;
+	}
+
 	public static String getComponentId(DataComponentType<?> type) {
 		Identifier id = BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(type);
 		return id != null ? id.toString() : "unknown";

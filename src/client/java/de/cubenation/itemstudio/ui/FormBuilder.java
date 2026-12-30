@@ -43,11 +43,20 @@ public class FormBuilder {
 		this.x = x;
 		this.y = y;
 		this.width = width;
-		this.stacked = width < 230;
+		// a short label leaves enough room beside it in a narrow form, too
+		this.stacked = width < 230 && width - labelW < 138;
 		this.labelW = stacked ? width : labelW;
 	}
 
 	/** The text, cut with "…" when it is wider than {@code maxWidth}. */
+	/** Sets the text of an empty field, cut to its width: the game would draw it past the edge. */
+	public static void hint(EditBox box, String text) {
+		Font font = net.minecraft.client.Minecraft.getInstance().font;
+		int room = box.getWidth() - 6;
+		if (text.endsWith("…") && font.width(text) > room) text = text.substring(0, text.length() - 1);
+		box.setHint(Component.literal(cut(font, text, room)).withStyle(ChatFormatting.DARK_GRAY));
+	}
+
 	public static String cut(Font font, String text, int maxWidth) {
 		if (font.width(text) <= maxWidth) return text;
 		return font.plainSubstrByWidth(text, Math.max(0, maxWidth - font.width("…"))) + "…";
@@ -114,6 +123,11 @@ public class FormBuilder {
 
 	public FormBuilder note(String text) {
 		return note(text, COL_MUTED);
+	}
+
+	/** The heading of a column, for editors that place their fields as a table. */
+	public static AbstractWidget columnLabel(int x, int y, int w, String text) {
+		return new TextLabel(x, y, w, 10, Component.literal(text), COL_MUTED);
 	}
 
 	/** A note in amber: something does not work as it is set. */
@@ -235,6 +249,41 @@ public class FormBuilder {
 	}
 
 	/**
+	 * Dropdown of presets for a value that can also be typed elsewhere: shows the preset that is set now or "Custom".
+	 * {@code current} = id of that preset, "" for none. Run the result after the value was typed.
+	 */
+	public Runnable presets(String label, String tooltip, List<RegistrySearchList.Entry> options, java.util.function.Supplier<String> current,
+							Consumer<RegistrySearchList.Entry> onPick) {
+		java.util.function.IntSupplier index = () -> {
+			String id = current.get();
+			for (int i = 0; i < options.size(); i++) if (options.get(i).id().equals(id)) return i;
+			return -1;
+		};
+		int cy = beginRow(label, tooltip);
+		int w = controlW();
+		StyledButton btn = new StyledButton(controlX(), cy, w, 18, Component.empty(),
+			() -> PickerScreen.open("Select " + label.toLowerCase(java.util.Locale.ROOT), "Search…", options, current.get(), false, onPick), 0xFF38BDF8)
+			.withDropdownArrow();
+		btn.onWheel(dir -> {
+			int at = index.getAsInt();
+			int next = at + dir;
+			if (at < 0 || next < 0 || next >= options.size()) return;
+			onPick.accept(options.get(next));
+			net.minecraft.client.gui.screens.Screen screen = net.minecraft.client.Minecraft.getInstance().gui.screen();
+			if (screen != null) screen.resize(screen.width, screen.height);
+		});
+		if (tooltip != null) btn.withTooltipText(tooltip);
+		Runnable refresh = () -> {
+			int at = index.getAsInt();
+			btn.setMessage(Component.literal(cut(font, at < 0 ? "Custom" : options.get(at).displayName(), w - 24)));
+		};
+		refresh.run();
+		adder.accept(btn);
+		endRow();
+		return refresh;
+	}
+
+	/**
 	 * Slot field: shows the chosen slots and opens the {@link SlotPickerScreen}. {@code multi} allows several slots;
 	 * {@code allowed} limits the choice (null = all slots).
 	 */
@@ -265,6 +314,13 @@ public class FormBuilder {
 		Component msg = Component.literal(text + (text.length() < label.length() ? "…" : ""));
 		return new StyledButton(x, y, w, 18, msg, () -> PickerScreen.open(
 			"Select " + title, "Search…", options, "", allowCustomId, onPick), 0xFF38BDF8).withDropdownArrow();
+	}
+
+	/** Button for a list: opens a picker in which any number of options can be chosen. See {@link PickerScreen#openSeveral}. */
+	public static StyledButton severalDropdown(Font font, int x, int y, int w, String title, List<RegistrySearchList.Entry> options, String label,
+											   java.util.Collection<String> chosen, java.util.function.Predicate<String> typed, Consumer<java.util.Set<String>> onApply) {
+		return new StyledButton(x, y, w, 18, Component.literal(cut(font, label, Math.max(10, w - 24))),
+			() -> PickerScreen.openSeveral(title, options, chosen, typed, onApply), 0xFF38BDF8).withDropdownArrow();
 	}
 
 	public static StyledButton dropdownButton(Font font, int x, int y, int w, String title, List<RegistrySearchList.Entry> options,
@@ -307,7 +363,7 @@ public class FormBuilder {
 		box.setMaxLength(maxLen);
 		box.setValue(value == null ? "" : value);
 		if (hint != null) {
-			box.setHint(Component.literal(hint).withStyle(ChatFormatting.DARK_GRAY));
+			hint(box, hint);
 		}
 		if (tooltip != null) {
 			box.setTooltip(Tooltip.create(Component.literal(tooltip)));
@@ -332,7 +388,7 @@ public class FormBuilder {
 		EditBox box = new EditBox(font, controlX(), cy, controlW() - 21, 18, Component.literal(label));
 		box.setMaxLength(7);
 		box.setValue(value == null ? "" : ColorListEditor.hex(value));
-		box.setHint(Component.literal(emptyHint == null ? "#RRGGBB" : emptyHint).withStyle(ChatFormatting.DARK_GRAY));
+		hint(box, emptyHint == null ? "#RRGGBB" : emptyHint);
 		if (tooltip != null) box.setTooltip(Tooltip.create(Component.literal(tooltip)));
 		box.setResponder(t -> {
 			Integer rgb = ColorListEditor.parseHex(t);
@@ -360,7 +416,7 @@ public class FormBuilder {
 		box.setMaxLength(maxLen);
 		box.setValue(value == null ? "" : value);
 		if (hint != null) {
-			box.setHint(Component.literal(hint).withStyle(ChatFormatting.DARK_GRAY));
+			hint(box, hint);
 		}
 		if (tooltip != null) {
 			box.setTooltip(Tooltip.create(Component.literal(tooltip)));

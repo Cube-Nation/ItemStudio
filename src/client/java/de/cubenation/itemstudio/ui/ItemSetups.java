@@ -12,11 +12,11 @@ public final class ItemSetups {
 
 	public static List<ItemSetup> all() {
 		return List.of(
-			new GearSetups.Weapon(),
+			new HandItemSetup(HandItemSetup.Kind.WEAPON),
 			new GearSetups.Wearable(),
-			new GearSetups.Tool(),
-			new GearSetups.Shield(),
-			new GearSetups.Spear(),
+			new HandItemSetup(HandItemSetup.Kind.TOOL),
+			new HandItemSetup(HandItemSetup.Kind.SHIELD),
+			new HandItemSetup(HandItemSetup.Kind.SPEAR),
 			new FoodSetups.Edible(),
 			new FoodSetups.Drinkable(),
 			new SpecialSetups.Totem(),

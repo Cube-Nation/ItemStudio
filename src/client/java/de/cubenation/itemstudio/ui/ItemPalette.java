@@ -139,7 +139,7 @@ public final class ItemPalette {
 		} else if (searchTab) {
 			int bx = x + tabW + searchW + libW + 8;
 			box = new EditBox(font, bx, y + 1, trashX - 4 - bx, 13, Component.literal("Search items"));
-			box.setHint(Component.literal("Search by name or id…"));
+			FormBuilder.hint(box, "Search by name or id…");
 			box.setMaxLength(64);
 			box.setValue(query);
 			box.setResponder(v -> {
@@ -234,15 +234,22 @@ public final class ItemPalette {
 	}
 
 	private void filter() {
-		String q = query.trim().toLowerCase(Locale.ROOT);
-		List<ItemStack> out = new ArrayList<>();
-		for (ItemStack s : all()) {
-			if (q.isEmpty() || s.getHoverName().getString().toLowerCase(Locale.ROOT).contains(q)
-				|| BuiltInRegistries.ITEM.getKey(s.getItem()).toString().contains(q.replace(' ', '_'))) {
-				out.add(s);
-			}
+		String q = query.trim();
+		if (q.isEmpty()) {
+			results = new ArrayList<>(all());
+			return;
 		}
-		results = out;
+		record Found(ItemStack stack, int rank) {
+		}
+		List<Found> found = new ArrayList<>();
+		for (ItemStack s : all()) {
+			var id = BuiltInRegistries.ITEM.getKey(s.getItem());
+			int rank = de.cubenation.itemstudio.SearchRank.of(q, s.getHoverName().getString(), id.getPath(), id.toString());
+			if (rank < de.cubenation.itemstudio.SearchRank.NONE) found.add(new Found(s, rank));
+		}
+		// items that fit equally well stay in the order of the creative menu
+		found.sort(java.util.Comparator.comparingInt(Found::rank));
+		results = new ArrayList<>(found.stream().map(Found::stack).toList());
 	}
 
 	/** The creative search tab's items (with potions, enchanted books, …); every item once if that tab can't be built. */

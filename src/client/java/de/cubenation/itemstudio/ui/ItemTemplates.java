@@ -46,8 +46,12 @@ public final class ItemTemplates {
 		return entries(ItemTemplates::isWeapon);
 	}
 
-	public static List<RegistrySearchList.Entry> spears() {
-		return entries(ItemTemplates::isSpear);
+	/** Weapons, tools and shields. */
+	public static List<RegistrySearchList.Entry> handItems() {
+		return entries(item -> {
+			ItemStack s = new ItemStack(item);
+			return isWeapon(item) || s.has(DataComponents.BLOCKS_ATTACKS) || s.is(ItemTags.PICKAXES) || s.is(ItemTags.SHOVELS) || s.is(ItemTags.HOES);
+		});
 	}
 
 	/** Armor pieces for a slot (head, chest, legs, feet). */

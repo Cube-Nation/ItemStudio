@@ -130,18 +130,18 @@ public class BlocksAttacksStudioScreen extends StudioScreen {
 			form.number("Block delay (s)", "How long the use button must be held before the item starts blocking. Shield: 0.25. "
 					+ "0 = blocks instantly.",
 				blockDelaySeconds, 0, 3600, 0.05, false, v -> blockDelaySeconds = (float) v);
-			form.number("Disable time ×", "Multiplier for how long blocking is disabled when hit by a shield-disabling attack "
+			form.number("Disable cooldown ×", "Multiplier for how long blocking is disabled when hit by a shield-disabling attack "
 					+ "(e.g. an axe: 5 s × this value). Shield: 1. 0 = can never be disabled.",
 				disableCooldownScale, 0, 1000, 0.25, false, v -> disableCooldownScale = (float) v);
 			form.dropdown("Block sound", "Sound played when an attack is successfully blocked. None = silent. Shield: item.shield.block.",
 				soundOptions(), blockSound.map(Choices::id).orElse(NONE), blockSound.map(Choices::shortId).orElse("none"), true,
 				e -> blockSound = soundFor(e.id()));
-			form.dropdown("Disable sound", "Sound played when blocking gets disabled (e.g. by an axe). None = silent. Shield: item.shield.break.",
+			form.dropdown("Disabled sound", "Sound played when blocking gets disabled (e.g. by an axe). None = silent. Shield: item.shield.break.",
 				soundOptions(), disableSound.map(Choices::id).orElse(NONE), disableSound.map(Choices::shortId).orElse("none"), true,
 				e -> disableSound = soundFor(e.id()));
 			form.gap(2);
 			form.heading("Durability lost per block");
-			form.number("Min. damage", "Threshold: attacks dealing less damage than this cost no durability. Shield: 3.",
+			form.number("Threshold", "Threshold: attacks dealing less damage than this cost no durability. Shield: 3.",
 				dmgThreshold, 0, 1_000_000, 0.5, false, v -> dmgThreshold = (float) v);
 			form.number("Base", "Flat durability lost per blocked attack (at or above the threshold). Shield: 1.\n"
 					+ "Durability lost = floor(base + factor × blocked damage).",
@@ -154,7 +154,7 @@ public class BlocksAttacksStudioScreen extends StudioScreen {
 			form.note("Attacks of these damage types go straight through, as if the item was not blocking. "
 				+ "Shield: #bypasses_shield (e.g. falling anvils, magic, starvation).");
 			boolean on = bypassedBy.isPresent();
-			form.toggle("Bypass list", "ON: the damage types below bypass blocking. OFF: every damage type can be blocked "
+			form.toggle("Bypassed by", "ON: the damage types below bypass blocking. OFF: every damage type can be blocked "
 				+ "(still limited by the damage reductions).", on, v -> {
 				if (v) {
 					bypassedBy = Optional.of(bypassEditor.resolveTag(registries, "#minecraft:bypasses_shield")
@@ -162,13 +162,10 @@ public class BlocksAttacksStudioScreen extends StudioScreen {
 				} else {
 					bypassedBy = Optional.empty();
 				}
-				bypassEditor.resetPage();
 				this.init();
 			});
 			if (on) {
-				// page size follows the pane height (independent of the scroll), but always shows at least 3 rows
-				int maxY = Math.max(leftY + leftH - 8 - scroll, form.y() + 126);
-				return bypassEditor.build(this.font, add, registries, x, form.y(), w, maxY,
+				return bypassEditor.build(this.font, add, registries, x, form.y(), w,
 					bypassedBy.get(), set -> bypassedBy = Optional.of(set), this::init);
 			}
 		}
@@ -176,18 +173,12 @@ public class BlocksAttacksStudioScreen extends StudioScreen {
 	}
 
 	private static List<RegistrySearchList.Entry> soundOptions() {
-		List<RegistrySearchList.Entry> out = new Choices.SoundList();
-		out.add(RegistrySearchList.Entry.of(NONE, "None (silent)"));
-		out.addAll(Choices.sounds());
-		return out;
+		return Sounds.ranged(NONE, "None (silent)");
 	}
 
 	private static Optional<Holder<SoundEvent>> soundFor(String id) {
 		if (NONE.equals(id)) return Optional.empty();
-		Identifier rl = Identifier.tryParse(id);
-		if (rl == null) return Optional.empty();
-		return Optional.of(BuiltInRegistries.SOUND_EVENT.get(rl).map(r -> (Holder<SoundEvent>) r)
-			.orElseGet(() -> Holder.direct(SoundEvent.createVariableRangeEvent(rl))));
+		return Optional.ofNullable(Sounds.holder(id));
 	}
 
 	// ---------------------------------------------------------------- right pane
@@ -207,7 +198,6 @@ public class BlocksAttacksStudioScreen extends StudioScreen {
 		StyledButton plus = new StyledButton(x, by, bw, 18, Component.literal("+ Add"), () -> {
 			reductions.add(new BlocksAttacks.DamageReduction(90f, Optional.empty(), 0f, 1f));
 			selected = reductions.size() - 1;
-			typeEditor.resetPage();
 			this.init();
 		}, COL_GREEN).withTooltipText("Add a reduction that blocks all damage from the front (90°)");
 		StyledButton dup = new StyledButton(x + (bw + 4), by, bw, 18, Component.literal("Copy"), () -> {
@@ -225,7 +215,6 @@ public class BlocksAttacksStudioScreen extends StudioScreen {
 			if (selected >= 0 && selected < reductions.size()) {
 				reductions.remove(selected);
 				selected = Math.min(selected, reductions.size() - 1);
-				typeEditor.resetPage();
 				this.init();
 			}
 		}, COL_RED).withTooltipText("Remove the selected reduction");
@@ -246,7 +235,7 @@ public class BlocksAttacksStudioScreen extends StudioScreen {
 		BlocksAttacks.DamageReduction r = reductions.get(selected);
 		FormBuilder form = new FormBuilder(this.font, add, x, by + 24, w);
 		form.heading("Reduction #" + (selected + 1));
-		form.number("Angle (°)", "How far to the side an attack may come from and still be blocked, measured from the "
+		form.number("Blocking angle (°)", "How far to the side an attack may come from and still be blocked, measured from the "
 				+ "direction you are looking. Shield: 90 (whole front half). 180 = from every direction.",
 			r.horizontalBlockingAngle(), 0.1, 180, 15, false,
 			v -> replace(cur -> new BlocksAttacks.DamageReduction((float) v, cur.type(), cur.base(), cur.factor())));
@@ -263,13 +252,10 @@ public class BlocksAttacksStudioScreen extends StudioScreen {
 			replace(cur -> new BlocksAttacks.DamageReduction(cur.horizontalBlockingAngle(),
 				v ? Optional.empty() : Optional.of(typeEditor.resolveTag(registries, "#minecraft:is_projectile").orElseGet(() -> HolderSet.direct(List.of()))),
 				cur.base(), cur.factor()));
-			typeEditor.resetPage();
 			this.init();
 		});
 		if (!allTypes) {
-			// page size follows the pane height (independent of the scroll), but always shows at least 3 rows
-			int maxY = Math.max(rightY + rightH - 8 - scroll, form.y() + 126);
-			return typeEditor.build(this.font, add, registries, x, form.y(), w, maxY, r.type().get(),
+			return typeEditor.build(this.font, add, registries, x, form.y(), w, r.type().get(),
 				set -> replace(cur -> new BlocksAttacks.DamageReduction(cur.horizontalBlockingAngle(), Optional.of(set), cur.base(), cur.factor())),
 				this::init);
 		}
@@ -353,7 +339,6 @@ public class BlocksAttacksStudioScreen extends StudioScreen {
 
 		@Override
 		protected void select(int index) {
-			if (index != selected) typeEditor.resetPage();
 			selected = index;
 		}
 

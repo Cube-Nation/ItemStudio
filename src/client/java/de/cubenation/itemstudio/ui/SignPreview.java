@@ -115,7 +115,11 @@ public final class SignPreview {
 
 	/** {@code force}: every glyph gets {@code color}; otherwise only glyphs without their own colour. */
 	private static FormattedCharSequence recolor(FormattedCharSequence seq, int color, boolean force) {
-		return sink -> seq.accept((i, style, cp) -> sink.accept(i, force || style.getColor() == null ? style.withColor(color & 0xFFFFFF) : style, cp));
+		return sink -> seq.accept((i, style, cp) -> {
+			Style drawn = force || style.getColor() == null ? style.withColor(color & 0xFFFFFF) : style;
+			// text on signs has no shadow, except one of its own
+			return sink.accept(i, force || style.getShadowColor() == null ? drawn.withoutShadow() : drawn, cp);
+		});
 	}
 
 	/** Vanilla's dark sign text colour (AbstractSignRenderer.getDarkColor). */

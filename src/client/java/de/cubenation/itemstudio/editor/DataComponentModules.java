@@ -29,7 +29,6 @@ import net.minecraft.world.item.component.LodestoneTracker;
 import net.minecraft.world.item.component.SeededContainerLoot;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.entity.PotDecorations;
-import net.minecraft.world.level.storage.loot.BuiltInLootTables;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -114,15 +113,18 @@ public final class DataComponentModules {
 
 		@Override
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			SeededContainerLoot cur = ctx.currentValue() instanceof SeededContainerLoot l ? l
-				: new SeededContainerLoot(BuiltInLootTables.SIMPLE_DUNGEON, 0L);
+			SeededContainerLoot cur = ctx.currentValue() instanceof SeededContainerLoot l ? l : null;
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
-			String table = cur.lootTable().identifier().toString();
+			String table = cur == null ? "" : cur.lootTable().identifier().toString();
 			form.dropdown("Loot table", "Filled in when the container is placed and opened for the first time. "
-					+ "Chest tables first; data pack tables can be typed.", lootTables(), table, Choices.shortId(table), true, e -> {
+					+ "Chest tables first; data pack tables can be typed.", Choices.lootTables("chests"), table, cur == null ? "Choose…" : Choices.shortId(table), true, e -> {
 					Identifier id = Identifier.tryParse(e.id());
-					if (id != null) ctx.commitAndRebuild(new SeededContainerLoot(ResourceKey.create(Registries.LOOT_TABLE, id), cur.seed()));
+					if (id != null) ctx.commitAndRebuild(new SeededContainerLoot(ResourceKey.create(Registries.LOOT_TABLE, id), cur == null ? 0L : cur.seed()));
 				});
+			if (cur == null) {
+				form.note("Nothing is added to the item until you choose.");
+				return;
+			}
 			long[] seed = {cur.seed()};
 			form.text("Seed", "Same seed = same loot every time. 0 = random.", String.valueOf(cur.seed()), "0 = random", 20, v -> {
 				try {
@@ -135,18 +137,6 @@ public final class DataComponentModules {
 			form.button("🎲 Random seed", "Pick a fixed random seed", 0xFF60A5FA, () ->
 				ctx.commitAndRebuild(new SeededContainerLoot(cur.lootTable(), new java.util.Random().nextLong())));
 			form.note("Works on chests, barrels, shulker boxes and other containers.");
-		}
-
-		private static List<RegistrySearchList.Entry> lootTables() {
-			List<String> ids = new ArrayList<>();
-			for (ResourceKey<?> k : BuiltInLootTables.all()) ids.add(k.identifier().toString());
-			ids.sort((a, b) -> {
-				boolean ca = a.contains(":chests/"), cb = b.contains(":chests/");
-				return ca != cb ? (ca ? -1 : 1) : a.compareTo(b);
-			});
-			List<RegistrySearchList.Entry> out = new ArrayList<>();
-			for (String id : ids) out.add(RegistrySearchList.Entry.of(id, Choices.shortId(id)));
-			return out;
 		}
 	}
 
@@ -165,13 +155,10 @@ public final class DataComponentModules {
 				? new ArrayList<>((List<ResourceKey<net.minecraft.world.item.crafting.Recipe<?>>>) l) : new ArrayList<>();
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
 			form.note("A knowledge book unlocks these recipes when used. Recipe ids usually match the item id (e.g. minecraft:stick).");
-			ctx.addWidget().accept(FormBuilder.actionDropdown(ctx.font(), x, form.y(), width, "recipe", Choices.items(), "+ Add recipe", true, e -> {
-				Identifier id = Identifier.tryParse(e.id());
-				if (id == null) return;
-				ResourceKey<net.minecraft.world.item.crafting.Recipe<?>> key = ResourceKey.create(Registries.RECIPE, id);
-				if (!cur.contains(key)) cur.add(key);
-				ctx.commitAndRebuild(List.copyOf(cur));
-			}).withTooltipText("Pick an item (its recipe id) or type a data pack recipe id"));
+			ctx.addWidget().accept(FormBuilder.severalDropdown(ctx.font(), x, form.y(), width, "Choose recipes", Choices.items(), "Choose recipes…",
+				cur.stream().map(k -> k.identifier().toString()).toList(), id -> true, ids -> ctx.commitAndRebuild(List.copyOf(de.cubenation.itemstudio.ui.Several.merge(
+					cur, k -> k.identifier().toString(), ids, id -> ResourceKey.create(Registries.RECIPE, Identifier.parse(id)))))
+			).withTooltipText("Choose items (their recipe ids) or type data pack recipe ids"));
 			form.gap(22);
 			if (cur.isEmpty()) form.note("No recipes yet.");
 			int ry = form.y();
@@ -271,7 +258,7 @@ public final class DataComponentModules {
 				form.button("⌖ Use my position", "Target the block you are standing on", 0xFF60A5FA, () ->
 					ctx.commitAndRebuild(new LodestoneTracker(Optional.of(defaultTarget()), cur.tracked())));
 			}
-			form.toggle("Needs lodestone", "ON = the target is forgotten when there is no lodestone at it (like a compass used on a lodestone). "
+			form.toggle("Tracked", "ON = the target is forgotten when there is no lodestone at it (like a compass used on a lodestone). "
 				+ "OFF = points there regardless.", cur.tracked(), v -> ctx.commitAndRebuild(new LodestoneTracker(cur.target(), v)));
 		}
 
@@ -384,22 +371,29 @@ public final class DataComponentModules {
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
 			form.note("Placed containers with this lock only open for a player holding a matching key item.");
 
-			String item = tag.get("items") instanceof StringTag s ? s.value() : "";
-			List<RegistrySearchList.Entry> items = new ArrayList<>();
-			items.add(RegistrySearchList.Entry.of("", "Any item"));
-			items.addAll(Choices.withTags(Choices.items(), ctx.registries(), Registries.ITEM));
-			form.dropdown("Key item", "Item type or tag the key must be. \"Any item\" = only the name counts.", items, item,
-				item.isEmpty() ? "Any item" : Choices.name(ctx.registries(), Registries.ITEM, item), true, e -> {
-					if (e.id().isEmpty()) tag.remove("items");
-					else tag.putString("items", e.id());
+			List<String> chosen = new ArrayList<>();
+			if (tag.get("items") instanceof StringTag s) chosen.add(s.value());
+			else for (Tag t : tag.getListOrEmpty("items")) if (t instanceof StringTag s) chosen.add(s.value());
+			List<String> names = chosen.stream().map(id -> Choices.name(ctx.registries(), Registries.ITEM, id)).toList();
+			form.valueButton("Items", "Which items open it: any number of items, or one tag. None chosen = any item, only the name counts."
+					+ (names.size() > 1 ? "\n" + Choices.members(names, 20) : ""),
+				names.isEmpty() ? "Any item" : names.size() == 1 ? names.getFirst() : names.size() + " items: " + String.join(", ", names), 0xFF38BDF8,
+				() -> de.cubenation.itemstudio.ui.PickerScreen.openSeveral("Choose key items", Choices.withTags(Choices.items(), ctx.registries(), Registries.ITEM), chosen, null, ids -> {
+					if (ids.isEmpty()) tag.remove("items");
+					else if (ids.size() == 1) tag.putString("items", ids.iterator().next());
+					else {
+						ListTag list = new ListTag();
+						for (String id : ids) list.add(StringTag.valueOf(id));
+						tag.put("items", list);
+					}
 					commitTag(ctx, tag, true);
-				});
+				})).withDropdownArrow();
 
 			CompoundTag comps = tag.getCompound("components").orElse(new CompoundTag());
 			Tag nameTag = comps.get("minecraft:custom_name");
 			String name = nameTag instanceof StringTag s ? s.value() : "";
 			boolean complexName = nameTag != null && !(nameTag instanceof StringTag);
-			form.text("Key name", "Exact name the key needs (rename it in an anvil). Empty = any name.", name, "e.g. Secret Key", 256, v -> {
+			form.text("Custom name", "Exact name the key needs (rename it in an anvil). Empty = any name.", name, "e.g. Secret Key", 256, v -> {
 				CompoundTag c = tag.getCompound("components").orElse(new CompoundTag());
 				if (v.isEmpty()) c.remove("minecraft:custom_name");
 				else c.putString("minecraft:custom_name", v);

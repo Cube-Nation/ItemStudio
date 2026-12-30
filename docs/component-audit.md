@@ -21,7 +21,7 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 | `enchantment_glint_override` | bool | ✅ When enchanted / On / Off | ✅ |
 | `item_model`, `tooltip_style` | Identifier | ✅ Suchliste (`item_model`: alle Items; `tooltip_style`: Stile der geladenen Resource Packs mit Hinweis, wenn es keine gibt oder eine Textur fehlt) | ✅ |
 | `tooltip_display` | `hide_tooltip` + Liste ausgeblendeter Komponenten | 🟡 nur 8 fest verdrahtete Komponenten | ✅ alle Komponenten mit eigener Tooltip-Zeile (feste Liste aus dem Spielcode, `TOOLTIP_LINES`; nach einem Minecraft-Update prüfen), die des Items zuerst |
-| `dyed_color` | RGB | ✅ | ✅ |
+| `dyed_color` | RGB | ✅ | ✅ Hex, Farbwähler, Auswahl „Vanilla dye“ |
 | `trim` | Pattern + Material (Registries) | 🟡 Cycle-Buttons, Weiterschalten funktionierte nur einmal | ✅ Dropdowns mit Bildern (`TrimPickerScreen`: jede Möglichkeit am getragenen Rüstungsteil), drehbare Vorschau des Items; ohne sichtbare Rüstung ein Hinweis |
 | `custom_model_data` | floats / flags / strings / colors | 🔶 | 📘 Studio mit 4 Tabs, Index pro Eintrag, Farb-Swatches |
 | `attack_animation`, `interact_animation` | Typ (Enum) + Dauer | 🔶 (neu in 26.x) | ✅ |
@@ -32,23 +32,23 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 
 | Komponente | Werte | Vorher | Jetzt |
 |---|---|---|---|
-| `damage`, `max_damage` | int | 🟡 unbeschriftet, einzeln | ✅ gemeinsam (`DurabilityForm`): Balken zum Ziehen, Damage „of max“, Werte über dem Maximum werden abgelehnt; auch per Rechtsklick auf das Item im Header (`DurabilityScreen`), in Custom Look und Durability & Stacking |
-| `max_stack_size`, `repair_cost`, `additional_trade_cost` | int | 🟡 unbeschriftet, ±-Buttons | ✅ beschriftet, Grenzen und Erklärung im Tooltip |
-| `unbreakable`, `glider`, `creative_slot_lock`, `intangible_projectile`, `waxed` | Unit | ✅ | ✅ |
-| `food` | nutrition, saturation, can_always_eat | 🟡 teilweise beschriftet | ✅ + Sättigungs-Presets, Verweis auf `consumable` |
+| `damage`, `max_damage` | int | 🟡 unbeschriftet, einzeln | ✅ gemeinsam (`DurabilityForm`): Balken zum Ziehen, Damage „of max“, Werte über dem Maximum werden abgelehnt; eine Stapelgröße über 1 bleibt erhalten (geht in Creative, Befehle lehnen beides zusammen ab: `SyncHandler.wearsAndStacks`); auch per Rechtsklick auf das Item im Header (`DurabilityScreen`), in Custom Look und Durability & Stacking |
+| `max_stack_size`, `repair_cost` | int | 🟡 unbeschriftet, ±-Buttons | ✅ beschriftet, Grenzen und Erklärung im Tooltip |
+| `unbreakable`, `glider`, `intangible_projectile`, `waxed` | Unit | ✅ | ✅ |
+| `food` | nutrition, saturation, can_always_eat | 🟡 teilweise beschriftet | ✅ + Auswahl „Saturation level“ (Stufen des Spiels mit Beispielen), Verweis auf `consumable` |
 | `consumable` | Zeit, Animation, Sound, Partikel, Effektliste (5 Typen) | 🟡 Studio mit unbeschrifteten Feldern; Sound nicht editierbar; Effekte nur anlegen oder löschen; `remove_effects`/`play_sound` nicht anlegbar; Teleport-Partikel fehlten | 📘 neues Studio: alle Felder beschriftet, Effekte auswählen und bearbeiten, Reihenfolge, Duplizieren, alle 5 Typen, mehrere Statuseffekte pro Eintrag, Unendlich/Partikel/Ambient/Icon |
 | `death_protection` | Effektliste | 🟡 Cycle-Button, feste 30 s / Level 1 | 📘 gleiches Effekt-Studio wie `consumable` |
 | `use_cooldown` | Sekunden + Gruppe | ✅ | ✅ beschriftet |
 | `use_effects` | can_sprint, interact_vibrations, speed_multiplier | 🔶 (neu) | ✅ |
 | `use_remainder` | Item-Stack | 🔶 | ✅ inline: Item-Feld (Klick öffnet den Einzel-Slot, ✎ den verschachtelten Inspector) |
 | `equippable` | 11 Felder | 🟡 4 von 11 Feldern, Slot als Cycle-Button | 📘 Equippable Studio mit allen 11 Feldern |
-| `can_break`, `can_place_on` | Block-Prädikate | 🟡 nur hinzufügen, keine Liste, kein Entfernen | ✅ Liste mit ×, Block- und Tag-Dropdown, Zusatzbedingungen bleiben erhalten |
+| `can_break`, `can_place_on` | Block-Prädikate | 🟡 nur hinzufügen, keine Liste, kein Entfernen | ✅ Liste mit ×, Block- und Tag-Dropdown, Zusatzbedingungen bleiben erhalten; ein einzelner Eintrag kommt vom Codec ohne Liste, die Liste beginnt leer, ohne Einträge gibt es keine Komponente (leere Liste ist ungültig) |
 | `tool` | Regeln (Blöcke, Speed, Drops) + 3 Felder | 🔶 | 📘 Tool Studio (Regel-Presets, Blöcke per Tag oder Liste) |
-| `repairable`, `damage_resistant`, `mob_visibility` | HolderSet (Tag oder Liste) | 🔶 | ✅ HolderSet-Editor (Tag oder Liste) direkt im Hauptfenster |
+| `repairable`, `damage_resistant`, `mob_visibility` | HolderSet (Tag oder Liste) | 🔶 | ✅ HolderSet-Editor (Tag oder Liste) direkt im Hauptfenster; Entity-Typen mit Bildern (`mob_visibility` nur Mobs, erlaubte Träger bei `equippable` nur lebende Entities), Tag-Auswahl zeigt alle Mitglieder im Tooltip, Listen scrollen (zweispaltig, ohne Seiten). `damage_resistant` und `repairable` beginnen leer; `damage_resistant` bietet nur Tags und Schadensarten an, die etwas bewirken (`DamageInfo.resistanceTags`/`resistanceTypes`: liegende Items treffen nur Feuer, Lava, Explosionen, Blitz und Kaktus, getragene Rüstung alles, was Rüstung abschwächt; Letzteres wird nur bei Rüstung angeboten, `DamageInfo.isArmor`) |
 | `enchantable` | int | 🟡 | ✅ beschriftet mit Vanilla-Referenzwerten |
 | `compostable`, `cooking_fuel`, `brewing_fuel` | neu in 26.x, je Wert feste Zahl oder `context_*_provider`-Referenz | 🔶 | ✅ pro Feld „Fixed value“ oder Preset-Dropdown (Vanilla-IDs als Fallback, falls die Registry nicht zum Client synchronisiert wird) |
 | `villager_food` | neu in 26.x, int | 🔶 | ✅ beschriftet |
-| `block_transformer` | neu in 26.x, Registry-Eintrag | 🔶 | ✅ Registry-Dropdown |
+| `block_transformer` | neu in 26.x, Registry-Eintrag (nur Verweis, Vanilla hat genau axe, hoe, shovel) | 🔶 | ✅ Dropdown mit Erklärung |
 | `sulfur_cube_content` | neu in 26.x, Item-Stack | 🔶 | ✅ wie `use_remainder`, plus Vorlage; Kachel „Sulfur Cube Content“ beim Schwefelwürfel-Eimer |
 
 ## Kampf
@@ -56,7 +56,7 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 | Komponente | Werte | Vorher | Jetzt |
 |---|---|---|---|
 | `attribute_modifiers` | Liste | 📘 Attribute Studio: Bearbeiten löschte die Tooltip-Anzeige, ID und Anzeige nicht editierbar, Toggle-Reihen, unbeschriftete Felder | 📘 überarbeitet: Liste mit ×/Hoch/Runter/Duplizieren, Formular mit Attribut-, Operations- und Slot-Dropdown, ID mit Validierung, Tooltip-Anzeige (Standard/Versteckt/eigener Text), sofortiges Übernehmen. Kachel „Attributes“ in der Gruppe „Common“ ganz oben im Quick Setup (für jedes Item, öffnet das Studio direkt). Knopf „Use the vanilla base id“ bei Angriffsschaden/-tempo (`minecraft:base_attack_damage`/`_speed`: Waffen-Tooltip wie in Vanilla). Das Item neben dem Titel zeigt beim Überfahren den echten Tooltip mit den aktuellen Modifiern. Slot per `SlotPickerScreen` (Körper-Layout: Kopf, Haupthand/Brust/Nebenhand, Body/Beine/Sattel, Füße; Schnellwahl Either hand / Any armor / Any slot): mehrere Slots werden zu den kürzesten Gruppen (`hand`, `armor`, `any`), jede weitere Gruppe wird eine Kopie des Eintrags. Derselbe Auswähler (ein Slot) im Equippable Studio und im Wearable-Setup. Ein leerer Speicherstand entfernt die Vanilla-Attribute (Hinweis im Studio) |
-| `enchantments`, `stored_enchantments` | Map | 📘 Enchantment Studio: ungültige Level wurden ignoriert, +/− griffen nur bei vorhandener Verzauberung | 📘 überarbeitet: Liste mit römischen Leveln, ⚠ bei Konflikt oder Level über Max, Level-Presets I–V/Max/10/255, Inkompatibilitäts-Hinweise |
+| `enchantments`, `stored_enchantments` | Map | 📘 Enchantment Studio: ungültige Level wurden ignoriert, +/− griffen nur bei vorhandener Verzauberung | 📘 überarbeitet: Liste mit römischen Leveln, ⚠ bei Konflikt oder Level über Max, Auswahl „Level preset“ I–V/Max/10/255, Inkompatibilitäts-Hinweise |
 | `weapon` | 2 Werte | 🟡 kaum beschriftet | ✅ |
 | `attack_range` | 6 Werte | 🟡 3 von 6 Werten | ✅ alle 6, gruppiert nach Survival / Creative / Advanced |
 | `minimum_attack_charge` | float | 🔶 | ✅ |
@@ -71,7 +71,7 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 | `potion_contents` | Potion, Farbe, Effekte, Name | 📘 Potion Studio, Basis-Trank und Name nicht editierbar | 📘 Basis-Trank-Dropdown, Farb-Presets + Hex, Custom Name mit Vorschau, Effekt-Editor wie Consumable |
 | `potion_duration_scale` | float | 🔶 | ✅ |
 | `suspicious_stew_effects` | Liste (Effekt + Dauer) | 🔶 | ✅ inline, Dauer in Sekunden |
-| `ominous_bottle_amplifier` | int 0–4 | 🔶 | ✅ Level I–V |
+| `ominous_bottle_amplifier` | int 0–4 | 🔶 | ✅ Auswahl Level I–V |
 
 ## Daten, Container & Sonstiges
 
@@ -81,7 +81,7 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 | `entity_data`, `block_entity_data` | 🔶 | 📘 Typ (`id`) per Liste (Spawn-Eier mit Ei-Icons), bei anderen Items gesperrt auf den Typ, den sie setzen; Daten im NBT Studio. `entity_data` zusätzlich im Entity Studio (siehe unten) |
 | `profile` | 🟡 nur Name | ✅ Besitzer als Name oder UUID (automatisch erkannt) bzw. Online-Spieler, Skin per Base64-Wert oder Skin-URL, Resource-Pack-Textur + Modell |
 | `written_book_content`, `writable_book_content` | 🔶 | 📘 Book Studio (Seitenliste, Seiten im Text Studio, Codec-Limits). Im Text Studio kann man blättern und Seiten anhängen (`BookPages`: eigenes Rückgängig je Seite, Apply schreibt alle geänderten Seiten). Echte Buchseite (`BookPageView`: Textur, 114 px, 14 Zeilen, Seitenanzeige, Blätterpfeile, Hover-Tooltips, Klick-Ziel); abgeschnittene Zeilen werden blass gezeigt und in der Seitenliste markiert. Buch und Feder: Farb- und Stilleiste für §-Codes (Auswahl wird eingefasst), Seite neben dem Feld. Text Studio zeigt Buchseiten und Item-Tooltips (Name, Lore) in einer festen Spalte rechts statt im Preview-Tab; nur Chat bleibt unten |
-| `fireworks`, `firework_explosion`, `banner_patterns`, `base_color` | 🔶 (`base_color` 🟡) | 📘 Fireworks Studio / Banner Studio (Live-Vorschau des Banners in der Grundfarbe des Items, eigener `BannerPreviewRenderer` für beliebige Größe), `base_color` ✅ |
+| `fireworks`, `firework_explosion`, `banner_patterns`, `base_color` | 🔶 (`base_color` 🟡) | 📘 Fireworks Studio / Banner Studio (Live-Vorschau des Banners in der Grundfarbe des Items, eigener `BannerPreviewRenderer` für beliebige Größe), `base_color` ✅ Auswahl mit Farbpunkten |
 | `container` | 🔶 | 📘 Studio mit Slot-Raster (bis 256 Slots, scrollbar), Tauschen, Kopieren, Leeren. Slotzahl kommt vom gesetzten Block (`Container.getContainerSize()`: Regal 3, Krug 1, Lagerfeuer 4, Truhe 27 …), Items darüber hinaus werden markiert. Steuerung wie im Inventar: Rechtsklick-Menü (Hälfte, Anzahl 1, Auffüllen, Duplizieren, ins Inventar kopieren, Komponenten bearbeiten, Leeren; bei leeren Slots „+ Item…“ / „+ From inventory…“), Q/Entf leert, Mittelklick füllt den Stapel, Strg + Mausrad ändert die Anzahl bis zur Stapelgröße (`CountWheel`) |
 | `bundle_contents` | 🔶 | 📘 Studio als Liste mit Füllstand x/64 und Warnung bei nicht erlaubten Items |
 | `container_loot` | 🔶 | ✅ Loot-Tabellen-Dropdown (Truhen zuerst), Seed, Zufalls-Seed |
@@ -89,12 +89,13 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 | `pot_decorations` | 🔶 (Vorlage war ungültig) | ✅ vier Seiten mit Scherben-Auswahl in Bildern |
 | `lodestone_tracker` | 🔶 | ✅ Ziel an/aus, Dimension, X/Y/Z, „Use my position“, Lodestone nötig |
 | `map_decorations` | 🔶 | ✅ Map Marker Studio: Markerliste, Details, große Karte (echtes Kartenbild, wenn geladen), Icon-Palette (aufs Feld ziehen = neuer Marker), Ziehen, Mausrad dreht, Rechtsklick-Menü, Pfeiltasten/Entf/Strg+D/R. Mehrfachauswahl: Strg/Shift+Klick (Karte und Liste), Rahmen ziehen, Strg+A; Ziehen, Drehen, Icon, Duplizieren, Entfernen und Pfeiltasten wirken auf alle. Marker, die nur auf der Server-Karte stehen (der Server übernimmt Item-Marker nur per neuem Namen und räumt bis zum Neustart nie auf), werden halb durchsichtig mit orangem Rahmen gezeigt; Rechtsklick kopiert sie aufs Item. Kartenmitte: der Server schickt sie dem Client nie (Client-Kartendaten sagen immer 0,0), daher wird sie rückwärts aus Icons mit bekannter Weltposition errechnet (eigenes Spieler-Icon, Rahmen-Icon eines geladenen Item Frames mit der Karte, vom Server übernommene Item-Marker per Abstimmung; Ergebnis muss aufs Kartenraster passen), im Einzelspieler direkt aus den Welt-Kartendaten gelesen und pro Welt/Server + Karten-ID in der Config gemerkt. Sonst Schätzung (Marker bzw. Spielerposition). Infozeile zeigt ✔ exakt / ⚠ geschätzt / ✎ selbst gesetzt mit Quelle; Menü „Map centre“ (Studio-Knopf und Rechtsklick): eigene Kartenzelle, eine Karte nach N/S/W/O, Maßstab (ohne Kartenbild), Einstellung vergessen, Marker außerhalb um ganze Kartenbreiten auf die Karte holen. Inline: kleine Karte mit denselben Gesten |
-| `lock` | 🔶 | ✅ Schlüssel-Item und exakter Name; weitere Bedingungen bleiben erhalten |
+| `lock` | 🔶 | ✅ ein oder mehrere Schlüssel-Items (oder ein Tag) und exakter Name; weitere Bedingungen bleiben erhalten |
 | `map_id` | 🔶 | ✅ Zahlenfeld (statt SNBT), Dropdown „Known maps“ (alle Karten, die der Client empfangen hat, mit Maßstab/Dimension/gesperrt), Kartenbild-Vorschau |
 | `block_state` | 🔶 | ✅ ein Dropdown pro Eigenschaft des Blocks des Items („Default (…)“ = nicht gesetzt); unbekannte Einträge mit Entfernen-Knopf |
 | `provides_banner_patterns` | 🔶 | ✅ gewählte Muster als Bilder, Popup mit Mehrfachauswahl (keine Tags in der Oberfläche) |
-| `sign_text_front`, `sign_text_back` | 🔶 | ✅ vier Zeilen (mit Text-Studio-Knopf), Textfarbe, Leuchten; neu im Katalog. Live-Vorschau als echtes Schild (`SignPreview`: GUI-Textur der Holzart, auch hängend, Zeilenbreite 90/60 px, Farbe und Leuchtrand wie im Spiel, Klick-Ziel). „Edit all lines“ öffnet alle vier Zeilen in einem Text Studio (Formatierung, Klick-Events), Schild-Vorschau in der Seitenspalte |
-| `bees`, `debug_stick_state` | 🔶 | 🔶 bewusst SNBT (`bees` enthält entity_data; Debug-Stick-Zustand ist selten) |
+| `sign_text_front`, `sign_text_back` | 🔶 | ✅ vier Zeilen (Formatierung als Tags, ein Text-Studio-Knopf für alle), Textfarbe, Leuchten; neu im Katalog. Live-Vorschau als echtes Schild (`SignPreview`: GUI-Textur der Holzart, auch hängend, Zeilenbreite 90/60 px, Farbe und Leuchtrand wie im Spiel, Klick-Ziel). „Edit all lines“ öffnet alle vier Zeilen in einem Text Studio (Formatierung, Klick-Events), Schild-Vorschau in der Seitenspalte |
+| `bees` | 🔶 | ✅ Tabelle mit einer Zeile pro Biene (Nektar, `ticks_in_hive`, `min_ticks_in_hive`), Übernahme aus Spawneiern (Slot-Ansicht), die Biene selbst im Entity Studio (ohne Felder, die der Stock verwirft). Andere Entities nur, wenn sie in `#beehive_inhabitors` stehen, sonst kommen sie nie heraus |
+| `debug_stick_state` | 🔶 | 🔶 bewusst SNBT (Debug-Stick-Zustand ist selten) |
 
 ## Weitere Fixes aus dem Audit
 
@@ -110,13 +111,11 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 Kacheln für häufige Ziele. Jede schreibt alle nötigen Komponenten auf einmal und zeigt eine Live-Vorschau mit Tooltip. Code: `ItemSetup`, `SetupKit`, `GearSetups`, `FoodSetups`, `SpecialSetups`, `ItemSetups`, `SetupTile`, `ItemSetupScreen`.
 
 - **Gear**
-  - Weapon (`attribute_modifiers`, `weapon`, Haltbarkeit, Verzauberbarkeit, Reparatur)
+  - Weapon, Tool, Shield und Spear öffnen dasselbe Formular „Weapon & Tool Setup“ (`HandItemSetup`) mit passender Vorauswahl. „Based on“ übernimmt jede Vanilla-Waffe, jedes Werkzeug oder den Schild; darunter die Fähigkeiten als Reiter, die gewählte hängt am rechten Bereich und wird dort an- und ausgeschaltet: Hit (`attribute_modifiers`, `weapon`, `minimum_attack_charge`), Stab (`piercing_weapon` samt Stich-Animation), Charge (`kinetic_weapon`), Block (`blocks_attacks`), Mine (`tool`, `block_transformer`, `can_break`; Spitzhacke, Axt, Schaufel, Hacke, Schwert, Schere), Reach (`attack_range`, Attribut `block_interaction_range`), Durability & repair. Geschrieben wird nur, was sich ändert; andere Modifikatoren bleiben
   - Wearable (`equippable` + Rüstungsattribute, Materialvorlagen)
-  - Tool (Typ × Stufe aus dem Vanilla-Werkzeug, optional `can_break` für den Abenteuermodus)
-  - Shield (`blocks_attacks`)
-  - Spear (Stoß, Reichweite, Sturmangriff, Haltbarkeit, Verzauberbarkeit, Reparatur; Vorlage ist jeder Vanilla-Speer)
 - **Food & Drink**
   - Edible (`food` + `consumable` + `use_remainder`, sechs Vorlagen)
+  - Edible und Drinkable setzen auch Tempo/Sprinten beim Benutzen (`use_effects`) und Abklingzeit (`use_cooldown`), Shield und Spear nur `use_effects` (`WhileUsing`): Blocken und Aufladen lösen im Spiel keine Abklingzeit aus
   - Drinkable (Effekte entweder sichtbar über `potion_contents` oder versteckt über `consumable`, fünf Vorlagen)
 - **Special Items**
   - Totem
@@ -164,15 +163,19 @@ Ersetzt jede Sound-Auswahl (alle Listen aus `Choices.sounds()`, erkannt am Typ `
 - Auswahl der Entity („Spawns“, `MobPickerScreen.allTypes`): jede Entity als drehbares 3D-Bild, gezeichnet wird nur das Sichtbare; was das Spiel nicht zeichnet (Marker, Interaction, Blitz, Magierzähne …), zeigt sein Icon.
 - Eigene Felder für Block-, Item- und Text-Displays (Tabs Display: Inhalt, Texthintergrund, Deckkraft; Transform: Ausrichtung zum Spieler, Größe, Drehung, Versatz – Blöcke wachsen und drehen sich um ihre Mitte; Effects: Licht, Leuchtfarbe, Schatten, Sichtweite, weiche Bewegung), Interaction und gezündetes TNT. Text Displays können alles aus Text Studio außer Klick und Hover; Score und Selector löst der Server beim Spawnen auf.
 
-Formular für `entity_data` mit Tabs pro Bereich und 3D-Vorschau rechts (Drehen und Kippen per Ziehen um die Körpermitte, Doppelklick setzt zurück; liest die Maustaste auch direkt über SDL, falls andere Mods die Zieh-Ereignisse abfangen). Bei Spawn-Eiern wählt „Spawns“ den Typ. Felder stehen als Tabelle in `EntityFields`; ob ein Feld passt, entscheidet eine Probe-Entity des Typs (`EntityProbe`), die auch die echten Standardwerte liefert. Gespeichert werden nur Werte, die vom Standard abweichen; Auswahlfelder haben „Default“ (Schlüssel entfernt, das Spiel entscheidet beim Spawnen).
+Formular für `entity_data` mit Tabs pro Bereich und 3D-Vorschau rechts (Drehen und Kippen per Ziehen um die Körpermitte, Doppelklick setzt zurück; „Glowing“ zeigt die Umrandung in der richtigen Farbe, eigener Shader in `EntityOutline`; liest die Maustaste auch direkt über SDL, falls andere Mods die Zieh-Ereignisse abfangen). Bei Spawn-Eiern wählt „Spawns“ den Typ. Felder stehen als Tabelle in `EntityFields`; ob ein Feld passt, entscheidet eine Probe-Entity des Typs (`EntityProbe`), die auch die echten Standardwerte liefert. Gespeichert werden nur Werte, die vom Standard abweichen; Auswahlfelder haben „Default“ (Schlüssel entfernt, das Spiel entscheidet beim Spawnen).
 
-- Allgemein: Name (Text Studio), Name immer sichtbar, Leuchten, Lautlos, Ohne Schwerkraft, Unverwundbar, Brennt optisch, Tags, Blickrichtung (Mobs)
-- Living: Ausrüstung (Popup `EquipmentScreen`: Slots wie ein Körper angeordnet, auf kleinen Bildschirmen zwei Reihen, nur Slots, die der Typ nutzt; Inventar-Steuerung, verschachtelter Inspector; bei Mobs Drop-Chance mit Presets pro Slot oder für alle Slots zusammen, beim Rüstungsständer Sperre pro Slot), Effekte (Potion Studio im Modus „nur Effekte“), Gesundheit, Basiswerte Größe, Max. Gesundheit, Tempo, Rückstoßresistenz, Angriffsschaden
-- Mob: Ohne KI, Despawnt nie, Hebt Items auf, Linkshänder, Alter (Baby bleibt/wächst, Erwachsen)
+- Allgemein: Name (Text Studio), Name immer sichtbar, Leuchten, Lautlos, Ohne Schwerkraft, Unverwundbar, Brennt optisch, Tags, Team, Blickrichtung (Mobs, Displays, Mannequin)
+- Living: Ausrüstung (Popup `EquipmentScreen`: Slots wie ein Körper angeordnet, auf kleinen Bildschirmen zwei Reihen, nur Slots, die der Typ nutzt; Inventar-Steuerung, verschachtelter Inspector; bei Mobs Drop-Chance mit Presets pro Slot oder für alle Slots zusammen, beim Rüstungsständer Sperre pro Slot), Effekte (Potion Studio im Modus „nur Effekte“), Gesundheit, Basiswerte Größe, Max. Gesundheit, Tempo, Rückstoßresistenz, Angriffsschaden (Standardwerte aus den Attributen des Typs, `EntityProbe.attribute`)
+- Mob: Ohne KI, Despawnt nie, Hebt Items auf und Linkshänder (Default/Nein/Ja, weil das Spiel würfelt), eigene Drops (`DeathLootTable`), Alter (Baby bleibt/wächst, Erwachsen; nur bei Typen, die es speichern)
 - Rüstungsständer: Unsichtbar, Klein, Arme, Ohne Bodenplatte, Marker, Slots sperren (alle Slots), Pose als Vorlage und im Pose Studio (`PoseScreen`: Körperteil wählen, X/Y/Z-Regler mit Live-Vorschau, Spiegeln, Arme an/aus)
 - Rahmen: Item (Item-Feld), Drehung, Unsichtbar, Fixiert, Drop-Chance
 - Mannequin: Profil (gleiches Formular wie Spielerkopf, `ProfileForm`; ein neuer Besitzer ersetzt auch einen eingefügten Skin), Skin-Teile, Haupthand, Pose, Unbeweglich, Beschreibung. Der Skin lädt auch in der Vorschau (Mixin `ClientMannequinMixin`, weil Vorschau-Entities nie ticken)
-- Minecart: Block im Wagen (über den Codec des Spiels gespeichert, 26.3 heißt der Schlüssel `id` statt `Name`), Blockhöhe, TNT-Zündzeit und Sprengkraft
+- Minecart: Block im Wagen (über den Codec des Spiels gespeichert, 26.3 heißt der Schlüssel `id` statt `Name`), Blockhöhe, TNT-Zündzeit und Sprengkraft; Minecarts und Boote mit Truhe oder Trichter: Items oder Loot-Tabelle
+- Tiere: Tame (Pferdeartige), Truhe mit Inhalt (Esel, Maultier, Lamas), Sitzen (Wolf, Katze, Papagei), Besitzer (auch Nautilus; beim Wolf mit 40 Leben), Kaulquappe bleibt Kaulquappe
+- Weitere Mobs: Kupfergolem (Oxidation, Wachs), Enderman (Block), Phantom (Größe), Ghast (Sprengkraft), Bogged (geschoren), Piglins und Hoglins (keine Verwandlung, Jagd), Ozelot (zutraulich), Vindicator (Johnny), Endkristall (Bodenplatte)
+- Werte, die andere brauchen, schreibt das Studio mit: Slime-Größe mit leerer Attributliste und passendem Leben, Villager-Beruf mit `Xp:1`
+- Noch offen: Villager-Trades (`Offers`, eigenes Studio), weitere Attribute, Locator Bar, Area Effect Cloud, Posen (halten oft nur ohne KI)
 - Varianten: Wolf, Katze, Schwein, Kuh, Huhn, Frosch, Zombie-Nautilus, Schaf, Pferd, Lama, Papagei, Axolotl, Kaninchen, Fuchs, Mooshroom, Panda, Schleim/Magmawürfel, Creeper, Dorfbewohner, Shulker, Ziege, Schneegolem, Eisengolem, Lachs (Größe), Tropenfisch (Muster und beide Farben), Gemälde, Kissen. Damit hat jede Varianten-Komponente ein Feld (Test `checkLooks` in `EntityFieldsTest`); ist nur die Komponente gesetzt, zeigt das Feld ihren Wert mit „(from item)“ und die Auswahl beginnt mit der eigenen Zeile „Keep from item: …“.
 - Varianten-Komponenten auf passenden Items haben oben einen breiten Knopf „Open Entity Studio…“. `entity_data` wird nach den Komponenten angewendet und gewinnt; setzt es einen anderen Wert, entfernt ein gelber Knopf ihn dort (`ItemLook`)
 - Regressionstest nach Minecraft-Updates: `EntityFieldsTest` (`runClientGameTest -Pshots=fields`) setzt jedes Feld auf jedem Typ, lädt und speichert die Entity und meldet Werte, die nicht zurückkommen.
@@ -218,7 +221,7 @@ Alle Stellen mit Itemstacks bedienen sich gleich, wie das Kreativ-Inventar: Cont
 
 - Paper-Server: noch nicht getestet, welche Entity-Daten für Nicht-OPs ankommen.
 - Die rechten Bereiche einiger Studios scrollen nicht (z. B. Attribute-Formular, ca. 230 px hoch).
-- `bees` (könnte das Entity Studio nutzen), `debug_stick_state`. `map_post_processing` ist nicht speicherbar (nur Netzwerk), daher kein Editor. `map_color` gibt es in 26.3 nicht mehr.
+- `debug_stick_state`. `additional_trade_cost`, `creative_slot_lock` und `map_post_processing` benutzt das Spiel nur intern (nicht speicherbar, nicht in Befehlen), daher blendet der Mod sie überall aus (`ComponentCodecHelper.isInternal`). `map_color` gibt es in 26.3 nicht mehr.
 - Potion Studio: der versteckte Effekt (`hidden_effect`) einer `MobEffectInstance` geht beim Bearbeiten verloren (war vorher auch so).
 - Nichts davon wurde im Spiel getestet, nur kompiliert.
 
@@ -227,3 +230,8 @@ Alle Stellen mit Itemstacks bedienen sich gleich, wie das Kreativ-Inventar: Cont
 Viele Komponenten liest das Spiel nur bei bestimmten Items (Klasse des Items, Block, Entity oder Tag). `ItemLimits` kennt sie und
 zeigt über dem Editor einen gelben Hinweis, wenn die Komponente auf dem Item nichts bewirkt. `-Pshots=fields` prüft, dass kein
 Item für seine eigenen Standard-Komponenten einen Hinweis bekommt.
+- Startwerte beim Hinzufügen (`ComponentCatalog`): der Wert, den das Spiel ohne die Komponente benutzt, sonst der von Vanilla-Items; keine erfundenen Beispiele. Reine Auswahl (Varianten, Farben, Trim, Schadensart, Gemälde, Lied …) beginnt mit „Choose…“ und ändert das Item erst nach der Wahl (`startsUnset`, `EditorModules.isChoice`). Was das Item von sich aus hat, kommt nach dem Entfernen mit seinem eigenen Wert zurück. Prüfung: `DefaultsTest`.
+- Mehrfachauswahl (`Several`, `PickerScreen.openSeveral`, `FormBuilder.severalDropdown`): Listen werden mit Haken gewählt, „Apply“ übernimmt alles auf einmal. Schon vorhandene Einträge behalten ihre Einstellungen (`Several.merge`). Benutzt für HolderSets, `can_break`/`can_place_on`, erlaubte Entities, Rezepte, Verzauberungen, Effekte (Trank, Suppe, Consumable, Setups) und Feuerwerksfarben. Nicht für Listen, in denen die Reihenfolge oder Wiederholungen zählen (Banner-Ebenen, Tool-Regeln, Custom Model Data).
+- Presets von `compostable`, `cooking_fuel`, `brewing_fuel`: nur die zum Feld passenden, mit Wert (Chance, Ticks, Items) und den Vanilla-Items, die sie benutzen; Werte stehen in `NewComponentModules.PRESETS` und müssen nach einem Update mit `data/minecraft/context_*_provider` verglichen werden.
+- Listen mit Bildern oder Schadensarten scrollen, indem ihre Widgets verschoben werden (`ScrollPane.move`), nicht durch Neubau: sonst reißt das Ziehen der Scrollbar ab.
+- Hörweite von Sounds (`{sound_id, range}`, Klasse `Sounds`): Feld „Range“ im Sound Studio überall, wo der Server den Sound verschickt. Ohne Wirkung und deshalb ohne Feld: `break_sound`, `hit_sound` von `kinetic_weapon` (spielt jeder Client selbst) und `note_block_sound` (speichert nur eine ID).

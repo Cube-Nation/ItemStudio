@@ -55,6 +55,8 @@ public class EntityFieldsTest implements FabricClientGameTest {
 			context.waitTicks(10);
 			Report report = context.computeOnClient(mc -> run(mc));
 			world.getServer().runOnServer(server -> checkEggs(server, report));
+			java.util.Map<String, CompoundTag> followed = context.computeOnClient(mc -> followed(mc, report));
+			world.getServer().runOnServer(server -> checkFollowed(server, followed, report));
 			Path file = context.computeOnClient(mc -> mc.gameDirectory.toPath().resolve("entity-fields-report.txt"));
 			try {
 				Files.writeString(file, report.text());
@@ -142,6 +144,84 @@ public class EntityFieldsTest implements FabricClientGameTest {
 		checkItems(report);
 		checkLooks(report, registries);
 		return report;
+	}
+
+	/** Values that need others with them, as the studio stores them; the checks that need no server are made here. */
+	private static java.util.Map<String, CompoundTag> followed(Minecraft mc, Report report) {
+		HolderLookup.Provider r = mc.level.registryAccess();
+		java.util.function.BiConsumer<Boolean, String> check = (ok, text) -> {
+			report.checked++;
+			if (!ok) report.problems.add(text);
+		};
+		EntityProbe golem = EntityProbe.of(net.minecraft.world.entity.EntityTypes.IRON_GOLEM), zombie = EntityProbe.of(net.minecraft.world.entity.EntityTypes.ZOMBIE);
+		check.accept(golem.attribute("minecraft:max_health") == 100, "iron golem: max health " + golem.attribute("minecraft:max_health"));
+		check.accept(Math.abs(zombie.attribute("minecraft:movement_speed") - 0.23) < 1e-6, "zombie: speed " + zombie.attribute("minecraft:movement_speed"));
+		check.accept(EntityFields.applicable(zombie).stream().anyMatch(f -> f.key().equals("Attack damage")), "zombie: no attack damage");
+		for (EntityType<?> t : List.of(net.minecraft.world.entity.EntityTypes.NAUTILUS, net.minecraft.world.entity.EntityTypes.ZOMBIE_NAUTILUS, net.minecraft.world.entity.EntityTypes.DONKEY, net.minecraft.world.entity.EntityTypes.HORSE)) {
+			check.accept(EntityProbe.of(t).canUseSlot(EquipmentSlot.SADDLE), t + ": no saddle");
+		}
+		java.util.function.Function<EntityType<?>, Boolean> age = t -> EntityFields.applicable(EntityProbe.of(t)).stream().anyMatch(f -> f.key().equals("Age"));
+		check.accept(age.apply(net.minecraft.world.entity.EntityTypes.ZOGLIN) && age.apply(net.minecraft.world.entity.EntityTypes.COW) && age.apply(net.minecraft.world.entity.EntityTypes.PIGLIN), "age missing");
+		check.accept(!age.apply(net.minecraft.world.entity.EntityTypes.FROG) && !age.apply(net.minecraft.world.entity.EntityTypes.PARROT) && !age.apply(net.minecraft.world.entity.EntityTypes.SLIME), "age where there are no babies");
+
+		java.util.Map<String, CompoundTag> out = new java.util.LinkedHashMap<>();
+		java.util.function.Function<EntityType<?>, EntityEdit> fresh = t -> new EntityEdit(new CompoundTag(), EntityProbe.of(t), r);
+		EntityEdit slime = fresh.apply(net.minecraft.world.entity.EntityTypes.SLIME);
+		EntityFields.setCubeSize(slime, 2);
+		EntityFields.setCubeSize(slime, 5);
+		out.put("slime", slime.data().copy());
+		EntityFields.setCubeSize(slime, 0);
+		check.accept(slime.data().isEmpty(), "slime without a size keeps " + slime.data());
+		EntityEdit villager = fresh.apply(net.minecraft.world.entity.EntityTypes.VILLAGER);
+		villager.put("VillagerData.profession", StringTag.valueOf("minecraft:farmer"));
+		EntityFields.follow(villager, "VillagerData.profession");
+		out.put("villager", villager.data().copy());
+		EntityEdit wolf = fresh.apply(net.minecraft.world.entity.EntityTypes.WOLF);
+		EntityFields.setOwner(wolf, mc.player.getUUID());
+		out.put("wolf", wolf.data().copy());
+		EntityFields.setOwner(wolf, null);
+		check.accept(wolf.data().isEmpty(), "wolf without an owner keeps " + wolf.data());
+		CompoundTag team = new CompoundTag();
+		team.putString("Team", "itemstudio_test");
+		team.putString("DeathLootTable", "minecraft:empty");
+		out.put("cow", team);
+		return out;
+	}
+
+	/** The mobs spawned with this data are as the studio says, some of them also after living for a while. */
+	private static void checkFollowed(net.minecraft.server.MinecraftServer server, java.util.Map<String, CompoundTag> followed, Report report) {
+		var level = server.overworld();
+		var player = server.getPlayerList().getPlayers().getFirst();
+		var pos = player.blockPosition().offset(6, 0, 6);
+		server.getScoreboard().addPlayerTeam("itemstudio_test");
+		followed.forEach((name, data) -> {
+			report.checked++;
+			EntityType<?> type = BuiltInRegistries.ENTITY_TYPE.getValue(net.minecraft.resources.Identifier.withDefaultNamespace(name));
+			ItemStack egg = de.cubenation.itemstudio.SpawnEggs.egg(type, level.registryAccess());
+			egg.set(net.minecraft.core.component.DataComponents.ENTITY_DATA, net.minecraft.world.item.component.TypedEntityData.of(type, data));
+			// the slime spawns with a random size: several times
+			for (int i = 0; i < (name.equals("slime") ? 8 : 1); i++) {
+				var e = (net.minecraft.world.entity.Mob) type.spawn(level, egg, player, pos, net.minecraft.world.entity.EntitySpawnReason.SPAWN_ITEM_USE, true, false);
+				String problem = switch (e) {
+					case null -> "not spawned";
+					case net.minecraft.world.entity.monster.cubemob.Slime s -> s.getSize() == 5 && s.getMaxHealth() == 25 && s.getHealth() == 25
+						&& Math.abs(s.getAttributeBaseValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED) - 0.7) < 1e-3 ? null
+						: "size " + s.getSize() + ", health " + s.getHealth() + "/" + s.getMaxHealth() + ", speed " + s.getAttributeBaseValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED);
+					case net.minecraft.world.entity.animal.wolf.Wolf w -> w.isTame() && w.isOwnedBy(player) && w.getMaxHealth() == 40 && w.getHealth() == 40 ? null
+						: "tame " + w.isTame() + ", health " + w.getHealth() + "/" + w.getMaxHealth();
+					case net.minecraft.world.entity.npc.villager.Villager v -> {
+						for (int t = 0; t < 200; t++) v.tick();
+						yield v.getVillagerData().profession().is(net.minecraft.world.entity.npc.villager.VillagerProfession.FARMER) ? null : "profession " + v.getVillagerData().profession();
+					}
+					default -> e.getTeam() != null && e.getTeam().getName().equals("itemstudio_test") ? null : "team " + e.getTeam();
+				};
+				if (problem != null) {
+					report.problems.add(name + " with " + data + ": " + problem);
+					break;
+				}
+				if (e != null) e.discard();
+			}
+		});
 	}
 
 	/** What every component about an entity sets can also be set in the Entity Studio, and entity_data that says something else is noticed. */
@@ -358,6 +438,18 @@ public class EntityFieldsTest implements FabricClientGameTest {
 	private static Tag customSample(String key, EntityProbe probe, HolderLookup.Provider registries) {
 		var ops = registries.createSerializationContext(NbtOps.INSTANCE);
 		switch (key) {
+			case "Owner" -> {
+				return net.minecraft.core.UUIDUtil.CODEC.encodeStart(NbtOps.INSTANCE, new java.util.UUID(1, 2)).result().orElse(null);
+			}
+			case "DeathLootTable", "LootTable" -> {
+				return StringTag.valueOf("minecraft:empty");
+			}
+			case "ChestedHorse" -> {
+				return ByteTag.valueOf(true);
+			}
+			case "next_weather_age" -> {
+				return net.minecraft.nbt.LongTag.valueOf(-2);
+			}
 			case "Tags" -> {
 				ListTag tags = new ListTag();
 				tags.add(StringTag.valueOf("itemstudio_test"));
@@ -386,7 +478,7 @@ public class EntityFieldsTest implements FabricClientGameTest {
 			case "background", "glow_color_override" -> {
 				return IntTag.valueOf(0x80112233);
 			}
-			case "DisplayState", "block_state" -> {
+			case "DisplayState", "block_state", "carriedBlockState" -> {
 				return net.minecraft.world.level.block.state.BlockState.CODEC.encodeStart(NbtOps.INSTANCE,
 					net.minecraft.world.level.block.Blocks.STONE.defaultBlockState()).result().orElse(null);
 			}

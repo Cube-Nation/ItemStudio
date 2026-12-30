@@ -34,16 +34,19 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		boolean book = ScreenshotTest.wantedCheck("book_pages");
 		boolean rename = ScreenshotTest.wantedCheck("rename");
 		boolean setups = ScreenshotTest.wantedCheck("setups");
+		boolean defaults = ScreenshotTest.wantedCheck("defaults");
 		boolean inspectKey = ScreenshotTest.wantedCheck("inspect_key");
 		boolean links = ScreenshotTest.wantedCheck("link_tooltip");
 		boolean trims = ScreenshotTest.wantedCheck("trim_");
-		if (!trims && !links && !inspectKey && !setups && !rename && !book && !preview && !slots && !search && !library && !refused && !pose && !color) return;
+		boolean mobPicker = ScreenshotTest.wantedCheck("mob_picker");
+		if (!mobPicker && !trims && !links && !inspectKey && !defaults && !setups && !rename && !book && !preview && !slots && !search && !library && !refused && !pose && !color) return;
 		try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(ui -> ui.setAllowCommands(true)).create()) {
 			world.getServer().runCommand("gamemode creative @a");
 			context.waitFor(mc -> mc.player != null);
 			context.waitTicks(20);
 			if (links) linkTooltips(context);
 			if (trims) checkTrimPicker(context);
+			if (mobPicker) checkMobPicker(context);
 			if (inspectKey) checkInspectKey(context);
 			if (search) checkCreativeSearch(context);
 			if (library) LibraryTest.run(context, world);
@@ -68,6 +71,7 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 			}
 			if (book) checkBookPages(context);
 			if (setups) context.runOnClient(mc -> SetupsTest.run(mc.level.registryAccess()));
+			if (defaults) DefaultsTest.run(context);
 			if (rename) checkRename(context);
 			if (pose) PoseTest.run(context);
 			if (preview) {
@@ -75,6 +79,92 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 				checkMannequinSkin(context);
 			}
 		}
+	}
+
+	/** All entity types: how long frames take (in the log), and the scrollbar follows the mouse all the way down. */
+	private static void checkMobPicker(ClientGameTestContext context) {
+		int limit = context.computeOnClient(mc -> {
+			int old = mc.options.framerateLimit().get();
+			mc.options.framerateLimit().set(260);
+			mc.options.enableVsync().set(false);
+			return old;
+		});
+		java.util.List<Long> frames = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
+		context.runOnClient(mc -> {
+			de.cubenation.itemstudio.ui.PickerScreen.openSeveral("Blocks", de.cubenation.itemstudio.ui.Choices.blocks(), java.util.List.of(), null, ids -> { });
+			net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.afterExtract(mc.gui.screen()).register((s, g, mx, my, d) -> frames.add(System.nanoTime()));
+		});
+		context.waitTicks(20);
+		frames.clear();
+		context.waitTicks(60);
+		frameTimes("plain list", frames);
+		context.runOnClient(mc -> {
+			mc.gui.setScreen(null);
+			long start = System.nanoTime();
+			var types = EntityDataStudioScreen.entityTypeEntries();
+			de.cubenation.itemstudio.ui.PickerScreen.openSeveral("Entity types", types, java.util.List.of(), null, ids -> { });
+			System.out.println("[mob-picker] opened in " + (System.nanoTime() - start) / 1000000 + " ms");
+			net.fabricmc.fabric.api.client.screen.v1.ScreenEvents.afterExtract(mc.gui.screen()).register((s, g, mx, my, d) -> frames.add(System.nanoTime()));
+		});
+		frames.clear();
+		context.waitTicks(10);
+		frameTimes("first pictures", frames);
+		context.waitTicks(20);
+		frames.clear();
+		context.waitTicks(60);
+		frameTimes("pictures, still", frames);
+		for (String run : new String[]{"scrolling, new", "scrolling, known"}) {
+			context.runOnClient(mc -> scrollPicker(mc.gui.screen(), 1000));
+			frames.clear();
+			for (int i = 0; i < 60; i++) {
+				context.runOnClient(mc -> scrollPicker(mc.gui.screen(), -2));
+				context.waitTicks(1);
+			}
+			frameTimes(run, frames);
+		}
+		context.runOnClient(mc -> scrollPicker(mc.gui.screen(), 1000));
+		context.waitTicks(2);
+		double[] bar = context.computeOnClient(mc -> {
+			for (var w : mc.gui.screen().children()) {
+				if (w instanceof net.minecraft.client.gui.components.AbstractWidget b && b.getMessage().getString().equals("Scrollbar")) {
+					double[] top = gui(mc, b.getX() + b.getWidth() / 2.0, b.getY() + 5), bottom = gui(mc, 0, b.getY() + b.getHeight());
+					return new double[]{top[0], top[1], bottom[1]};
+				}
+			}
+			throw new AssertionError("No scrollbar");
+		});
+		var input = context.getInput();
+		input.setCursorPos(bar[0], bar[1]);
+		context.waitTicks(2);
+		input.holdMouse(LEFT);
+		context.waitTicks(1);
+		for (int i = 1; i <= 10; i++) {
+			input.setCursorPos(bar[0], bar[1] + (bar[2] - bar[1]) * i / 10);
+			context.waitTicks(1);
+		}
+		input.releaseMouse(LEFT);
+		context.waitTicks(1);
+		int[] at = context.computeOnClient(mc -> new int[]{(int) get(mc.gui.screen(), "scroll"), ((de.cubenation.itemstudio.ui.ScrollPane) get(mc.gui.screen(), "pane")).maxScroll()});
+		context.runOnClient(mc -> {
+			mc.options.framerateLimit().set(limit);
+			mc.gui.setScreen(null);
+		});
+		System.out.println("[mob-picker] dragged the scrollbar to " + at[0] + " of " + at[1]);
+		if (at[0] != at[1]) throw new AssertionError("The scrollbar was lost while dragging: " + at[0] + " of " + at[1]);
+	}
+
+	private static void scrollPicker(net.minecraft.client.gui.screens.Screen screen, double amount) {
+		var pane = (de.cubenation.itemstudio.ui.ScrollPane) get(screen, "pane");
+		screen.mouseScrolled(screen.width / 2.0, pane.top() + 10, 0, amount);
+	}
+
+	private static void frameTimes(String what, java.util.List<Long> frames) {
+		long[] times = new long[Math.max(0, frames.size() - 1)];
+		for (int i = 0; i < times.length; i++) times[i] = (frames.get(i + 1) - frames.get(i)) / 1000;
+		if (times.length == 0) return;
+		java.util.Arrays.sort(times);
+		System.out.printf("[mob-picker] %-18s %4d frames, median %5.1f ms, 99%% %6.1f ms, longest %6.1f ms%n", what, times.length,
+			times[times.length / 2] / 1000.0, times[times.length * 99 / 100] / 1000.0, times[times.length - 1] / 1000.0);
 	}
 
 	/** Trim patterns: dragging over the pictures turns all of them and picks nothing, a click picks and closes. */

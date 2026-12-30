@@ -61,6 +61,10 @@ public final class DurabilityForm {
 		return keepOneUse ? max - 1 : max;
 	}
 
+	public int max() {
+		return max;
+	}
+
 	public boolean unbreakable() {
 		return unbreakable;
 	}
@@ -69,10 +73,12 @@ public final class DurabilityForm {
 		this.unbreakable = unbreakable;
 	}
 
-	/** Makes the item wear out like this; such items don't stack. */
+	/** Makes the item wear out like this. An item that starts to wear out no longer stacks; one that already did keeps its stack size. */
 	public void apply(ItemStack s) {
-		if (s.getMaxStackSize() > 1) s.set(DataComponents.MAX_STACK_SIZE, 1);
-		s.setCount(1);
+		if (!s.has(DataComponents.MAX_DAMAGE)) {
+			if (s.getMaxStackSize() > 1) s.set(DataComponents.MAX_STACK_SIZE, 1);
+			s.setCount(1);
+		}
 		s.set(DataComponents.MAX_DAMAGE, max);
 		s.set(DataComponents.DAMAGE, counted());
 	}

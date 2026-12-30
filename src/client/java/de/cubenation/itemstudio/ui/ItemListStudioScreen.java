@@ -15,14 +15,16 @@ import java.util.function.Consumer;
 
 /**
  * Studio for components that hold several item stacks: {@code container} (slot grid with empty slots),
- * {@code bundle_contents} and {@code charged_projectiles} (ordered lists, the last cell adds an entry).
+ * {@code bundle_contents} and {@code charged_projectiles} (ordered lists, the last cell adds an entry). It also collects
+ * spawn eggs whose mobs are taken over ({@link Mode#SPAWN_EGGS}).
  * The slots work like an inventory ({@link SlotBoard}); the right side shows the selected stack.
  */
 public class ItemListStudioScreen extends SlotScreen {
 	public enum Mode {
 		CONTAINER("Container Studio", "Slot"),
 		BUNDLE("Bundle Studio", "Entry"),
-		PROJECTILES("Charged Projectiles Studio", "Projectile");
+		PROJECTILES("Charged Projectiles Studio", "Projectile"),
+		SPAWN_EGGS("Add from Spawn Eggs", "Egg");
 
 		final String title;
 		final String unit;
@@ -42,6 +44,8 @@ public class ItemListStudioScreen extends SlotScreen {
 	/** CONTAINER: one entry per slot (may be EMPTY). Lists: only non-empty stacks. */
 	private final List<ItemStack> stacks;
 	private int containerSize;
+	private java.util.function.Predicate<ItemStack> accepts = s -> true;
+	private String accepted = "";
 	/** Slots of the placed block, 0 if unknown. */
 	private final int blockSlots;
 	private int scrollRows;
@@ -74,6 +78,13 @@ public class ItemListStudioScreen extends SlotScreen {
 		}
 		board.select(0);
 		board.quickAdd(this::quickAdd);
+	}
+
+	/** Only these stacks can be put in, one item each; {@code what} says which ones. */
+	public ItemListStudioScreen accepting(java.util.function.Predicate<ItemStack> test, String what) {
+		this.accepts = test;
+		this.accepted = what;
+		return this;
 	}
 
 	private int lastUsedSlot() {
@@ -109,6 +120,11 @@ public class ItemListStudioScreen extends SlotScreen {
 
 	/** Shift+click from the inventory or search: first free slot, or the end of the list. */
 	private void quickAdd(ItemStack s) {
+		if (!accepts.test(s)) {
+			board.status(accepted, true);
+			return;
+		}
+		if (mode == Mode.SPAWN_EGGS) s = s.copyWithCount(1);
 		if (mode != Mode.CONTAINER) {
 			stacks.add(s);
 			board.select(stacks.size() - 1);
@@ -159,6 +175,7 @@ public class ItemListStudioScreen extends SlotScreen {
 				yield n + " / " + containerSize + " slots filled";
 			}
 			case BUNDLE -> stacks.size() + " entries \u2014 fill " + bundleFillText();
+			case SPAWN_EGGS -> stacks.size() + " to add";
 			case PROJECTILES -> stacks.size() + " loaded projectile" + (stacks.size() == 1 ? "" : "s");
 		};
 	}
@@ -197,7 +214,8 @@ public class ItemListStudioScreen extends SlotScreen {
 			for (int c = 0; c < COLS; c++) {
 				int i = (r + scrollRows) * COLS + c;
 				if (i >= total) return;
-				SlotBoard.Slot slot = board.edit(i, gx + c * CELL, editY + r * CELL, () -> stackAt(i), s -> setAt(i, s));
+				SlotBoard.Slot slot = board.edit(i, gx + c * CELL, editY + r * CELL, () -> stackAt(i), s -> setAt(i, s)).accepts(accepts);
+				if (mode == Mode.SPAWN_EGGS) slot.max(1);
 				if (mode != Mode.CONTAINER && i == stacks.size()) {
 					slot.emptyText("+").emptyTip("Click an item here to add it");
 				} else if (mode == Mode.CONTAINER) {
@@ -238,7 +256,7 @@ public class ItemListStudioScreen extends SlotScreen {
 		ItemStack cur = stackAt(sel);
 		form.heading(mode.unit + " " + (sel + 1));
 		StackDetails.build(form, this, cur, mode.unit.toLowerCase() + " " + (sel + 1) + " of " + mode.title.replace(" Studio", "").toLowerCase(),
-			99, s -> setAt(sel, s), this::rebuild);
+			mode == Mode.SPAWN_EGGS ? 1 : 99, s -> setAt(sel, s), this::rebuild);
 		if (cur.isEmpty()) return;
 		int bw = (form.width() - 8) / 3;
 		int bx = form.x();
@@ -289,6 +307,7 @@ public class ItemListStudioScreen extends SlotScreen {
 			}
 			case BUNDLE -> form.note("A bundle holds 64 units: a stack of 64 fills it, items that stack to 16 count 4 each, "
 				+ "unstackable items 64 each. The last entry is taken out first.");
+			case SPAWN_EGGS -> form.note(accepted + " Name and entity data are copied; the eggs in your inventory stay.");
 			case PROJECTILES -> form.note("A crossbow fires every loaded projectile at once. Vanilla loads 1, or 3 with Multishot. "
 				+ "Arrows (incl. tipped/spectral) and firework rockets are valid.");
 		}

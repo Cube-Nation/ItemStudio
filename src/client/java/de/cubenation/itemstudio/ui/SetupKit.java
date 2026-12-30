@@ -111,7 +111,7 @@ public final class SetupKit {
 		if (p.isEmpty()) return;
 		Set<DataComponentType<?>> skip = Set.of(DataComponents.ITEM_NAME, DataComponents.ITEM_MODEL, DataComponents.LORE,
 			DataComponents.RARITY, DataComponents.ENCHANTMENTS, DataComponents.REPAIR_COST, DataComponents.TOOLTIP_DISPLAY,
-			DataComponents.CUSTOM_NAME, DataComponents.DAMAGE, DataComponents.ATTRIBUTE_MODIFIERS, DataComponents.BREAK_SOUND);
+			DataComponents.CUSTOM_NAME, DataComponents.DAMAGE, DataComponents.ATTRIBUTE_MODIFIERS, DataComponents.BREAK_SOUND, DataComponents.BANNER_PATTERNS);
 		for (var typed : p.getComponents()) {
 			if (skip.contains(typed.type())) continue;
 			setRaw(s, typed.type(), typed.value());
@@ -124,13 +124,11 @@ public final class SetupKit {
 		}
 	}
 
-	/** Warning if holding use does something else first, in the order of the game; null if it is free. */
-	static String useTaken(ItemStack s, boolean spear) {
-		String what = spear ? "charges" : "blocks";
-		if (s.has(DataComponents.CONSUMABLE)) return "⚠ Right-click eats or drinks this item, so it never " + what + ". Remove consumable first.";
+	/** Warning if holding use does something else first; null if it is free. @param what e.g. "blocks" */
+	static String useTaken(ItemStack s, String what) {
+		if (s.has(DataComponents.CONSUMABLE)) return "Right-click eats or drinks this item, so it never " + what + ". Remove consumable first.";
 		var equippable = s.get(DataComponents.EQUIPPABLE);
-		if (equippable != null && equippable.swappable()) return "⚠ Right-click puts this item on, so it never " + what + ". Turn off \"swappable\" in equippable first.";
-		if (spear && s.has(DataComponents.BLOCKS_ATTACKS)) return "⚠ Right-click raises this item as a shield, so it never charges. Remove blocks_attacks first.";
+		if (equippable != null && equippable.swappable()) return "Right-click puts this item on, so it never " + what + ". Turn off \"swappable\" in equippable first.";
 		return null;
 	}
 
@@ -212,12 +210,15 @@ public final class SetupKit {
 
 	/** Amount of the first add_value modifier of this attribute type in the list (default if none). */
 	public static double amount(ListTag list, String type, double def) {
+		CompoundTag first = first(list, type);
+		return first == null ? def : first.getDoubleOr("amount", def);
+	}
+
+	private static CompoundTag first(ListTag list, String type) {
 		for (Tag t : list) {
-			if (t instanceof CompoundTag c && norm(type).equals(norm(c.getStringOr("type", ""))) && "add_value".equals(c.getStringOr("operation", "add_value"))) {
-				return c.getDoubleOr("amount", def);
-			}
+			if (t instanceof CompoundTag c && norm(type).equals(norm(c.getStringOr("type", ""))) && "add_value".equals(c.getStringOr("operation", "add_value"))) return c;
 		}
-		return def;
+		return null;
 	}
 
 	/** Replaces all modifiers of the attribute types in {@code add} (keeps the others) and stores the list. */
@@ -231,6 +232,27 @@ public final class SetupKit {
 		}
 		out.addAll(add);
 		put(s, DataComponents.ATTRIBUTE_MODIFIERS, out, r);
+	}
+
+	/**
+	 * Changes the modifier that {@link #amount} reads, or adds one for the main hand. All others stay (percentages, other
+	 * slots), and so do its slot and tooltip display.
+	 */
+	public static void setAmount(ItemStack s, String type, String id, double amount, HolderLookup.Provider r) {
+		ListTag list = list(s, DataComponents.ATTRIBUTE_MODIFIERS, r);
+		CompoundTag first = first(list, type);
+		if (first != null) first.putDouble("amount", amount);
+		else list.add(modifier(type, id, amount, "mainhand"));
+		put(s, DataComponents.ATTRIBUTE_MODIFIERS, list, r);
+	}
+
+	/** Removes the modifier that {@link #amount} reads. */
+	public static void removeAmount(ItemStack s, String type, HolderLookup.Provider r) {
+		ListTag list = list(s, DataComponents.ATTRIBUTE_MODIFIERS, r);
+		CompoundTag first = first(list, type);
+		if (first == null) return;
+		list.removeIf(t -> t == first);
+		put(s, DataComponents.ATTRIBUTE_MODIFIERS, list, r);
 	}
 
 	/** Removes all modifiers of these attribute types. */
@@ -361,8 +383,8 @@ public final class SetupKit {
 		return Choices.pretty(Choices.shortId(id));
 	}
 
-	/** Effect list with one row per effect (effect, seconds, level, remove) and an add button. */
-	public static void effectEditor(FormBuilder form, SetupContext ctx, List<EffectRow> rows, String addLabel) {
+	/** Effect list with one row per effect (effect, seconds, level, remove) and a button to choose them. */
+	public static void effectEditor(FormBuilder form, SetupContext ctx, List<EffectRow> rows) {
 		int x = form.x();
 		int w = form.width();
 		int secW = Math.max(40, ctx.font().width("Seconds") + 2), lvlW = Math.max(30, ctx.font().width("Level") + 2), delW = 18;
@@ -393,10 +415,13 @@ public final class SetupKit {
 			}, 0xFFF87171).withTooltipText("Remove this effect"));
 			form.gap(20);
 		}
-		ctx.add().accept(FormBuilder.actionDropdown(ctx.font(), x, form.y(), w, "effect", Choices.mobEffects(), addLabel, true, e -> {
-			rows.add(new EffectRow(e.id(), 10, 1));
-			ctx.rebuild().run();
-		}).withTooltipText("Add a status effect"));
+		ctx.add().accept(FormBuilder.severalDropdown(ctx.font(), x, form.y(), w, "Choose effects", Choices.mobEffects(), "Choose effects…",
+			rows.stream().map(row -> row.id).toList(), null, ids -> {
+				List<EffectRow> next = Several.merge(rows, row -> row.id, ids, id -> new EffectRow(id, 10, 1));
+				rows.clear();
+				rows.addAll(next);
+				ctx.rebuild().run();
+			}).withTooltipText("Choose the status effects; new ones last 10 seconds"));
 		form.gap(22);
 	}
 
@@ -500,7 +525,7 @@ public final class SetupKit {
 
 		/** Form rows: effects with chance, remove/clear, teleport. */
 		public void build(FormBuilder form, SetupContext ctx, boolean withTeleport) {
-			effectEditor(form, ctx, apply, "+ Add effect");
+			effectEditor(form, ctx, apply);
 			if (!apply.isEmpty()) {
 				form.number("Chance %", "Chance that the effects above are applied.", chancePercent, 0, 100, 5, true,
 					v -> chancePercent = (int) v);
@@ -513,13 +538,12 @@ public final class SetupKit {
 			removes.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
 				"Takes away only these effects, e.g. poison like honey does.\nNow: " + removed)));
 			ctx.add().accept(removes);
-			ctx.add().accept(FormBuilder.actionDropdown(ctx.font(), x + w - 66, form.y(), 44, "effect to remove",
-				Choices.withTags(Choices.mobEffects(), ctx.registries(), Registries.MOB_EFFECT), "+", true, e -> {
-					// either single effects or one tag
-					if (e.id().startsWith("#") || !remove.isEmpty() && remove.getFirst().startsWith("#")) remove.clear();
-					if (!remove.contains(e.id())) remove.add(e.id());
+			ctx.add().accept(FormBuilder.severalDropdown(ctx.font(), x + w - 66, form.y(), 44, "Choose effects to remove",
+				Choices.withTags(Choices.mobEffects(), ctx.registries(), Registries.MOB_EFFECT), "…", List.copyOf(remove), null, ids -> {
+					remove.clear();
+					remove.addAll(ids);
 					ctx.rebuild().run();
-				}).withTooltipText("Remove a specific effect (e.g. poison, like honey)"));
+				}).withTooltipText("Choose the effects to remove (e.g. poison, like honey)"));
 			ctx.add().accept(new StyledButton(x + w - 18, form.y(), 18, 18, Component.literal("×"), () -> {
 				remove.clear();
 				ctx.rebuild().run();

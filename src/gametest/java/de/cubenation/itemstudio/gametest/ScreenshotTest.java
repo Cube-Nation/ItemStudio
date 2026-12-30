@@ -607,8 +607,14 @@ public class ScreenshotTest implements FabricClientGameTest {
 			de.cubenation.itemstudio.editor.RegistrySearchList.Entry.of("Teleport Fruit|Random teleport, like chorus fruit", "Teleport Fruit"),
 			de.cubenation.itemstudio.editor.RegistrySearchList.Entry.of("Potion|Strength (3 min), shown in the tooltip", "Potion"),
 			de.cubenation.itemstudio.editor.RegistrySearchList.Entry.of("minecraft:hunger", "Hunger")), "", false, e -> { }));
+		show.take("studio_tool_setup", () -> new ItemSetupScreen(null, null, ItemSetups.all().stream().filter(st -> st.name.equals("Tool")).findFirst().orElseThrow(),
+			new ItemStack(Items.IRON_PICKAXE), registries(), s -> { }));
 		show.take("studio_spear_setup", () -> new ItemSetupScreen(null, null, ItemSetups.all().stream().filter(st -> st.name.equals("Spear")).findFirst().orElseThrow(),
 			new ItemStack(Items.GOLDEN_SPEAR), registries(), st -> { }));
+		for (String tile : java.util.List.of("Spear", "Shield", "Tool", "Weapon")) {
+			show.take("studio_hand_" + tile.toLowerCase(java.util.Locale.ROOT), () -> new ItemSetupScreen(null, null, ItemSetups.all().stream().filter(st -> st.name.equals(tile)).findFirst().orElseThrow(),
+				new ItemStack(tile.equals("Tool") ? Items.IRON_SPEAR : Items.STICK), registries(), st -> { }));
+		}
 		show.take("studio_glider_setup", () -> new ItemSetupScreen(null, null, ItemSetups.all().stream().filter(st -> st.name.equals("Glider")).findFirst().orElseThrow(),
 			new ItemStack(Items.GOLD_BLOCK), registries(), st -> { }));
 		show.take("studio_link_consumable", () -> {
@@ -791,6 +797,88 @@ public class ScreenshotTest implements FabricClientGameTest {
 		show.take("pattern_picker", () -> ((de.cubenation.itemstudio.ui.PictureList) de.cubenation.itemstudio.ui.Choices
 			.registry(registries(), net.minecraft.core.registries.Registries.BANNER_PATTERN)).picker(null, "Loom patterns", "", false, e -> { })
 			.several(java.util.List.of("minecraft:creeper", "minecraft:flower", "minecraft:globe"), ids -> { }));
+		show.take("studio_preset_compost", () -> inspector(new ItemStack(Items.APPLE), DataComponents.COMPOSTABLE));
+		show.take("studio_preset_fuel", () -> inspector(new ItemStack(Items.COAL), DataComponents.COOKING_FUEL));
+		for (var type : java.util.List.of(DataComponents.COMPOSTABLE, DataComponents.COOKING_FUEL, DataComponents.BLOCK_TRANSFORMER)) {
+			show.take("studio_preset_list_" + net.minecraft.core.registries.BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(type).getPath(), () -> {
+				Screen screen = inspector(new ItemStack(type == DataComponents.COMPOSTABLE ? Items.APPLE : type == DataComponents.COOKING_FUEL ? Items.COAL : Items.IRON_AXE), type);
+				Minecraft.getInstance().gui.setScreen(screen);
+				// the dropdown of the editor
+				for (var child : screen.children()) {
+					if (child instanceof de.cubenation.itemstudio.ui.StyledButton b && b.getMessage().getString().matches("● (?!Fixed).*|(?i)axe")) {
+						b.onPress(null);
+						break;
+					}
+				}
+				return Minecraft.getInstance().gui.screen();
+			});
+		}
+		show.take("studio_sound_range", () -> {
+			de.cubenation.itemstudio.ui.sound.SoundStudioScreen.open("Sound", de.cubenation.itemstudio.ui.Sounds.ranged(null, null), "minecraft:entity.cat.ambient@8", true, e -> { });
+			return Minecraft.getInstance().gui.screen();
+		});
+		show.take("studio_sound_pitch", () -> {
+			de.cubenation.itemstudio.ui.sound.SoundStudioScreen.open("Note block sound", de.cubenation.itemstudio.ui.Choices.sounds(), "minecraft:entity.cat.ambient", true, e -> { });
+			return Minecraft.getInstance().gui.screen();
+		});
+		show.take("studio_left_scrolled_tool", () -> leftScrolled(new ToolStudioScreen(null, registries(), new ItemStack(Items.DIAMOND_PICKAXE).get(DataComponents.TOOL), v -> { })));
+		show.take("studio_left_scrolled_consumable", () -> leftScrolled(new ConsumableStudioScreen(null, new ItemStack(Items.ENCHANTED_GOLDEN_APPLE).get(DataComponents.CONSUMABLE), v -> { })));
+		for (var chested : java.util.Map.of("donkey", net.minecraft.world.entity.EntityTypes.DONKEY, "chest_minecart", net.minecraft.world.entity.EntityTypes.CHEST_MINECART).entrySet()) {
+			show.take("studio_entity_" + chested.getKey(), () -> {
+				net.minecraft.nbt.CompoundTag data = new net.minecraft.nbt.CompoundTag();
+				if (chested.getKey().equals("donkey")) data.putBoolean("ChestedHorse", true);
+				return entityTab(new de.cubenation.itemstudio.ui.EntityDataStudioScreen(null, Minecraft.getInstance().level.registryAccess(), chested.getValue(), data, d -> { }),
+					chested.getKey().equals("donkey") ? 3 : 2);
+			});
+		}
+		show.take("studio_bees", () -> {
+			ItemStack stack = new ItemStack(Items.BEE_NEST);
+			net.minecraft.nbt.CompoundTag maja = new net.minecraft.nbt.CompoundTag();
+			maja.putString("CustomName", "Maja");
+			maja.putBoolean("HasNectar", true);
+			maja.putInt("Age", -24000);
+			var inside = new java.util.ArrayList<net.minecraft.world.level.block.entity.BeehiveBlockEntity.Occupant>();
+			inside.add(net.minecraft.world.level.block.entity.BeehiveBlockEntity.Occupant.create(0));
+			inside.add(new net.minecraft.world.level.block.entity.BeehiveBlockEntity.Occupant(net.minecraft.world.item.component.TypedEntityData.of(net.minecraft.world.entity.EntityTypes.BEE, maja), 0, 2400));
+			inside.add(new net.minecraft.world.level.block.entity.BeehiveBlockEntity.Occupant(net.minecraft.world.item.component.TypedEntityData.of(net.minecraft.world.entity.EntityTypes.CAT, new net.minecraft.nbt.CompoundTag()), 0, 600));
+			stack.set(DataComponents.BEES, new net.minecraft.world.item.component.Bees(inside));
+			return inspector(stack, DataComponents.BEES);
+		});
+		// labels named like the fields of the game: they must fit
+		for (Item sign : java.util.List.of(Items.OAK_SIGN, Items.OAK_HANGING_SIGN)) {
+			show.take("studio_sign_text" + (sign == Items.OAK_SIGN ? "" : "_hanging"), () -> {
+				ItemStack stack = new ItemStack(sign);
+				java.util.List<Component> text = java.util.List.of(Component.literal("Welcome to"), Component.literal("Cube Town"), Component.empty(), Component.literal("Have fun!"));
+				stack.set(DataComponents.SIGN_TEXT_FRONT, new net.minecraft.world.level.block.entity.SignText(text, text, net.minecraft.world.item.DyeColor.LIGHT_BLUE, true));
+				return inspector(stack, DataComponents.SIGN_TEXT_FRONT);
+			});
+		}
+		show.take("studio_labels_weapon", () -> inspector(new ItemStack(Items.IRON_SWORD), DataComponents.WEAPON));
+		show.take("studio_labels_use_effects", () -> inspector(new ItemStack(Items.IRON_SPEAR), DataComponents.USE_EFFECTS));
+		show.take("studio_labels_food", () -> inspector(new ItemStack(Items.APPLE), DataComponents.FOOD));
+		show.take("studio_preset_speed", () -> {
+			Screen screen = inspector(new ItemStack(Items.COAL), DataComponents.COOKING_FUEL);
+			Minecraft.getInstance().gui.setScreen(screen);
+			de.cubenation.itemstudio.ui.StyledButton last = null;
+			for (var child : screen.children()) {
+				if (child instanceof de.cubenation.itemstudio.ui.StyledButton b && b.getMessage().getString().matches("● (?!Fixed).*")) last = b;
+			}
+			last.onPress(null);
+			return Minecraft.getInstance().gui.screen();
+		});
+		show.take("studio_preset_note", () -> inspector(new ItemStack(Items.PLAYER_HEAD), DataComponents.NOTE_BLOCK_SOUND));
+		show.take("studio_several_mobs", () -> several("Choose entity types", de.cubenation.itemstudio.ui.EntityDataStudioScreen.entityTypeEntries(), false, "minecraft:zombie", "minecraft:bee"));
+		show.take("studio_several_blocks", () -> several("Choose blocks", de.cubenation.itemstudio.ui.Choices.blocks(), true, "minecraft:stone", "minecraft:dirt"));
+		show.take("studio_several_damage", () -> several("Choose damage types", de.cubenation.itemstudio.ui.DamageInfo.resistanceTypes(de.cubenation.itemstudio.ui.Choices.registry(
+			registries(), net.minecraft.core.registries.Registries.DAMAGE_TYPE), true), true, "minecraft:lava", "minecraft:cactus"));
+		show.take("studio_several_damage_item", () -> several("Choose damage types", de.cubenation.itemstudio.ui.DamageInfo.resistanceTypes(de.cubenation.itemstudio.ui.Choices.registry(
+			registries(), net.minecraft.core.registries.Registries.DAMAGE_TYPE), false), true, "minecraft:lava"));
+		show.take("studio_mob_visibility", () -> {
+			ItemStack item = new ItemStack(Items.IRON_HELMET);
+			item.set(DataComponents.MOB_VISIBILITY, new net.minecraft.world.item.component.MobVisibility(net.minecraft.core.HolderSet.direct(net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE
+				.listElements().limit(9).map(h -> (net.minecraft.core.Holder<net.minecraft.world.entity.EntityType<?>>) h).toList()), 0.5f));
+			return inspector(item, DataComponents.MOB_VISIBILITY);
+		});
 		show.take("studio_paintings", () -> new de.cubenation.itemstudio.ui.PaintingPickerScreen(null, "Select Painting Variant",
 			(de.cubenation.itemstudio.ui.PaintingPickerScreen.PaintingList) de.cubenation.itemstudio.ui.Choices.registry(registries(),
 				net.minecraft.core.registries.Registries.PAINTING_VARIANT), "minecraft:sunflowers", true, e -> { }));
@@ -802,6 +890,11 @@ public class ScreenshotTest implements FabricClientGameTest {
 			show.take(readme ? "trim_patterns" : "studio_trims_" + name, () -> trimPicker(piece, e -> { }));
 		}
 		show.take("studio_lore", () -> new LoreStudioScreen(null, sword.getOrDefault(DataComponents.LORE, ItemLore.EMPTY), v -> { }).withPreviewBase(sword));
+	}
+
+	private static Screen several(String title, java.util.List<de.cubenation.itemstudio.editor.RegistrySearchList.Entry> options, boolean typed, String... chosen) {
+		de.cubenation.itemstudio.ui.PickerScreen.openSeveral(title, options, java.util.List.of(chosen), typed ? id -> true : null, ids -> { });
+		return Minecraft.getInstance().gui.screen();
 	}
 
 	/** A stick based on every weapon in turn: behaves like it, without leftovers of the one before; the spear keeps its own values. */
@@ -817,9 +910,9 @@ public class ScreenshotTest implements FabricClientGameTest {
 			var weapon = ItemSetups.all().stream().filter(st -> st.name.equals("Weapon")).findFirst().orElseThrow();
 			weapon.load(stick, registries());
 			try {
-				var field = weapon.getClass().getDeclaredField("basedOn");
-				field.setAccessible(true);
-				field.set(weapon, e.id());
+				var pick = weapon.getClass().getDeclaredMethod("pickBase", String.class, HolderLookup.Provider.class);
+				pick.setAccessible(true);
+				pick.invoke(weapon, e.id(), registries());
 			} catch (ReflectiveOperationException ex) {
 				throw new AssertionError(ex);
 			}
@@ -1000,5 +1093,12 @@ public class ScreenshotTest implements FabricClientGameTest {
 		} catch (ReflectiveOperationException e) {
 			throw new IllegalStateException(e);
 		}
+	}
+
+	/** The left column of a studio, scrolled to its end. */
+	private static Screen leftScrolled(Screen screen) {
+		Minecraft.getInstance().gui.setScreen(screen);
+		for (int i = 0; i < 20; i++) screen.mouseScrolled(screen.width * 0.2, screen.height * 0.4, 0, -1);
+		return screen;
 	}
 }

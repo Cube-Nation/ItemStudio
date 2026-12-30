@@ -27,7 +27,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.util.StringRepresentable;
-import net.minecraft.world.entity.AgeableMob;
 import net.minecraft.world.entity.Display;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
@@ -43,8 +42,6 @@ import net.minecraft.world.entity.animal.fox.Fox;
 import net.minecraft.world.entity.animal.panda.Panda;
 import net.minecraft.world.entity.animal.parrot.Parrot;
 import net.minecraft.world.entity.animal.rabbit.Rabbit;
-import net.minecraft.world.entity.monster.piglin.Piglin;
-import net.minecraft.world.entity.monster.zombie.Zombie;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
@@ -58,6 +55,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -87,6 +85,9 @@ public final class EntityFields {
 
 	private EntityFields() {
 	}
+
+	/** For switches the game sets by itself when spawning: here "no" has to be stored as well. Has to stand before the table. */
+	private static final Supplier<List<Choice>> NO_YES = () -> List.of(new Choice("No", ByteTag.valueOf(false)), new Choice("Yes", ByteTag.valueOf(true)));
 
 	public static final List<EntityField> ALL_FIELDS = build();
 
@@ -172,7 +173,8 @@ public final class EntityFields {
 		f.add(toggle(GENERAL, "Invulnerable", "Invulnerable", "Takes no damage except from players in creative mode and /kill.", ALL));
 		f.add(toggle(GENERAL, "HasVisualFire", "Looks on fire", "Shows fire without burning.", ALL));
 		f.add(custom(GENERAL, "Tags", "Scoreboard tags, for commands like @e[tag=…].", ALL, EntityFields::tags));
-		f.add(choice(GENERAL, "Rotation", "Facing", "Direction it faces when spawned. Default: random.", IS_MOB.or(p -> p.is(Display.class)), () -> List.of(
+		f.add(custom(GENERAL, "Team", "Scoreboard team: color of the outline and name, collision, friendly fire.", ALL, EntityFields::team));
+		f.add(choice(GENERAL, "Rotation", "Facing", "Direction it faces when spawned. Default: random.", IS_MOB.or(p -> p.is(Display.class)).or(type("mannequin")), () -> List.of(
 			new Choice("South", rotation(0)), new Choice("West", rotation(90)), new Choice("North", rotation(180)), new Choice("East", rotation(-90)))));
 
 		// ---- Living
@@ -183,16 +185,17 @@ public final class EntityFields {
 		f.add(attribute("minecraft:max_health", "Max health", "Maximum health (20 = ten hearts).", 1, 1024, IS_LIVING));
 		f.add(attribute("minecraft:movement_speed", "Movement speed", "Walking speed (players: 0.1, zombie: 0.23).", 0, 2, IS_LIVING));
 		f.add(attribute("minecraft:knockback_resistance", "Knockback resistance", "0 = normal, 1 = no knockback.", 0, 1, IS_LIVING));
-		f.add(attribute("minecraft:attack_damage", "Attack damage", "Damage of the entity's attacks.", 0, 2048, p -> p.is(Mob.class) && hasDefaultAttribute(p, "minecraft:attack_damage")));
+		f.add(attribute("minecraft:attack_damage", "Attack damage", "Damage of the entity's attacks.", 0, 2048, p -> p.is(Mob.class) && p.attribute("minecraft:attack_damage") != null));
 
 		// ---- Mob
 		f.add(toggle(MOB, "NoAI", "No AI", "Doesn't move, look around or attack: a statue.", IS_MOB));
 		f.add(toggle(MOB, "PersistenceRequired", "Never despawns", "Stays when no player is near.", IS_MOB));
-		// the allay picks up items by its own rules and always saves false here
-		f.add(toggle(MOB, "CanPickUpLoot", "Picks up items", "Picks up and wears items lying around.", IS_MOB.and(type("allay").negate())));
-		f.add(toggle(MOB, "LeftHanded", "Left-handed", "Holds its main item in the left hand.", IS_MOB));
+		// the allay and the pillager set it themselves
+		f.add(choice(MOB, "CanPickUpLoot", "Can pick up loot", "Picks up and wears items lying around. Default: some mobs do, some at random.", IS_MOB.and(type("allay", "pillager").negate()), NO_YES));
+		f.add(choice(MOB, "LeftHanded", "Left handed", "Holds its main item in the left hand. Default: 1 in 20.", IS_MOB, NO_YES));
+		f.add(custom(MOB, "DeathLootTable", "What it drops when it dies.", IS_MOB, EntityFields::deathLoot));
 		f.add(custom(MOB, "Age", "Baby or adult. Default: as the game decides (eggs spawn adults, some mobs are sometimes babies).",
-			p -> p.is(AgeableMob.class) || p.is(Zombie.class) || p.is(Piglin.class), EntityFields::age));
+			IS_MOB.and(p -> p.defaults().contains("Age") || p.defaults().contains("IsBaby")).and(type("tadpole").negate()), EntityFields::age));
 
 		// ---- Armor stand
 		String stand = "Armor stand";
@@ -245,6 +248,9 @@ public final class EntityFields {
 		f.add(number(cart, "fuse", "Lit fuse", "Ticks until it explodes after being placed (20 = 1 s). -1 = not lit, explodes only when activated.",
 			type("tnt_minecart"), Kind.INT, -1, 2000));
 		f.add(number(cart, "explosion_power", "Explosion power", "Strength of the explosion (normal: 4).", type("tnt_minecart"), Kind.FLOAT, 0, 128));
+
+		f.add(custom("Contents", "Items", "Items inside.", p -> p.containerSize() > 0, EntityFields::vehicleContents));
+		f.add(custom("Contents", "LootTable", "Filled when it is opened for the first time.", p -> p.containerSize() > 0, EntityFields::vehicleLoot));
 
 		// ---- Displays (Display and its three kinds)
 		Predicate<EntityProbe> isDisplay = p -> p.is(Display.class);
@@ -302,39 +308,69 @@ public final class EntityFields {
 		f.add(registry("variant", "Variant", "chicken", Registries.CHICKEN_VARIANT));
 		f.add(registry("sound_variant", "Sounds", "chicken", Registries.CHICKEN_SOUND_VARIANT));
 		f.add(registry("variant", "Variant", "frog", Registries.FROG_VARIANT));
-		f.add(registry("variant", "Variant", "zombie_nautilus", Registries.ZOMBIE_NAUTILUS_VARIANT));
+		f.add(registry("variant", "Variant", "zombie_nautilus", Registries.ZOMBIE_NAUTILUS_VARIANT, "Warm has corals."));
 		f.add(choice("Color", "Wool color", "sheep", dyes(false)));
 		f.add(toggle(variantSection("sheep"), "Sheared", "Sheared", "Spawns without wool.", type("sheep")));
 		f.add(custom(variantSection("horse"), "Variant", "Coat color and markings.", type("horse"), EntityFields::horseVariant));
 		f.add(choice("Variant", "Color", "llama", codecChoices(Llama.Variant.LEGACY_CODEC, Llama.Variant.values())));
-		f.add(number(variantSection("llama"), "Strength", "Strength", "Carrying strength (1–5): 3 × strength chest slots.", type("llama"), Kind.INT, 1, 5));
+		f.add(number(variantSection("llama"), "Strength", "Strength", "Slots of its chest: 3 × strength. Does nothing without a chest.", type("llama"), Kind.INT, 1, 5));
 		f.add(choice("Variant", "Color", "trader_llama", codecChoices(Llama.Variant.LEGACY_CODEC, Llama.Variant.values())));
 		f.add(choice("Variant", "Color", "parrot", codecChoices(Parrot.Variant.LEGACY_CODEC, Parrot.Variant.values())));
 		f.add(choice("Variant", "Color", "axolotl", codecChoices(Axolotl.Variant.LEGACY_CODEC, Axolotl.Variant.values())));
-		f.add(choice("RabbitType", "Type", "rabbit", codecChoices(Rabbit.Variant.LEGACY_CODEC, Rabbit.Variant.values())));
-		f.add(choice("Type", "Type", "fox", codecChoices(Fox.Variant.CODEC, Fox.Variant.values())));
-		f.add(choice("Type", "Type", "mooshroom", codecChoices(MushroomCow.Variant.CODEC, MushroomCow.Variant.values())));
-		f.add(choice("MainGene", "Main gene", "panda", codecChoices(Panda.Gene.CODEC, Panda.Gene.values())));
-		f.add(choice("HiddenGene", "Hidden gene", "panda", codecChoices(Panda.Gene.CODEC, Panda.Gene.values())));
+		f.add(choice("RabbitType", "Type", "rabbit", "Color of the rabbit. Evil is the killer bunny: it attacks players.", codecChoices(Rabbit.Variant.LEGACY_CODEC, Rabbit.Variant.values())));
+		f.add(choice("Type", "Type", "fox", "Red or snow fox.", codecChoices(Fox.Variant.CODEC, Fox.Variant.values())));
+		f.add(choice("Type", "Type", "mooshroom", "Red or brown mooshroom.", codecChoices(MushroomCow.Variant.CODEC, MushroomCow.Variant.values())));
+		f.add(choice("MainGene", "Main gene", "panda", "Decides look and character. Weak and brown only show if both genes are the same.", codecChoices(Panda.Gene.CODEC, Panda.Gene.values())));
+		f.add(choice("HiddenGene", "Hidden gene", "panda", "Passed on to cubs. Weak and brown only show if both genes are the same.", codecChoices(Panda.Gene.CODEC, Panda.Gene.values())));
 		f.add(custom(variantSection("slime"), "Size", "Size (1 = smallest, vanilla spawns 1, 2 or 4).", type("slime", "magma_cube"), EntityFields::cubeSize));
 		f.add(toggle(variantSection("creeper"), "powered", "Charged", "Charged creeper (bigger explosion).", type("creeper")));
 		f.add(number(variantSection("creeper"), "Fuse", "Fuse (ticks)", "Ticks from hissing to explosion (default 30).", type("creeper"), Kind.SHORT, 0, 32767));
 		f.add(number(variantSection("creeper"), "ExplosionRadius", "Explosion radius", "Explosion power (default 3).", type("creeper"), Kind.BYTE, 0, 127));
-		f.add(registry("VillagerData.profession", "Profession", "villager", Registries.VILLAGER_PROFESSION));
+		f.add(registry("VillagerData.profession", "Profession", "villager", Registries.VILLAGER_PROFESSION, "Keeps it also without a workstation (stores Xp 1 with it)."));
 		f.add(registry("VillagerData.type", "Biome type", "villager", Registries.VILLAGER_TYPE));
 		f.add(number(variantSection("villager"), "VillagerData.level", "Level", "Trade level (1 = novice, 5 = master).", type("villager"), Kind.INT, 1, 5));
 		f.add(registry("VillagerData.profession", "Profession", "zombie_villager", Registries.VILLAGER_PROFESSION));
 		f.add(registry("VillagerData.type", "Biome type", "zombie_villager", Registries.VILLAGER_TYPE));
-		f.add(choice("Color", "Color", "shulker", dyes(false)));
+		f.add(choice("Color", "Color", "shulker", dyes(true)));
 		f.add(choice("type", "Size", "salmon", codecChoices(Salmon.Variant.CODEC, Salmon.Variant.values())));
 		f.add(custom(variantSection("tropical_fish"), "Variant", "Pattern and its two colors.", type("tropical_fish"), EntityFields::tropicalFish));
 		f.add(registry("variant", "Picture", "painting", Registries.PAINTING_VARIANT));
 		f.add(choice("color", "Color", "cushion", codecChoices(DyeColor.CODEC, DyeColor.values())));
 		f.add(toggle(variantSection("goat"), "HasLeftHorn", "Left horn", "Has its left horn.", type("goat")));
 		f.add(toggle(variantSection("goat"), "HasRightHorn", "Right horn", "Has its right horn.", type("goat")));
-		f.add(toggle(variantSection("goat"), "IsScreamingGoat", "Screaming goat", "Uses the screaming sounds.", type("goat")));
-		f.add(toggle(variantSection("snow_golem"), "Pumpkin", "Pumpkin", "Wears its pumpkin.", type("snow_golem")));
-		f.add(toggle(variantSection("iron_golem"), "PlayerCreated", "Built by a player", "Doesn't attack players.", type("iron_golem")));
+		f.add(choice(variantSection("goat"), "IsScreamingGoat", "Screaming goat", "Uses the screaming sounds. Default: 1 in 50.", type("goat"), NO_YES));
+		f.add(toggle(variantSection("snow_golem"), "Pumpkin", "Pumpkin", "Off = sheared: its face is visible.", type("snow_golem")));
+		f.add(toggle(variantSection("iron_golem"), "PlayerCreated", "Player created", "Never attacks players, like a golem built by one.", type("iron_golem")));
+		for (String horse : List.of("horse", "donkey", "mule", "llama", "trader_llama", "skeleton_horse", "zombie_horse")) {
+			f.add(toggle(variantSection(horse), "Tame", "Tame", "Can be ridden or led at once, without taming it first.", type(horse)));
+		}
+		for (String chested : List.of("donkey", "mule", "llama", "trader_llama")) {
+			if (chested.equals("trader_llama")) f.add(number(variantSection(chested), "Strength", "Strength", "Slots of its chest: 3 × strength. Does nothing without a chest.", type(chested), Kind.INT, 1, 5));
+			f.add(custom(variantSection(chested), "ChestedHorse", "Chest and the items in it.", type(chested), EntityFields::chestedHorse));
+		}
+		for (String pet : List.of("wolf", "cat", "parrot")) {
+			f.add(toggle(variantSection(pet), "Sitting", "Sitting", "Stays seated, also without an owner.", type(pet)));
+		}
+		for (String pet : List.of("wolf", "cat", "parrot", "nautilus", "zombie_nautilus")) {
+			f.add(custom(variantSection(pet), "Owner", "Tamed and belongs to this player.", type(pet), EntityFields::owner));
+		}
+		f.add(toggle(variantSection("tadpole"), "AgeLocked", "Age locked", "Stays a tadpole and never becomes a frog.", type("tadpole")));
+		f.add(choice(variantSection("copper_golem"), "weather_state", "Weather state", "How oxidized it is.", type("copper_golem"),
+			codecChoices(net.minecraft.world.level.block.WeatheringCopper.WeatherState.CODEC, net.minecraft.world.level.block.WeatheringCopper.WeatherState.values())));
+		f.add(custom(variantSection("copper_golem"), "next_weather_age", "Waxed: never oxidizes further.", type("copper_golem"), EntityFields::waxed));
+		f.add(custom(variantSection("enderman"), "carriedBlockState", "Block it carries.", type("enderman"),
+			blockField("carriedBlockState", "Carried block", "Any block. It may put it down if mobs can change blocks (game rule); with a block it never despawns.")));
+		f.add(number(variantSection("phantom"), "size", "Size", "Larger phantoms also deal more damage (normal: 0).", type("phantom"), Kind.INT, 0, 64));
+		f.add(number(variantSection("ghast"), "ExplosionPower", "Explosion power", "Strength of its fireballs (normal: 1).", type("ghast"), Kind.BYTE, 0, 127));
+		f.add(toggle(variantSection("bogged"), "sheared", "Sheared", "Without mushrooms on its head.", type("bogged")));
+		for (String nether : List.of("piglin", "piglin_brute", "hoglin")) {
+			f.add(toggle(variantSection(nether), "IsImmuneToZombification", "Immune to zombification", "Stays as it is outside the Nether.", type(nether)));
+		}
+		f.add(toggle(variantSection("piglin"), "CannotHunt", "Cannot hunt", "Doesn't attack hoglins.", type("piglin")));
+		f.add(toggle(variantSection("hoglin"), "CannotBeHunted", "Cannot be hunted", "Piglins leave it alone.", type("hoglin")));
+		f.add(toggle(variantSection("ocelot"), "Trusting", "Trusting", "Doesn't run away from players.", type("ocelot")));
+		f.add(toggle(variantSection("vindicator"), "Johnny", "Johnny", "Attacks every mob, like one named Johnny.", type("vindicator")));
+		f.add(toggle(variantSection("end_crystal"), "ShowBottom", "Show bottom", "The bedrock plate below it.", type("end_crystal")));
 		return f;
 	}
 
@@ -370,6 +406,14 @@ public final class EntityFields {
 			type(typePath), choices);
 	}
 
+	private static EntityField choice(String key, String label, String typePath, String tip, Supplier<List<Choice>> choices) {
+		return choice(variantSection(typePath), key, label, tip + " Default: as the game decides.", type(typePath), choices);
+	}
+
+	private static EntityField registry(String key, String label, String typePath, ResourceKey<? extends Registry<?>> registry, String tip) {
+		return new EntityField(variantSection(typePath), key, label, tip + " Default: as the game decides.", type(typePath), Kind.REGISTRY, registry, 0, 0);
+	}
+
 	private static EntityField registry(String key, String label, String typePath, ResourceKey<? extends Registry<?>> registry) {
 		return new EntityField(variantSection(typePath), key, label, label + ". Default: as the game decides (usually by biome).",
 			type(typePath), Kind.REGISTRY, registry, 0, 0);
@@ -401,8 +445,15 @@ public final class EntityFields {
 		};
 	}
 
-	private static Supplier<List<Choice>> dyes(boolean unused) {
-		return codecChoices(DyeColor.LEGACY_ID_CODEC, DyeColor.values());
+	/** @param none true if the entity can also be undyed (only the shulker, Shulker.NO_COLOR) */
+	private static Supplier<List<Choice>> dyes(boolean none) {
+		Supplier<List<Choice>> colors = codecChoices(DyeColor.LEGACY_ID_CODEC, DyeColor.values());
+		if (!none) return colors;
+		return () -> {
+			List<Choice> out = new ArrayList<>(List.of(new Choice("None", ByteTag.valueOf((byte) 16))));
+			out.addAll(colors.get());
+			return out;
+		};
 	}
 
 	private static String nameOf(Object v) {
@@ -420,10 +471,6 @@ public final class EntityFields {
 			}));
 	}
 
-	private static boolean hasDefaultAttribute(EntityProbe probe, String id) {
-		return findAttribute(probe.defaults().get("attributes"), id) != null;
-	}
-
 	private static CompoundTag findAttribute(Tag list, String id) {
 		if (list instanceof ListTag l) {
 			for (Tag t : l) {
@@ -436,6 +483,9 @@ public final class EntityFields {
 	private static double defaultBase(EntityEdit edit, String id) {
 		CompoundTag d = findAttribute(edit.probe().defaults().get("attributes"), id);
 		if (d != null) return d.getDouble("base").orElse(0.0);
+		// the entity saves only the attributes it has used so far
+		Double ofType = edit.probe().attribute(id);
+		if (ofType != null) return ofType;
 		Attribute a = BuiltInRegistries.ATTRIBUTE.getValue(Identifier.parse(id));
 		return a == null ? 0 : a.getDefaultValue();
 	}
@@ -458,7 +508,8 @@ public final class EntityFields {
 			}
 			entry.put("base", DoubleTag.valueOf(value));
 		}
-		if (list.isEmpty()) edit.data().remove("attributes");
+		// the empty list of a slime with a size is needed, see setCubeSize
+		if (list.isEmpty() && !(isCube(edit) && edit.has("Size"))) edit.data().remove("attributes");
 		else edit.data().put("attributes", list);
 	}
 
@@ -481,7 +532,7 @@ public final class EntityFields {
 	}
 
 	private static void age(FormBuilder form, EntityEdit edit, Runnable changed, Runnable rebuild) {
-		boolean ageable = edit.probe().is(AgeableMob.class);
+		boolean ageable = edit.probe().defaults().contains("Age");
 		List<RegistrySearchList.Entry> opts = new ArrayList<>();
 		opts.add(RegistrySearchList.Entry.of("", "Default"));
 		opts.add(RegistrySearchList.Entry.of("baby", ageable ? "Baby (stays a baby)" : "Baby"));
@@ -518,11 +569,174 @@ public final class EntityFields {
 	private static void cubeSize(FormBuilder form, EntityEdit edit, Runnable changed, Runnable rebuild) {
 		// stored 0-based
 		int stored = edit.stored("Size") instanceof NumericTag n ? n.intValue() + 1 : 0;
-		form.number("Size", "Size (1 = smallest; vanilla spawns 1, 2 or 4). 0 = random.", stored, 0, 127, 1, true, v -> {
-			if (v < 1) edit.remove("Size");
-			else edit.put("Size", IntTag.valueOf((int) v - 1));
+		form.number("Size", "Size (1 = smallest; vanilla spawns 1, 2 or 4). Health, speed and damage follow. 0 = random.", stored, 0, 127, 1, true, v -> {
+			setCubeSize(edit, (int) v);
 			changed.run();
 		});
+	}
+
+	private static boolean isCube(EntityEdit edit) {
+		return type("slime", "magma_cube").test(edit.probe());
+	}
+
+	/**
+	 * The game sets health, speed and damage for the size, but then loads the attributes of the random size it spawned with over
+	 * them. A list of its own, also an empty one, replaces those.
+	 */
+	public static void setCubeSize(EntityEdit edit, int size) {
+		int before = edit.stored("Size") instanceof NumericTag n ? n.intValue() + 1 : 0;
+		boolean ownHealth = edit.stored("Health") instanceof NumericTag h && (before == 0 || h.floatValue() != before * before);
+		if (size < 1) {
+			edit.remove("Size");
+			if (edit.stored("attributes") instanceof ListTag l && l.isEmpty()) edit.remove("attributes");
+			if (!ownHealth) edit.remove("Health");
+			return;
+		}
+		edit.put("Size", IntTag.valueOf(size - 1));
+		if (!edit.has("attributes")) edit.put("attributes", new ListTag());
+		if (!ownHealth) edit.put("Health", FloatTag.valueOf(size * size));
+	}
+
+	/** Values that belong to another one, after {@code key} was changed. */
+	public static void follow(EntityEdit edit, String key) {
+		if (!key.startsWith("VillagerData.") || !type("villager").test(edit.probe())) return;
+		// a villager without experience and workstation loses its profession at once
+		boolean job = edit.stored("VillagerData.profession") instanceof StringTag s && !List.of("minecraft:none", "minecraft:nitwit").contains(s.value());
+		if (job && !edit.has("Xp")) edit.put("Xp", IntTag.valueOf(1));
+		else if (!job && edit.stored("Xp") instanceof NumericTag n && n.intValue() == 1) edit.remove("Xp");
+	}
+
+	private static void team(FormBuilder form, EntityEdit edit, Runnable changed, Runnable rebuild) {
+		var connection = net.minecraft.client.Minecraft.getInstance().getConnection();
+		List<String> teams = connection == null ? List.of() : connection.scoreboard().getTeamNames().stream().sorted().toList();
+		form.text("Team", "Name of a scoreboard team: decides the color of the outline and name, collision and friendly fire. The team has to exist when it spawns."
+				+ (teams.isEmpty() ? "" : "\nTeams here: " + String.join(", ", teams.subList(0, Math.min(12, teams.size()))) + (teams.size() > 12 ? ", …" : "")),
+			edit.stored("Team") instanceof StringTag s ? s.value() : "", "none", 256, v -> {
+				if (v.isBlank()) edit.remove("Team");
+				else edit.put("Team", StringTag.valueOf(v.trim()));
+				changed.run();
+			});
+	}
+
+	private static void lootTable(FormBuilder form, EntityEdit edit, String key, String label, String tip, String none, String empty, String folder, Consumer<String> pick) {
+		List<RegistrySearchList.Entry> options = new ArrayList<>();
+		options.add(RegistrySearchList.Entry.of("", none));
+		if (empty != null) options.add(RegistrySearchList.Entry.of("minecraft:empty", empty));
+		options.addAll(Choices.lootTables(folder));
+		String now = edit.stored(key) instanceof StringTag s ? s.value() : "";
+		form.dropdown(label, tip, options, now, options.stream().filter(e -> e.id().equals(now)).findFirst().map(RegistrySearchList.Entry::displayName).orElse(now), true,
+			e -> pick.accept(e.id()));
+	}
+
+	private static void deathLoot(FormBuilder form, EntityEdit edit, Runnable changed, Runnable rebuild) {
+		lootTable(form, edit, "DeathLootTable", "Death loot table", "What it drops when it dies, besides its equipment. Loot tables of data packs can be typed.", "Default", "No drops", "entities", id -> {
+			if (id.isEmpty()) edit.remove("DeathLootTable");
+			else edit.put("DeathLootTable", StringTag.valueOf(id));
+			rebuild.run();
+		});
+	}
+
+	private static final Codec<List<net.minecraft.world.ItemStackWithSlot>> SLOTS = net.minecraft.world.ItemStackWithSlot.CODEC.listOf();
+
+	/** Button to the slots of {@code Items}. */
+	private static void contents(FormBuilder form, EntityEdit edit, int size, Runnable rebuild) {
+		var ops = edit.registries().createSerializationContext(NbtOps.INSTANCE);
+		List<net.minecraft.world.ItemStackWithSlot> now = edit.stored("Items") instanceof ListTag l ? SLOTS.parse(ops, l).resultOrPartial().orElse(List.of()) : List.of();
+		form.valueButton("Items", "Items inside (" + size + " slots).", now.isEmpty() ? "None — click to add" : now.size() + (now.size() == 1 ? " stack" : " stacks"), 0xFF38BDF8, () -> {
+			int last = now.stream().mapToInt(net.minecraft.world.ItemStackWithSlot::slot).max().orElse(-1);
+			List<ItemStack> stacks = new ArrayList<>(java.util.Collections.nCopies(Math.max(size, last + 1), ItemStack.EMPTY));
+			now.forEach(s -> stacks.set(s.slot(), s.stack()));
+			var mc = net.minecraft.client.Minecraft.getInstance();
+			mc.gui.setScreen(new de.cubenation.itemstudio.ui.ItemListStudioScreen(mc.gui.screen(), de.cubenation.itemstudio.ui.ItemListStudioScreen.Mode.CONTAINER, stacks, size, saved -> {
+				List<net.minecraft.world.ItemStackWithSlot> out = new ArrayList<>();
+				for (int i = 0; i < saved.size(); i++) if (!saved.get(i).isEmpty()) out.add(new net.minecraft.world.ItemStackWithSlot(i, saved.get(i)));
+				if (out.isEmpty()) {
+					edit.remove("Items");
+				} else {
+					SLOTS.encodeStart(ops, out).result().ifPresent(t -> edit.put("Items", t));
+					// the game ignores the items as long as there is a loot table
+					edit.remove("LootTable");
+					edit.remove("LootTableSeed");
+				}
+				rebuild.run();
+			}));
+		});
+	}
+
+	private static void vehicleContents(FormBuilder form, EntityEdit edit, Runnable changed, Runnable rebuild) {
+		contents(form, edit, edit.probe().containerSize(), rebuild);
+	}
+
+	private static void vehicleLoot(FormBuilder form, EntityEdit edit, Runnable changed, Runnable rebuild) {
+		lootTable(form, edit, "LootTable", "Loot table", "Filled with this loot when it is opened for the first time, instead of the items above.", "None", null, "chests", id -> {
+			if (id.isEmpty()) {
+				edit.remove("LootTable");
+				edit.remove("LootTableSeed");
+			} else {
+				edit.put("LootTable", StringTag.valueOf(id));
+				edit.remove("Items");
+			}
+			rebuild.run();
+		});
+	}
+
+	private static void chestedHorse(FormBuilder form, EntityEdit edit, Runnable changed, Runnable rebuild) {
+		boolean chest = edit.stored("ChestedHorse") instanceof NumericTag n && n.intValue() != 0;
+		form.toggle("Chested horse", "Carries a chest. Players open it when the animal is tame.", chest, v -> {
+			if (v) {
+				edit.put("ChestedHorse", ByteTag.valueOf(true));
+			} else {
+				edit.remove("ChestedHorse");
+				edit.remove("Items");
+			}
+			rebuild.run();
+		});
+		if (!chest) return;
+		boolean llama = edit.probe().is(Llama.class);
+		int strength = edit.stored("Strength") instanceof NumericTag n ? n.intValue() : 0;
+		if (llama && strength == 0) form.note("Choose a Strength for the number of slots; otherwise it is random.");
+		contents(form, edit, llama && strength > 0 ? 3 * strength : 15, rebuild);
+	}
+
+	private static void waxed(FormBuilder form, EntityEdit edit, Runnable changed, Runnable rebuild) {
+		form.toggle("Waxed", "Never oxidizes further (next_weather_age = -2).", edit.stored("next_weather_age") instanceof NumericTag n && n.longValue() == -2, v -> {
+			if (v) edit.put("next_weather_age", net.minecraft.nbt.LongTag.valueOf(-2));
+			else edit.remove("next_weather_age");
+			changed.run();
+		});
+	}
+
+	private static void owner(FormBuilder form, EntityEdit edit, Runnable changed, Runnable rebuild) {
+		var mc = net.minecraft.client.Minecraft.getInstance();
+		String now = edit.stored("Owner") == null ? "" : net.minecraft.core.UUIDUtil.CODEC.parse(NbtOps.INSTANCE, edit.stored("Owner")).result().map(java.util.UUID::toString).orElse("?");
+		List<RegistrySearchList.Entry> options = new ArrayList<>();
+		options.add(RegistrySearchList.Entry.of("", "None (wild)"));
+		if (mc.player != null) options.add(RegistrySearchList.Entry.of(mc.player.getUUID().toString(), mc.player.getGameProfile().name() + " (you)"));
+		if (mc.getConnection() != null) {
+			mc.getConnection().getOnlinePlayers().stream().map(p -> p.getProfile()).filter(p -> mc.player == null || !p.id().equals(mc.player.getUUID()))
+				.sorted(java.util.Comparator.comparing(p -> p.name().toLowerCase(Locale.ROOT))).forEach(p -> options.add(RegistrySearchList.Entry.of(p.id().toString(), p.name())));
+		}
+		form.dropdown("Owner", "Tamed and belongs to this player, who has to be online to be chosen here.", options, now,
+			options.stream().filter(e -> e.id().equals(now)).findFirst().map(RegistrySearchList.Entry::displayName).orElse("Another player"), false, e -> {
+				setOwner(edit, e.id().isEmpty() ? null : java.util.UUID.fromString(e.id()));
+				rebuild.run();
+			});
+	}
+
+	public static void setOwner(EntityEdit edit, java.util.UUID owner) {
+		if (owner == null) edit.remove("Owner");
+		else net.minecraft.core.UUIDUtil.CODEC.encodeStart(NbtOps.INSTANCE, owner).result().ifPresent(t -> edit.put("Owner", t));
+		if (!type("wolf").test(edit.probe())) return;
+		// a wolf tamed in the game gets this health; loaded data doesn't change it
+		String health = "minecraft:max_health";
+		double normal = defaultBase(edit, health);
+		if (owner != null && attributeBase(edit, health) == normal) {
+			setAttributeBase(edit, health, 40);
+			if (!edit.has("Health")) edit.put("Health", FloatTag.valueOf(40));
+		} else if (owner == null && attributeBase(edit, health) == 40) {
+			setAttributeBase(edit, health, normal);
+			if (edit.stored("Health") instanceof NumericTag n && n.floatValue() == 40) edit.remove("Health");
+		}
 	}
 
 	private static void horseVariant(FormBuilder form, EntityEdit edit, Runnable changed, Runnable rebuild) {
@@ -776,6 +990,19 @@ public final class EntityFields {
 		t.putInt("sky", level);
 		t.putInt("block", level);
 		return t;
+	}
+
+	/** Color of the outline the entity has when it spawns, or null: its own, the one of its team or white. */
+	public static Integer outline(EntityEdit edit) {
+		boolean glows = edit.stored("Glowing") instanceof NumericTag n && n.intValue() != 0
+			|| edit.stored("active_effects") instanceof ListTag l && l.stream().anyMatch(t -> t instanceof CompoundTag c && c.getStringOr("id", "").equals("minecraft:glowing"));
+		if (!glows) return null;
+		// -1 = no color of its own
+		if (edit.probe().is(Display.class) && edit.stored("glow_color_override") instanceof NumericTag n && n.intValue() != -1) return n.intValue() & 0xFFFFFF;
+		var connection = net.minecraft.client.Minecraft.getInstance().getConnection();
+		if (connection == null || !(edit.stored("Team") instanceof StringTag s)) return 0xFFFFFF;
+		var team = connection.scoreboard().getPlayerTeam(s.value());
+		return team == null ? Integer.valueOf(0xFFFFFF) : team.getColor().map(c -> c.rgb() & 0xFFFFFF).orElse(0xFFFFFF);
 	}
 
 	private static void glowColor(FormBuilder form, EntityEdit edit, Runnable changed, Runnable rebuild) {

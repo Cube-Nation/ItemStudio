@@ -218,7 +218,7 @@ public final class MiscStudioModules {
 			});
 			form.gap(4);
 			form.heading("Sounds");
-			form.dropdown("Attack sound", "Sound played when stabbing. None = silent.", KineticWeaponStudioScreen.soundOptions(),
+			form.dropdown("Sound", "Sound played when stabbing. None = silent.", KineticWeaponStudioScreen.soundOptions(),
 				sound.map(Choices::id).orElse(KineticWeaponStudioScreen.NONE), sound.map(Choices::shortId).orElse("none"), true, e -> {
 					sound = KineticWeaponStudioScreen.pickSound(e.id());
 					emit(ctx);
@@ -261,19 +261,19 @@ public final class MiscStudioModules {
 				value.contactCooldownTicks(), 0, Integer.MAX_VALUE, 1, true,
 				v -> emit(ctx, new KineticWeapon((int) v, value.delayTicks(), value.dismountConditions(), value.knockbackConditions(),
 					value.damageConditions(), value.forwardMovement(), value.damageMultiplier(), value.sound(), value.hitSound())));
-			form.number("Forward movement", "How far the user lunges forward when starting the charge. 0 = none.",
+			form.number("Forward movement", "How far the item moves forward in the hand while charging. Only looks, the player doesn't move (spears: 0.38).",
 				value.forwardMovement(), -1000, 1000, 0.1, false,
 				v -> emit(ctx, new KineticWeapon(value.contactCooldownTicks(), value.delayTicks(), value.dismountConditions(), value.knockbackConditions(),
 					value.damageConditions(), (float) v, value.damageMultiplier(), value.sound(), value.hitSound())));
-			form.number("Damage ×", "Multiplier applied to the speed-based damage. Default 1.",
+			form.number("Damage multiplier", "Multiplier applied to the speed-based damage. Default 1.",
 				value.damageMultiplier(), -1000, 1000, 0.1, false,
 				v -> emit(ctx, new KineticWeapon(value.contactCooldownTicks(), value.delayTicks(), value.dismountConditions(), value.knockbackConditions(),
 					value.damageConditions(), value.forwardMovement(), (float) v, value.sound(), value.hitSound())));
-			form.dropdown("Charge sound", "Sound played when the charge starts. None = silent.", KineticWeaponStudioScreen.soundOptions(),
+			form.dropdown("Sound", "Sound played when the charge starts. None = silent.", KineticWeaponStudioScreen.soundOptions(),
 				value.sound().map(Choices::id).orElse(KineticWeaponStudioScreen.NONE), value.sound().map(Choices::shortId).orElse("none"), true,
 				e -> emit(ctx, new KineticWeapon(value.contactCooldownTicks(), value.delayTicks(), value.dismountConditions(), value.knockbackConditions(),
 					value.damageConditions(), value.forwardMovement(), value.damageMultiplier(), KineticWeaponStudioScreen.pickSound(e.id()), value.hitSound())));
-			form.dropdown("Hit sound", "Sound played when the charge hits an entity. None = silent.", KineticWeaponStudioScreen.soundOptions(),
+			form.dropdown("Hit sound", "Sound played when the charge hits an entity. None = silent.", KineticWeaponStudioScreen.chargeHitSounds(),
 				value.hitSound().map(Choices::id).orElse(KineticWeaponStudioScreen.NONE), value.hitSound().map(Choices::shortId).orElse("none"), true,
 				e -> emit(ctx, new KineticWeapon(value.contactCooldownTicks(), value.delayTicks(), value.dismountConditions(), value.knockbackConditions(),
 					value.damageConditions(), value.forwardMovement(), value.damageMultiplier(), value.sound(), KineticWeaponStudioScreen.pickSound(e.id()))));

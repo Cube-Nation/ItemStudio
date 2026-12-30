@@ -15,6 +15,8 @@ public abstract class RowList {
 
 	private final int rowH;
 	private int x, y, w, h;
+	/** The visible part when the list is in a scrolling column. */
+	private int clipTop = Integer.MIN_VALUE, clipBottom = Integer.MAX_VALUE;
 	private double scroll;
 
 	protected RowList(int rowH) {
@@ -27,6 +29,15 @@ public abstract class RowList {
 		this.y = y;
 		this.w = w;
 		this.h = h;
+		clipTop = Integer.MIN_VALUE;
+		clipBottom = Integer.MAX_VALUE;
+	}
+
+	/** Same in a scrolling column that shows only {@code top} to {@code bottom}. */
+	public void place(int x, int y, int w, int h, int top, int bottom) {
+		place(x, y, w, h);
+		clipTop = top;
+		clipBottom = bottom;
 	}
 
 	protected abstract int size();
@@ -79,7 +90,7 @@ public abstract class RowList {
 	}
 
 	public boolean contains(double mouseX, double mouseY) {
-		return mouseX >= x && mouseX < x + w && mouseY >= y && mouseY < y + h;
+		return mouseX >= x && mouseX < x + w && mouseY >= Math.max(y, clipTop) && mouseY < Math.min(y + h, clipBottom);
 	}
 
 	private int maxScroll() {
@@ -96,6 +107,14 @@ public abstract class RowList {
 	}
 
 	public void render(GuiGraphicsExtractor g, Font font, int mouseX, int mouseY) {
+		int top = Math.max(y, clipTop), bottom = Math.min(y + h, clipBottom);
+		if (bottom <= top) return;
+		g.enableScissor(x, top, x + w, bottom);
+		draw(g, font, mouseX, mouseY);
+		g.disableScissor();
+	}
+
+	private void draw(GuiGraphicsExtractor g, Font font, int mouseX, int mouseY) {
 		g.fill(x, y, x + w, y + h, 0x66000000);
 		g.outline(x, y, w, h, COL_BORDER);
 		if (size() == 0) {
@@ -132,7 +151,8 @@ public abstract class RowList {
 	}
 
 	public boolean mouseScrolled(double mouseX, double mouseY, double amount) {
-		if (!contains(mouseX, mouseY)) return false;
+		// nothing to scroll here: the column around it scrolls
+		if (!contains(mouseX, mouseY) || maxScroll() == 0) return false;
 		scroll = Math.max(0, Math.min(maxScroll(), scroll - amount * rowH));
 		return true;
 	}

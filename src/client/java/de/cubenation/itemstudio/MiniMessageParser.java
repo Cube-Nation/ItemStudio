@@ -85,7 +85,19 @@ public final class MiniMessageParser {
 		}
 
 		flushText(root, textBuf, styleStack.peek(), effectStack.peek());
-		return root;
+		return unwrap(root);
+	}
+
+	/**
+	 * Without the empty text around a single part: a plain name is then saved as "Kitty", like from an anvil, instead of
+	 * {extra:["Kitty"],text:""}. The two look the same, but items with them wouldn't stack.
+	 */
+	public static MutableComponent unwrap(MutableComponent text) {
+		while (text.getSiblings().size() == 1 && text.getContents() instanceof net.minecraft.network.chat.contents.PlainTextContents plain && plain.text().isEmpty()) {
+			Component part = text.getSiblings().getFirst();
+			text = part.copy().setStyle(part.getStyle().applyTo(text.getStyle()));
+		}
+		return text;
 	}
 
 	private static int findClosingBracket(String s, int start) {

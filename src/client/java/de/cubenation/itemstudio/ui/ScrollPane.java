@@ -21,6 +21,7 @@ public final class ScrollPane {
 	private final int x, y, w, h;
 	private final List<AbstractWidget> widgets = new ArrayList<>();
 	private int maxScroll;
+	private Scrollbar scrollbar;
 	private Consumer<AbstractWidget> realAdder;
 	public int top() {
 		return y;
@@ -54,10 +55,26 @@ public final class ScrollPane {
 		int contentHeight = contentBottom + scroll - y;
 		maxScroll = Math.max(0, contentHeight - h + 8);
 		for (AbstractWidget widget : widgets) {
-			widget.visible = widget.getY() + widget.getHeight() > y + 1 && widget.getY() < y + h - 1;
 			WidgetClip.set(widget, x, y + 1, x + w, y + h - 1);
+			hideOutside(widget);
 		}
 		return Math.max(0, Math.min(scroll, maxScroll));
+	}
+
+	private void hideOutside(AbstractWidget widget) {
+		widget.visible = widget.getY() + widget.getHeight() > y + 1 && widget.getY() < y + h - 1;
+	}
+
+	/**
+	 * Scrolls by moving the widgets, for owners that don't need to build anything again. Unlike a rebuild this keeps the
+	 * scrollbar, so it isn't lost while it is dragged.
+	 */
+	public void move(int from, int to) {
+		for (AbstractWidget widget : widgets) {
+			widget.setY(widget.getY() + from - to);
+			hideOutside(widget);
+		}
+		if (scrollbar != null) scrollbar.shown = to;
 	}
 
 	/**
@@ -67,7 +84,8 @@ public final class ScrollPane {
 	public int finish(int contentBottom, int scroll, IntConsumer onScroll) {
 		int clamped = finish(contentBottom, scroll);
 		if (maxScroll > 0 && realAdder != null) {
-			realAdder.accept(new Scrollbar(clamped, onScroll));
+			scrollbar = new Scrollbar(clamped, onScroll);
+			realAdder.accept(scrollbar);
 		}
 		return clamped;
 	}
@@ -85,21 +103,19 @@ public final class ScrollPane {
 	/** Invisible hit area over the scrollbar track; the bar itself is drawn by {@link #renderScrollbar}. */
 	private final class Scrollbar extends AbstractWidget {
 		private final IntConsumer onScroll;
-		private final int scrollAtBuild;
+		private int shown;
 		private final int max = maxScroll;
 		private double grabOffset;
-		private int lastSent;
 
 		Scrollbar(int scroll, IntConsumer onScroll) {
 			super(ScrollPane.this.x + ScrollPane.this.w - 7, ScrollPane.this.y + 1, 7, ScrollPane.this.h - 2, net.minecraft.network.chat.Component.literal("Scrollbar"));
 			this.onScroll = onScroll;
-			this.scrollAtBuild = scroll;
-			this.lastSent = scroll;
+			this.shown = scroll;
 		}
 
 		@Override
 		public void onClick(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
-			int ty = thumbY(scrollAtBuild);
+			int ty = thumbY(shown);
 			int th = thumbHeight();
 			if (event.y() >= ty && event.y() < ty + th) {
 				grabOffset = event.y() - ty;
@@ -119,8 +135,8 @@ public final class ScrollPane {
 			if (track <= 0) return;
 			double frac = (mouseY - grabOffset - (ScrollPane.this.y + 2)) / track;
 			int next = (int) Math.round(Math.max(0, Math.min(1, frac)) * max);
-			if (next != lastSent) {
-				lastSent = next;
+			if (next != shown) {
+				shown = next;
 				onScroll.accept(next);
 			}
 		}

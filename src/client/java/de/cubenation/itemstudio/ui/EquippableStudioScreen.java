@@ -90,12 +90,12 @@ public class EquippableStudioScreen extends StudioScreen {
 		left.heading("Where & how it looks");
 		left.slotPicker("Slot", "Equipment slot the item goes into.", java.util.Set.of(slot.getSerializedName()), false, null,
 			set -> slot = Choices.findEnum(EquipmentSlot.values(), set.iterator().next(), slot));
-		left.dropdown("Equip sound", "Sound played when the item is equipped.", Choices.sounds(), Choices.id(equipSound),
+		left.dropdown("Equip sound", "Sound played when the item is equipped.", Sounds.ranged(null, null), Choices.id(equipSound),
 			Choices.shortId(equipSound), true, e -> {
-				Holder<SoundEvent> h = sound(e.id());
+				Holder<SoundEvent> h = Sounds.holder(e.id());
 				if (h != null) equipSound = h;
 			});
-		left.dropdown("Worn model (asset)", "Equipment asset rendered on the entity (e.g. diamond armor look). <none> = invisible.",
+		left.dropdown("Asset ID", "Equipment asset rendered on the entity (e.g. diamond armor look). <none> = invisible.",
 			assetOptions(), assetId.map(k -> k.identifier().toString()).orElse(NONE),
 			assetId.map(k -> Choices.shortId(k.identifier().toString())).orElse("none"), true, e -> {
 				if (NONE.equals(e.id())) {
@@ -125,10 +125,10 @@ public class EquippableStudioScreen extends StudioScreen {
 		right.toggle("Equip on interact", HelpText.withKeys("Using the item on an entity ({use}) equips it there (like saddles)."), equipOnInteract, v -> equipOnInteract = v);
 		right.gap(4);
 		right.heading("Shearing");
-		right.toggle("Can be sheared off", "Shears can remove this item from an entity.", canBeSheared, v -> canBeSheared = v);
-		right.dropdown("Shearing sound", "Sound played when the item is sheared off.", Choices.sounds(), Choices.id(shearingSound),
+		right.toggle("Can be sheared", "Shears can remove this item from an entity.", canBeSheared, v -> canBeSheared = v);
+		right.dropdown("Shearing sound", "Sound played when the item is sheared off.", Sounds.ranged(null, null), Choices.id(shearingSound),
 			Choices.shortId(shearingSound), true, e -> {
-				Holder<SoundEvent> h = sound(e.id());
+				Holder<SoundEvent> h = Sounds.holder(e.id());
 				if (h != null) shearingSound = h;
 			});
 		return right.y();
@@ -141,18 +141,16 @@ public class EquippableStudioScreen extends StudioScreen {
 		int x = form.x();
 		int w = form.width();
 		int third = (w - 8) / 3;
-		add.accept(FormBuilder.actionDropdown(this.font, x, form.y(), third, "entity type", entityOptions(), "+ Entity", true, e -> {
-			Identifier id = Identifier.tryParse(e.id());
-			if (id == null) return;
-			Optional<Holder.Reference<EntityType<?>>> h = BuiltInRegistries.ENTITY_TYPE.get(id);
-			if (h.isEmpty()) return;
-			List<Holder<EntityType<?>>> list = new ArrayList<>();
-			allowedEntities.filter(s -> s.unwrapKey().isEmpty()).ifPresent(s -> s.forEach(list::add));
-			if (!list.contains(h.get())) list.add(h.get());
-			allowedEntities = Optional.of(HolderSet.direct(list));
-		}).withTooltipText("Add one entity type that may wear the item"));
+		List<Holder<EntityType<?>>> own = new ArrayList<>();
+		allowedEntities.filter(s -> s.unwrapKey().isEmpty()).ifPresent(s -> s.forEach(own::add));
+		add.accept(FormBuilder.severalDropdown(this.font, x, form.y(), third, "Choose entity types", EntityDataStudioScreen.entityTypeEntries(EntityDataStudioScreen::isLiving), "Entities…",
+			own.stream().map(Choices::id).toList(), null, ids -> {
+				List<Holder<EntityType<?>>> next = Several.merge(own, Choices::id, ids, id -> BuiltInRegistries.ENTITY_TYPE.get(Identifier.parse(id)).orElse(null));
+				if (!next.isEmpty()) allowedEntities = Optional.of(HolderSet.direct(next));
+				else if (!own.isEmpty()) allowedEntities = Optional.empty();
+			}).withTooltipText("Choose the entity types that may wear the item"));
 		add.accept(FormBuilder.actionDropdown(this.font, x + third + 4, form.y(), third, "entity tag",
-			Choices.tags(registries, Registries.ENTITY_TYPE), "Use tag", true, e -> {
+			EntityDataStudioScreen.entityTags(Choices.tags(registries, Registries.ENTITY_TYPE), EntityDataStudioScreen::isLiving), "Use tag", true, e -> {
 				Identifier id = Identifier.tryParse(e.id().startsWith("#") ? e.id().substring(1) : e.id());
 				if (id == null) return;
 				TagKey<EntityType<?>> tag = TagKey.create(Registries.ENTITY_TYPE, id);
@@ -163,6 +161,8 @@ public class EquippableStudioScreen extends StudioScreen {
 			this.init();
 		}).withTooltipText("Remove the restriction"));
 		form.gap(22);
+		allowedEntities.filter(s -> s.unwrapKey().isPresent()).ifPresent(set ->
+			form.note("In this tag: " + Choices.members(set.stream().map(Choices::name).toList(), 100)));
 		allowedEntities.filter(s -> s.unwrapKey().isEmpty()).ifPresent(set -> {
 			List<Holder<EntityType<?>>> list = set.stream().toList();
 			for (int i = 0; i < list.size(); i++) {
@@ -204,21 +204,5 @@ public class EquippableStudioScreen extends StudioScreen {
 		out.add(RegistrySearchList.Entry.of("minecraft:misc/spyglass_scope", "Spyglass scope"));
 		out.add(RegistrySearchList.Entry.of("minecraft:misc/underwater", "Underwater"));
 		return out;
-	}
-
-	private static List<RegistrySearchList.Entry> entityOptions() {
-		List<RegistrySearchList.Entry> out = new ArrayList<>();
-		for (Identifier id : BuiltInRegistries.ENTITY_TYPE.keySet()) {
-			out.add(RegistrySearchList.Entry.of(id.toString(), BuiltInRegistries.ENTITY_TYPE.getValue(id).getDescription().getString()));
-		}
-		out.sort((a, b) -> a.displayName().compareToIgnoreCase(b.displayName()));
-		return out;
-	}
-
-	private static Holder<SoundEvent> sound(String id) {
-		Identifier rl = Identifier.tryParse(id);
-		if (rl == null) return null;
-		return BuiltInRegistries.SOUND_EVENT.get(rl).map(r -> (Holder<SoundEvent>) r)
-			.orElseGet(() -> Holder.direct(SoundEvent.createVariableRangeEvent(rl)));
 	}
 }

@@ -96,6 +96,7 @@ public final class ItemShortcuts {
 			case net.minecraft.world.item.component.ItemAttributeModifiers a -> !a.modifiers().isEmpty();
 			case net.minecraft.world.item.component.ItemContainerContents c -> !c.equals(net.minecraft.world.item.component.ItemContainerContents.EMPTY);
 			case net.minecraft.world.item.component.BundleContents b -> !b.isEmpty();
+			case net.minecraft.world.item.component.Bees b -> !b.bees().isEmpty();
 			case net.minecraft.world.item.component.ChargedProjectiles p -> !p.isEmpty();
 			case net.minecraft.world.item.alchemy.PotionContents p -> !p.equals(net.minecraft.world.item.alchemy.PotionContents.EMPTY);
 			case net.minecraft.world.item.component.TypedEntityData<?> d -> !d.copyTagWithoutId().isEmpty();
@@ -196,7 +197,7 @@ public final class ItemShortcuts {
 			s -> placesEntityItself(s) && !isVehicle(s) && !s.is(Items.ARMOR_STAND) && !s.is(Items.ITEM_FRAME) && !s.is(Items.GLOW_ITEM_FRAME)).kindOnly(),
 		new Shortcut("Bucket Mob", "AI, glow, health of the mob", "minecraft:tropical_fish_bucket", DataComponents.BUCKET_ENTITY_DATA,
 			s -> s.getItem() instanceof net.minecraft.world.item.MobBucketItem),
-		new Shortcut("Sherds", "Faces of the pot", "minecraft:decorated_pot", DataComponents.POT_DECORATIONS,
+		new Shortcut("Pot Decorations", "Pattern on each side", "minecraft:decorated_pot", DataComponents.POT_DECORATIONS,
 			items(Items.DECORATED_POT)),
 		new Shortcut("Recipes", "Unlocked when used", "minecraft:knowledge_book", DataComponents.RECIPES,
 			items(Items.KNOWLEDGE_BOOK)),
@@ -210,11 +211,13 @@ public final class ItemShortcuts {
 			s -> block(s) instanceof SignBlock),
 		new Shortcut("Sign Back", "Text on the back", "minecraft:oak_sign", DataComponents.SIGN_TEXT_BACK,
 			s -> block(s) instanceof SignBlock),
+		new Shortcut("Bees", "Who lives inside", "minecraft:bee_nest", DataComponents.BEES,
+			s -> block(s) instanceof net.minecraft.world.level.block.BeehiveBlock),
 		new Shortcut("Bundle Items", "What's inside", "minecraft:bundle", DataComponents.BUNDLE_CONTENTS,
 			tag(ItemTags.BUNDLES)),
 		new Shortcut("Loaded Ammo", "Arrows or rockets", "minecraft:crossbow", DataComponents.CHARGED_PROJECTILES,
 			items(Items.CROSSBOW)),
-		new Shortcut("Map Number", "Which map it shows", "minecraft:filled_map", DataComponents.MAP_ID,
+		new Shortcut("Map ID", "Which map it shows", "minecraft:filled_map", DataComponents.MAP_ID,
 			items(Items.FILLED_MAP)),
 		new Shortcut("Note Block Sound", "Played above a note block", "minecraft:note_block", DataComponents.NOTE_BLOCK_SOUND,
 			items(Items.PLAYER_HEAD)),
@@ -247,7 +250,7 @@ public final class ItemShortcuts {
 		variant("Pig Type", "Temperate, warm, cold", "minecraft:pig_spawn_egg", DataComponents.PIG_VARIANT),
 		variant("Pig Voice", "Which sounds it makes", "minecraft:pig_spawn_egg", DataComponents.PIG_SOUND_VARIANT),
 		variant("Frog Type", "Temperate, warm, cold", "minecraft:frog_spawn_egg", DataComponents.FROG_VARIANT),
-		variant("Nautilus Type", "Temperate or warm", "minecraft:zombie_nautilus_spawn_egg", DataComponents.ZOMBIE_NAUTILUS_VARIANT),
+		variant("Nautilus Type", "Plain, or warm with corals", "minecraft:zombie_nautilus_spawn_egg", DataComponents.ZOMBIE_NAUTILUS_VARIANT),
 		variant("Villager Biome", "Clothes of the villager", "minecraft:villager_spawn_egg", DataComponents.VILLAGER_VARIANT),
 		variant("Fox Color", "Red or snow", "minecraft:fox_spawn_egg", DataComponents.FOX_VARIANT),
 		variant("Parrot Color", "Feathers of the parrot", "minecraft:parrot_spawn_egg", DataComponents.PARROT_VARIANT),

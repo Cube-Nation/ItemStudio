@@ -1,6 +1,8 @@
 package de.cubenation.itemstudio.editor;
 
 import de.cubenation.itemstudio.ui.BlocksAttacksStudioScreen;
+import de.cubenation.itemstudio.ui.DamageInfo;
+import de.cubenation.itemstudio.ui.EntityDataStudioScreen;
 import de.cubenation.itemstudio.ui.FormBuilder;
 import de.cubenation.itemstudio.ui.HolderSetEditor;
 import de.cubenation.itemstudio.ui.ToolStudioScreen;
@@ -61,9 +63,9 @@ public final class ToolModules {
 		protected List<Component> summarize(EditorContext ctx) {
 			Tool t = value(ctx);
 			List<Component> out = new ArrayList<>();
-			out.add(kv("Default speed", FormBuilder.fmt(t.defaultMiningSpeed(), false)));
-			out.add(kv("Durability per block", String.valueOf(t.damagePerBlock())));
-			out.add(kv("Break in Creative", t.canDestroyBlocksInCreative() ? "yes" : "no"));
+			out.add(kv("Default mining speed", FormBuilder.fmt(t.defaultMiningSpeed(), false)));
+			out.add(kv("Damage per block", String.valueOf(t.damagePerBlock())));
+			out.add(kv("Destroy in Creative", t.canDestroyBlocksInCreative() ? "yes" : "no"));
 			out.add(kv("Rules", t.rules().isEmpty() ? "none" : String.valueOf(t.rules().size())));
 			int n = 1;
 			for (Tool.Rule r : t.rules()) {
@@ -105,12 +107,12 @@ public final class ToolModules {
 			BlocksAttacks b = value(ctx);
 			List<Component> out = new ArrayList<>();
 			out.add(kv("Block delay", FormBuilder.fmt(b.blockDelaySeconds(), false) + " s"));
-			out.add(kv("Disable time ×", FormBuilder.fmt(b.disableCooldownScale(), false)));
+			out.add(kv("Disable cooldown ×", FormBuilder.fmt(b.disableCooldownScale(), false)));
 			out.add(kv("Durability", "≥ " + FormBuilder.fmt(b.itemDamage().threshold(), false) + " dmg: "
 				+ FormBuilder.fmt(b.itemDamage().base(), false) + " + " + FormBuilder.fmt(b.itemDamage().factor(), false) + " × dmg"));
 			out.add(kv("Bypassed by", b.bypassedBy().map(s -> HolderSetEditor.describe(s, 3)).orElse("nothing")));
 			out.add(kv("Block sound", opt(b.blockSound())));
-			out.add(kv("Disable sound", opt(b.disableSound())));
+			out.add(kv("Disabled sound", opt(b.disableSound())));
 			out.add(kv("Reductions", b.damageReductions().isEmpty() ? "none (blocks nothing)" : String.valueOf(b.damageReductions().size())));
 			int n = 1;
 			for (BlocksAttacks.DamageReduction r : b.damageReductions()) {
@@ -135,6 +137,11 @@ public final class ToolModules {
 		}
 	}
 
+	/** An empty list says the same as no component, so these editors remove it then. */
+	private static boolean isEmpty(HolderSet<?> set) {
+		return set.unwrapKey().isEmpty() && set.size() == 0;
+	}
+
 	// ------------------------------------------------------------------ damage resistant
 
 	private static final class DamageResistantModule implements ComponentEditorModule {
@@ -147,14 +154,15 @@ public final class ToolModules {
 
 		@Override
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			HolderSet<DamageType> set = ctx.currentValue() instanceof DamageResistant d ? d.types()
-				: editor.resolveTag(ctx.registries(), "#minecraft:is_fire").orElseGet(() -> HolderSet.direct(List.of()));
+			HolderSet<DamageType> set = ctx.currentValue() instanceof DamageResistant d ? d.types() : HolderSet.direct(List.of());
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
 			form.heading("Immune to damage");
-			form.note("The item entity (when dropped) is not destroyed by these damage types, and an equipped item does not lose "
-				+ "durability from them. Netherite: #is_fire (survives lava and fire).");
-			editor.build(ctx.font(), ctx.addWidget(), ctx.registries(), x, form.y(), width, y + height,
-				set, s -> ctx.onValueChanged().accept(new DamageResistant(s)), ctx.requestRebuild());
+			boolean armor = DamageInfo.isArmor(ctx.stack().get());
+			form.note("The dropped item isn't destroyed by these damage types: only fire, lava, explosions, lightning and cactus can do that. "
+				+ (armor ? "Worn, it doesn't lose durability from them; the wearer still gets hurt. " : "") + "Netherite has #is_fire.");
+			editor.offering(types -> DamageInfo.resistanceTypes(types, armor), tags -> DamageInfo.resistanceTags(tags, armor));
+			editor.build(ctx.font(), ctx.addWidget(), ctx.registries(), x, form.y(), width,
+				set, s -> ctx.onValueChanged().accept(isEmpty(s) ? null : new DamageResistant(s)), ctx.requestRebuild());
 		}
 	}
 
@@ -175,15 +183,16 @@ public final class ToolModules {
 			form.heading("Repair materials");
 			form.note("Items that can repair this item in an anvil (e.g. diamonds for diamond tools, #repairs_iron_armor). "
 				+ "Needs a max_damage component to have any effect.");
-			editor.build(ctx.font(), ctx.addWidget(), ctx.registries(), x, form.y(), width, y + height,
-				set, s -> ctx.onValueChanged().accept(new Repairable(s)), ctx.requestRebuild());
+			editor.build(ctx.font(), ctx.addWidget(), ctx.registries(), x, form.y(), width,
+				set, s -> ctx.onValueChanged().accept(isEmpty(s) ? null : new Repairable(s)), ctx.requestRebuild());
 		}
 	}
 
 	// ------------------------------------------------------------------ mob visibility
 
 	private static final class MobVisibilityModule implements ComponentEditorModule {
-		private final HolderSetEditor<EntityType<?>> editor = new HolderSetEditor<>(Registries.ENTITY_TYPE, "entity type");
+		private final HolderSetEditor<EntityType<?>> editor = new HolderSetEditor<EntityType<?>>(Registries.ENTITY_TYPE, "mob")
+			.offering(all -> EntityDataStudioScreen.entityTypeEntries(EntityDataStudioScreen::isMob), tags -> EntityDataStudioScreen.entityTags(tags, EntityDataStudioScreen::isMob));
 		private HolderSet<EntityType<?>> types = HolderSet.direct(List.of());
 		private float visibility = 0.5f;
 
@@ -211,8 +220,8 @@ public final class ToolModules {
 				});
 			form.gap(2);
 			form.heading("Affected mobs");
-			form.note("Only these entity types are affected while the item is worn.");
-			editor.build(ctx.font(), ctx.addWidget(), ctx.registries(), x, form.y(), width, y + height,
+			form.note("Only these mobs are affected while the item is worn.");
+			editor.build(ctx.font(), ctx.addWidget(), ctx.registries(), x, form.y(), width,
 				types, s -> {
 					types = s;
 					ctx.onValueChanged().accept(new MobVisibility(types, visibility));

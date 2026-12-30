@@ -55,6 +55,7 @@ public class CommandsTest implements FabricClientGameTest {
 
 			modes();
 			if (!problems.isEmpty()) throw new AssertionError(problems.toString());
+			wornStack();
 			modifyEveryComponent();
 			modifySeveral();
 			modifyEverySlot();
@@ -80,6 +81,33 @@ public class CommandsTest implements FabricClientGameTest {
 		cfg.allowCommandFallback = false;
 		expect("mode with the setting off", "READ_ONLY", mode());
 		cfg.allowCommandFallback = was;
+	}
+
+	/** Durability and a stack size above 1: Creative takes it, commands don't, and the mod says so instead of sending them. */
+	private void wornStack() {
+		ItemStack plain = new ItemStack(Items.WOODEN_SWORD);
+		ItemStack worn = plain.copy();
+		worn.set(DataComponents.MAX_STACK_SIZE, 16);
+		worn.set(DataComponents.DAMAGE, 20);
+		worn.setCount(5);
+		var target = SyncHandler.SlotTarget.forInventoryIndex(FIRST);
+		run("clear @a");
+		fill(slot -> plain, FIRST, 1);
+		expect("worn stack by command", "false", context.computeOnClient(mc -> "" + SyncHandler.apply(mc, target, plain, worn, mc.level.registryAccess()).success()));
+		if (execute(context.computeOnClient(mc -> ComponentCodecHelper.buildGiveCommand(worn, mc.level.registryAccess()))) == null) {
+			notes.add("/give now accepts items with durability that stack: SyncHandler.wearsAndStacks is no longer needed");
+		}
+		run("clear @a");
+		run("gamemode creative @a");
+		context.waitFor(mc -> mc.player.hasInfiniteMaterials());
+		expect("worn stack in Creative", "true", context.computeOnClient(mc -> "" + SyncHandler.apply(mc, target, ItemStack.EMPTY, worn, mc.level.registryAccess()).success()));
+		context.waitTicks(10);
+		boolean there = world.getServer().computeOnServer(server ->
+			ItemStack.matches(worn, server.getPlayerList().getPlayers().getFirst().getInventory().getItem(FIRST)));
+		expect("worn stack on the server", "true", "" + there);
+		run("gamemode survival @a");
+		context.waitFor(mc -> !mc.player.hasInfiniteMaterials());
+		run("clear @a");
 	}
 
 	private String mode() {
@@ -303,7 +331,7 @@ public class CommandsTest implements FabricClientGameTest {
 	@SuppressWarnings("unchecked")
 	private static <T> void set(ItemStack stack, DataComponentType<T> type, Object value) {
 		stack.set(type, (T) value);
-		// can't be damageable and stackable
+		// commands refuse both together
 		if (type == DataComponents.MAX_DAMAGE) stack.set(DataComponents.MAX_STACK_SIZE, 1);
 	}
 

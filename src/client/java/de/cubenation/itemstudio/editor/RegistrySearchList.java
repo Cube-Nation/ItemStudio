@@ -1,5 +1,6 @@
 package de.cubenation.itemstudio.editor;
 
+import de.cubenation.itemstudio.SearchRank;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -22,8 +23,15 @@ import java.util.function.Consumer;
  * optional ItemStack icon preview, optional color dot, and Tab/Arrow/Enter keyboard support.
  */
 public class RegistrySearchList extends AbstractWidget {
-	/** @param note text at the right end in place of the id, e.g. what a tag contains, or null */
-	public record Entry(String id, String displayName, ItemStack icon, int colorDot, String searchBlob, String note) {
+	/**
+	 * @param note   text at the right end in place of the id, e.g. what a tag contains, or null
+	 * @param detail tooltip of the row, or null
+	 */
+	public record Entry(String id, String displayName, ItemStack icon, int colorDot, String searchBlob, String note, String detail) {
+		public Entry(String id, String displayName, ItemStack icon, int colorDot, String searchBlob, String note) {
+			this(id, displayName, icon, colorDot, searchBlob, note, null);
+		}
+
 		public Entry(String id, String displayName, ItemStack icon, int colorDot, String searchBlob) {
 			this(id, displayName, icon, colorDot, searchBlob, null);
 		}
@@ -57,6 +65,8 @@ public class RegistrySearchList extends AbstractWidget {
 	private String selectedId = "";
 	private int highlightIdx = 0;
 	private double scrollY = 0;
+	/** All rows show their id, or none if every name says the same ("eat" beside "Eat"). */
+	private final boolean showIds;
 	private boolean draggingScrollbar = false;
 	private Component frameLabel;
 	private java.util.function.Function<Entry, Component> marks = e -> null;
@@ -65,6 +75,7 @@ public class RegistrySearchList extends AbstractWidget {
 		super(x, y, width, height, Component.empty());
 		this.font = font;
 		this.allEntries = entries == null ? List.of() : entries;
+		this.showIds = allEntries.stream().anyMatch(e -> !e.id().isEmpty() && !e.id().startsWith("<") && !SearchRank.plain(e.id().substring(e.id().indexOf(':') + 1)).equals(SearchRank.plain(e.displayName())));
 		this.onSelect = onSelect;
 		setFilter("");
 	}
@@ -72,6 +83,14 @@ public class RegistrySearchList extends AbstractWidget {
 	/** A text at the right end of a row in place of its id, or null for the id; it does not change the order of the rows. */
 	public RegistrySearchList withMarks(java.util.function.Function<Entry, Component> marks) {
 		this.marks = marks;
+		return this;
+	}
+
+	private java.util.function.Predicate<Entry> checked;
+
+	/** Checkboxes in front of the rows, for lists where a click chooses one of several. */
+	public RegistrySearchList withCheckboxes(java.util.function.Predicate<Entry> checked) {
+		this.checked = checked;
 		return this;
 	}
 
@@ -159,15 +178,18 @@ public class RegistrySearchList extends AbstractWidget {
 		}
 	}
 
+	/** For searches with their own list, e.g. of pictures. An entry without an id ("keep the item's own value") stays first. */
+	public static List<Entry> bestFirst(List<Entry> found, String query) {
+		return SearchRank.bestFirst(found, query, e -> e.id().isEmpty() ? new String[]{query} : new String[]{e.id().substring(e.id().indexOf(':') + 1), e.id(), e.displayName()});
+	}
+
 	private static int fuzzyScore(Entry entry, String query) {
 		String id = entry.id().toLowerCase(Locale.ROOT);
 		String path = id.contains(":") ? id.substring(id.indexOf(':') + 1) : id;
 		String name = entry.displayName().toLowerCase(Locale.ROOT);
 
-		if (path.equals(query) || id.equals(query) || name.equals(query)) return 0;
-		if (path.startsWith(query) || name.startsWith(query)) return 10;
-		if (id.startsWith(query)) return 15;
-		if (path.contains(query) || name.contains(query)) return 30 + path.indexOf(query);
+		int rank = SearchRank.of(query, path, id, name);
+		if (rank < SearchRank.NONE) return rank * 10;
 		if (entry.searchBlob().contains(query)) return 60;
 
 		// Subsequence fuzzy match on path + name
@@ -213,7 +235,8 @@ public class RegistrySearchList extends AbstractWidget {
 			Entry e = filtered.get(i);
 			int ry = y + 2 + i * ROW_H - (int) scrollY;
 			boolean isHover = mouseX >= x + 2 && mouseX < x + w - 5 && mouseY >= Math.max(y + 2, ry) && mouseY < Math.min(y + h - 2, ry + ROW_H);
-			boolean isSel = e.id().equals(selectedId);
+			if (isHover && e.detail() != null) graphics.setTooltipForNextFrame(font, font.split(Component.literal(e.detail()), 280), mouseX, mouseY);
+			boolean isSel = checked != null ? checked.test(e) : e.id().equals(selectedId);
 			boolean isKeyFocus = !currentFilter.isEmpty() && i == highlightIdx;
 
 			if (isSel) {
@@ -222,13 +245,18 @@ public class RegistrySearchList extends AbstractWidget {
 				graphics.fill(x + 2, ry, x + w - 5, ry + ROW_H, ROW_HOVER);
 			}
 
-			int tx = x + 6;
+			int left = x;
+			if (checked != null) {
+				de.cubenation.itemstudio.ui.ItemComponentInspectorScreen.drawCheckbox(graphics, x + 6, ry + 5, isSel, isHover || isKeyFocus);
+				left += 14;
+			}
+			int tx = left + 6;
 			if (!e.icon().isEmpty()) {
-				graphics.item(e.icon(), x + 4, ry + 1);
-				tx = x + 24;
+				graphics.item(e.icon(), left + 4, ry + 1);
+				tx = left + 24;
 			} else if (e.colorDot() != 0) {
-				graphics.fill(x + 6, ry + 5, x + 14, ry + 13, 0xFF000000 | e.colorDot());
-				tx = x + 19;
+				graphics.fill(left + 6, ry + 5, left + 14, ry + 13, 0xFF000000 | e.colorDot());
+				tx = left + 19;
 			}
 
 			String shortId = e.id().startsWith("minecraft:") ? e.id().substring("minecraft:".length()) : e.id();
@@ -236,8 +264,8 @@ public class RegistrySearchList extends AbstractWidget {
 			// compound ids "name|value" (e.g. player name|uuid): the name is already the label, show only the value
 			int bar = shortId.lastIndexOf('|');
 			if (bar >= 0 && e.displayName().startsWith(shortId.substring(0, bar))) shortId = shortId.substring(bar + 1);
-			// real ids always, "eat" beside "Eat" says nothing new
-			boolean showId = e.id().contains(":") ? !shortId.equals(e.displayName()) : !shortId.equalsIgnoreCase(e.displayName());
+			// sounds have their id as name
+			boolean showId = showIds && !shortId.equals(e.displayName());
 			if (e.note() != null) {
 				shortId = e.note();
 				showId = true;
@@ -366,7 +394,7 @@ public class RegistrySearchList extends AbstractWidget {
 				if (key == InputConstants.KEY_TAB) {
 					Entry best = linkedList.getBestMatch();
 					if (best != null) {
-						this.setValue(best.id());
+						if (linkedList.checked == null) this.setValue(best.id());
 						linkedList.confirmHighlight();
 						return true;
 					}

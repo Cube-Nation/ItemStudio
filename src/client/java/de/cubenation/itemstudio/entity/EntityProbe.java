@@ -51,7 +51,11 @@ public final class EntityProbe {
 		try {
 			Entity e = type.create(level, EntitySpawnReason.LOAD);
 			if (e != null) {
-				return new EntityProbe(type, e, save(e, level));
+				CompoundTag defaults = save(e, level);
+				// saddles and armor only fit on tamed animals
+				if (e instanceof net.minecraft.world.entity.TamableAnimal t) t.setTame(true, false);
+				if (e instanceof net.minecraft.world.entity.animal.equine.AbstractHorse h) h.setTamed(true);
+				return new EntityProbe(type, e, defaults);
 			}
 		} catch (RuntimeException ignored) {
 			// some technical entities can't be created without a server; they get the general fields only
@@ -77,6 +81,20 @@ public final class EntityProbe {
 	/** True if the entity wears or holds items in this slot. */
 	public boolean canUseSlot(net.minecraft.world.entity.EquipmentSlot slot) {
 		return entity instanceof net.minecraft.world.entity.LivingEntity l && l.canUseSlot(slot);
+	}
+
+	/** Base value of an attribute as the type has it, or null if it doesn't have the attribute. */
+	@SuppressWarnings("unchecked")
+	public Double attribute(String id) {
+		if (!(entity instanceof net.minecraft.world.entity.LivingEntity) || !net.minecraft.world.entity.ai.attributes.DefaultAttributes.hasSupplier(type)) return null;
+		var supplier = net.minecraft.world.entity.ai.attributes.DefaultAttributes.getSupplier((EntityType<? extends net.minecraft.world.entity.LivingEntity>) type);
+		return net.minecraft.core.registries.BuiltInRegistries.ATTRIBUTE.get(net.minecraft.resources.Identifier.parse(id))
+			.filter(supplier::hasAttribute).map(supplier::getBaseValue).orElse(null);
+	}
+
+	/** Slots of a minecart or boat with a chest or hopper, else 0. */
+	public int containerSize() {
+		return entity instanceof net.minecraft.world.entity.vehicle.ContainerEntity c ? c.getContainerSize() : 0;
 	}
 
 	/** The saved data of a fresh entity: the values used where the item's data sets nothing. */
@@ -131,6 +149,8 @@ public final class EntityProbe {
 				base = save(e, level);
 			}
 			CompoundTag merged = base.merge(data);
+			// loading it would put the preview into the team
+			merged.remove("Team");
 			e.load(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), merged));
 			if (e instanceof net.minecraft.world.entity.Display.TextDisplay text && merged.get("text") instanceof net.minecraft.nbt.Tag t) {
 				net.minecraft.network.chat.ComponentSerialization.CODEC.parse(level.registryAccess().createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE), t).result()

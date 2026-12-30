@@ -228,6 +228,7 @@ final class SpecialSetups {
 	static final class DurabilityStacking extends ItemSetup {
 		private boolean durabilityMode;
 		private int stackSize = 64;
+		private boolean armor;
 		private final DurabilityForm durability = new DurabilityForm();
 		/** A list of damage types made elsewhere: stays as it is unless another option is picked. */
 		private static final String SEVERAL = "<several>";
@@ -257,6 +258,7 @@ final class SpecialSetups {
 		@Override
 		public void load(ItemStack s, HolderLookup.Provider r) {
 			durabilityMode = s.has(DataComponents.MAX_DAMAGE);
+			armor = DamageInfo.isArmor(s);
 			stackSize = s.getMaxStackSize();
 			durability.load(s, 250);
 			Tag types = SetupKit.compound(s, DataComponents.DAMAGE_RESISTANT, r).get("types");
@@ -266,11 +268,13 @@ final class SpecialSetups {
 
 		@Override
 		public void build(FormBuilder form, SetupContext ctx) {
-			List<RegistrySearchList.Entry> modes = SetupKit.options("stack", "Stackable", "durability", "Has durability (stacks to 1)");
+			List<RegistrySearchList.Entry> modes = SetupKit.options("stack", "Stackable", "durability", "Has durability");
 			String mode = durabilityMode ? "durability" : "stack";
-			form.dropdown("Mode", "Items either stack or wear out; the game does not allow both.", modes, mode, SetupKit.label(modes, mode),
+			form.dropdown("Mode", "Whether the item wears out. Commands refuse items that wear out and stack, Creative mode allows both.", modes, mode, SetupKit.label(modes, mode),
 				false, e -> {
-					durabilityMode = "durability".equals(e.id());
+					boolean wears = "durability".equals(e.id());
+					if (wears && !durabilityMode) stackSize = 1;
+					durabilityMode = wears;
 					ctx.rebuild().run();
 				});
 			if (durabilityMode) {
@@ -279,19 +283,21 @@ final class SpecialSetups {
 				List<RegistrySearchList.Entry> opts = SetupKit.repairOptions(ctx.registries());
 				form.dropdown("Repair with", "Material that repairs it in an anvil.", opts, repair, SetupKit.label(opts, repair), true,
 					e -> repair = e.id());
-			} else {
-				form.number("Stack size", "How many fit in one slot (1-99).", stackSize, 1, 99, 1, true, v -> stackSize = (int) v);
 			}
+			form.number("Stack size", "How many fit in one slot (1-99)." + (durabilityMode ? " Above 1 only in Creative mode, commands refuse it." : ""),
+				stackSize, 1, 99, 1, true, v -> stackSize = (int) v);
 			form.heading("Dropped item");
 			List<RegistrySearchList.Entry> res = new ArrayList<>();
 			res.add(RegistrySearchList.Entry.of(SetupKit.NONE, "Not immune"));
 			res.add(RegistrySearchList.Entry.of("#minecraft:is_fire", "Fire & lava (like netherite)"));
 			res.add(RegistrySearchList.Entry.of("#minecraft:is_explosion", "Explosions"));
 			if (SEVERAL.equals(resistant)) res.add(RegistrySearchList.Entry.of(SEVERAL, "Several damage types"));
-			for (RegistrySearchList.Entry e : Choices.withTags(Choices.registry(ctx.registries(), Registries.DAMAGE_TYPE), ctx.registries(), Registries.DAMAGE_TYPE)) {
+			List<RegistrySearchList.Entry> others = new ArrayList<>(DamageInfo.resistanceTags(Choices.tags(ctx.registries(), Registries.DAMAGE_TYPE), armor));
+			others.addAll(DamageInfo.resistanceTypes(Choices.registry(ctx.registries(), Registries.DAMAGE_TYPE), armor));
+			for (RegistrySearchList.Entry e : others) {
 				if (!e.id().equals("#minecraft:is_fire") && !e.id().equals("#minecraft:is_explosion")) res.add(e);
 			}
-			form.dropdown("Immune to", "The dropped item cannot be destroyed by this damage (also protects worn armor pieces).", res,
+			form.dropdown("Immune to", "The dropped item cannot be destroyed by this damage." + (armor ? " Worn, it also doesn't lose durability from it." : ""), res,
 				resistant, SetupKit.label(res, resistant), true, e -> resistant = e.id());
 		}
 
@@ -299,6 +305,7 @@ final class SpecialSetups {
 		public void apply(ItemStack s, HolderLookup.Provider r) {
 			if (durabilityMode) {
 				durability.apply(s);
+				if (s.getMaxStackSize() != stackSize) s.set(DataComponents.MAX_STACK_SIZE, stackSize);
 				if (durability.unbreakable()) s.set(DataComponents.UNBREAKABLE, Unit.INSTANCE);
 				else s.remove(DataComponents.UNBREAKABLE);
 				SetupKit.setRepair(s, repair, r);
@@ -468,7 +475,7 @@ final class SpecialSetups {
 				ctx.rebuild().run();
 			});
 			if (villager) {
-				form.number("Food value", "Food points for a villager (bread: 4, carrot: 1).", villagerNutrition, 1, 100, 1, true,
+				form.number("Nutrition", "Food points for a villager (bread: 4, carrot: 1).", villagerNutrition, 1, 100, 1, true,
 					v -> villagerNutrition = (int) v);
 			}
 		}

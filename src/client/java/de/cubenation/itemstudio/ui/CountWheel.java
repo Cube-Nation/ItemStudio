@@ -6,7 +6,7 @@ package de.cubenation.itemstudio.ui;
  *   <li>Speed-based steps: the step depends only on the gap to the previous wheel step, so spinning fast takes big
  *   steps, slowing down is precise again, and nothing continues after the wheel stops.</li>
  *   <li>A fast scroll stops at the max stack size; a new wheel motion goes past it (up to 99), unless the item
- *   cannot stack above its max (damageable items).</li>
+ *   must not stack above its max (see capAtMax).</li>
  * </ul>
  * One instance per control, since it remembers the last wheel step.
  */

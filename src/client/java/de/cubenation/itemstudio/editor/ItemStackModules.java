@@ -40,10 +40,10 @@ public final class ItemStackModules {
 		return List.of(
 			new SingleStackModule(DataComponents.USE_REMAINDER, "Remainder item",
 				"The item left in the slot after this item is used up (e.g. a bowl after soup, a bucket after milk).",
-				v -> ((UseRemainder) v).convertInto().create(), t -> new UseRemainder(t), new ItemStack(Items.BOWL)),
+				v -> ((UseRemainder) v).convertInto().create(), t -> new UseRemainder(t)),
 			new SingleStackModule(DataComponents.SULFUR_CUBE_CONTENT, "Absorbed block",
 				"The block a sulfur cube has absorbed. A cube placed from the bucket has it inside.",
-				v -> ((SulfurCubeContent) v).absorbedBlockItemStack().create(), t -> new SulfurCubeContent(t), new ItemStack(Items.STONE)),
+				v -> ((SulfurCubeContent) v).absorbedBlockItemStack().create(), t -> new SulfurCubeContent(t)),
 			new MultiStackModule(DataComponents.CONTAINER, ItemListStudioScreen.Mode.CONTAINER),
 			new MultiStackModule(DataComponents.BUNDLE_CONTENTS, ItemListStudioScreen.Mode.BUNDLE),
 			new MultiStackModule(DataComponents.CHARGED_PROJECTILES, ItemListStudioScreen.Mode.PROJECTILES)
@@ -63,16 +63,14 @@ public final class ItemStackModules {
 		private final String help;
 		private final Function<Object, ItemStack> read;
 		private final Function<ItemStackTemplate, Object> write;
-		private final ItemStack fallback;
 
 		SingleStackModule(DataComponentType<?> type, String label, String help, Function<Object, ItemStack> read,
-						  Function<ItemStackTemplate, Object> write, ItemStack fallback) {
+						  Function<ItemStackTemplate, Object> write) {
 			this.type = type;
 			this.label = label;
 			this.help = help;
 			this.read = read;
 			this.write = write;
-			this.fallback = fallback;
 		}
 
 		@Override
@@ -88,7 +86,7 @@ public final class ItemStackModules {
 				} catch (RuntimeException ignored) {
 				}
 			}
-			return fallback.copy();
+			return ItemStack.EMPTY;
 		}
 
 		private void commit(EditorContext ctx, ItemStack stack, boolean rebuild) {

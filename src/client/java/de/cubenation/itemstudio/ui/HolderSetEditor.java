@@ -1,6 +1,7 @@
 package de.cubenation.itemstudio.ui;
 
 import de.cubenation.itemstudio.editor.RegistrySearchList;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Tooltip;
@@ -8,7 +9,6 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.HolderSet;
 import net.minecraft.core.Registry;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 
 import static de.cubenation.itemstudio.ui.StudioColors.*;
 
@@ -30,8 +31,7 @@ import static de.cubenation.itemstudio.ui.StudioColors.*;
  * Reusable editor for a {@link HolderSet} of one registry, rendered into any screen or editor pane.
  * <p>
  * Two modes: <b>Tag</b> (the set is a single tag such as {@code #mineable/pickaxe}) or <b>List</b> (explicit entries,
- * each with a × remove button and a "+ Add" dropdown). Long lists are paged. One instance per edited field keeps the
- * current page across rebuilds.
+ * each with a × remove button and a picker for several entries).
  *
  * @param <T> registry element type
  */
@@ -40,7 +40,7 @@ public final class HolderSetEditor<T> {
 
 	private final ResourceKey<? extends Registry<T>> registryKey;
 	private final String noun;
-	private int page;
+	private UnaryOperator<List<RegistrySearchList.Entry>> entryFilter = UnaryOperator.identity(), tagFilter = UnaryOperator.identity();
 
 	/**
 	 * @param registryKey registry the set refers to (e.g. {@code Registries.BLOCK})
@@ -51,20 +51,22 @@ public final class HolderSetEditor<T> {
 		this.noun = noun;
 	}
 
-	public void resetPage() {
-		page = 0;
+	/** Changes the offered entries and tags, e.g. to those that make sense for a component; others can still be typed. */
+	public HolderSetEditor<T> offering(UnaryOperator<List<RegistrySearchList.Entry>> entries, UnaryOperator<List<RegistrySearchList.Entry>> tags) {
+		this.entryFilter = entries;
+		this.tagFilter = tags;
+		return this;
 	}
 
 	/**
-	 * Adds the editor widgets.
+	 * Adds the editor widgets. The surrounding area has to scroll.
 	 *
 	 * @param add      widget sink (e.g. {@code this::addRenderableWidget} or {@code ctx.addWidget()})
-	 * @param maxY     lowest y the editor may use; list rows beyond it are paged
 	 * @param onChange receives every new set
 	 * @param rebuild  re-creates the surrounding widgets (called after every change)
 	 * @return the y below the editor
 	 */
-	public int build(Font font, Consumer<AbstractWidget> add, HolderLookup.Provider registries, int x, int y, int w, int maxY,
+	public int build(Font font, Consumer<AbstractWidget> add, HolderLookup.Provider registries, int x, int y, int w,
 					 HolderSet<T> current, Consumer<HolderSet<T>> onChange, Runnable rebuild) {
 		boolean tagMode = current.unwrapKey().isPresent();
 		String plural = noun + "s";
@@ -72,11 +74,10 @@ public final class HolderSetEditor<T> {
 		// --- a ready-made group or an own list
 		int bw = (w - 4) / 2;
 		String tag = current.unwrapKey().map(t -> "#" + Choices.shortId(t.location().toString())).orElse("");
-		StyledButton tagBtn = FormBuilder.dropdownButton(font, x, y, bw, noun + " tag", tagEntries(registries),
+		StyledButton tagBtn = FormBuilder.dropdownButton(font, x, y, bw, noun + " tag", tagFilter.apply(tagEntries(registries)),
 			current.unwrapKey().map(t -> "#" + t.location()).orElse(""), tagMode ? tag : "Use a Tag…", true, e -> {
 				Optional<HolderSet<T>> set = resolveTag(registries, e.id());
 				if (set.isPresent()) {
-					page = 0;
 					onChange.accept(set.get());
 					rebuild.run();
 				}
@@ -87,7 +88,6 @@ public final class HolderSetEditor<T> {
 		add.accept(tagBtn);
 		StyledButton listBtn = new StyledButton(x + bw + 4, y, w - bw - 4, 18, Component.literal(tagMode ? "Edit as List" : "Own List"), () -> {
 			if (current.unwrapKey().isEmpty()) return;
-			page = 0;
 			onChange.accept(HolderSet.direct(current.stream().toList()));
 			rebuild.run();
 		}, COL_ACCENT).setHighlighted(!tagMode);
@@ -99,33 +99,19 @@ public final class HolderSetEditor<T> {
 
 		if (tagMode) {
 			List<String> names = current.stream().map(HolderSetEditor::displayName).toList();
-			String members = names.isEmpty() ? "(tag is empty or unknown to the client)" : names.size() + " " + (names.size() == 1 ? noun : plural) + ": " + String.join(", ", names);
-			for (var line : font.split(Component.literal(members), w)) {
-				if (y + 10 > maxY) break;
-				StringBuilder sb = new StringBuilder();
-				line.accept((idx, style, cp) -> {
-					sb.appendCodePoint(cp);
-					return true;
-				});
-				add.accept(new TextLabel(x, y, w, 10, Component.literal(sb.toString()), COL_MUTED));
-				y += 10;
-			}
-			return y + 4;
+			String members = names.isEmpty() ? "(tag is empty or unknown to the client)" : names.size() + " " + (names.size() == 1 ? noun : plural) + ": " + Choices.members(names, 100);
+			return new FormBuilder(font, add, x, y, w).note(members).y();
 		}
 
 		// --- list mode
 		List<Holder<T>> list = new ArrayList<>(current.stream().toList());
 		int half = (w - 4) / 2;
-		add.accept(FormBuilder.actionDropdown(font, x, y, half, noun, entries(registries), "+ Add " + noun, true, e -> {
-			Optional<Holder<T>> h = resolve(registries, e.id());
-			if (h.isEmpty()) return;
-			List<Holder<T>> next = new ArrayList<>(list);
-			if (!next.contains(h.get())) next.add(h.get());
-			onChange.accept(HolderSet.direct(next));
-			rebuild.run();
-		}).withTooltipText("Add one " + noun + " to the list"));
+		add.accept(FormBuilder.severalDropdown(font, x, y, half, "Choose " + plural, entryFilter.apply(entries(registries)), "Choose " + plural + "…",
+			list.stream().filter(e -> e.unwrapKey().isPresent()).map(Choices::id).toList(), id -> resolve(registries, id).isPresent(), ids -> {
+				onChange.accept(HolderSet.direct(Several.merge(list, e -> e.unwrapKey().isPresent() ? Choices.id(e) : "", ids, id -> resolve(registries, id).orElse(null))));
+				rebuild.run();
+			}).withTooltipText("Choose any number of " + plural + " for the list"));
 		StyledButton clear = new StyledButton(x + half + 4, y, w - half - 4, 18, Component.literal("Clear list"), () -> {
-			page = 0;
 			onChange.accept(HolderSet.direct(List.of()));
 			rebuild.run();
 		}, COL_ERROR).withTooltipText("Remove every " + noun + " from the list");
@@ -138,45 +124,29 @@ public final class HolderSetEditor<T> {
 			return y + 14;
 		}
 
-		int rowH = 20;
-		int perPage = Math.max(1, (maxY - y - 22) / rowH);
-		boolean paged = list.size() > perPage;
-		if (!paged) perPage = list.size();
-		int pages = (list.size() + perPage - 1) / perPage;
-		page = Math.max(0, Math.min(page, pages - 1));
-		int start = page * perPage;
-		int end = Math.min(list.size(), start + perPage);
-		for (int i = start; i < end; i++) {
+		int cols = w >= 260 && list.size() > 1 ? 2 : 1;
+		int colW = (w - (cols - 1) * 8) / cols;
+		int screenH = Minecraft.getInstance().getWindow().getGuiScaledHeight();
+		for (int i = 0; i < list.size(); i++) {
 			int idx = i;
+			int cx = x + i % cols * (colW + 8);
+			int cy = y + i / cols * 20;
+			// the list can have hundreds of rows, most of them scrolled out of view
+			if (cy < -20 || cy > screenH) continue;
 			Holder<T> h = list.get(i);
-			TextLabel label = new TextLabel(x + 4, y, w - 30, 18, Component.literal("• " + displayName(h)), COL_TEXT);
+			TextLabel label = new TextLabel(cx + 4, cy, colW - 30, 18, Component.literal("• " + displayName(h)), COL_TEXT);
 			label.setTooltip(Tooltip.create(Component.literal(Choices.id(h))));
 			add.accept(label);
-			add.accept(new StyledButton(x + w - 22, y, 22, 18, Component.literal("×"), () -> {
+			add.accept(new StyledButton(cx + colW - 22, cy, 22, 18, Component.literal("×"), () -> {
 				List<Holder<T>> next = new ArrayList<>(list);
 				next.remove(idx);
 				onChange.accept(HolderSet.direct(next));
 				rebuild.run();
 			}, COL_ERROR).withTooltipText("Remove " + displayName(h) + " from the list"));
-			y += rowH;
 		}
-		if (paged) {
-			StyledButton prev = new StyledButton(x, y, 22, 18, Component.literal("◀"), () -> {
-				page--;
-				rebuild.run();
-			}).withTooltipText("Previous page");
-			prev.active = page > 0;
-			StyledButton nextBtn = new StyledButton(x + w - 22, y, 22, 18, Component.literal("▶"), () -> {
-				page++;
-				rebuild.run();
-			}).withTooltipText("Next page");
-			nextBtn.active = page < pages - 1;
-			add.accept(prev);
-			add.accept(nextBtn);
-			add.accept(new TextLabel(x + 28, y, w - 56, 18,
-				Component.literal("Page " + (page + 1) + "/" + pages + " · " + list.size() + " " + plural), COL_MUTED));
-			y += 22;
-		}
+		y += (list.size() + cols - 1) / cols * 20;
+		// tells the area how far the list goes, also if its last rows were left out
+		add.accept(new TextLabel(x, y - 1, 1, 1, Component.empty(), 0));
 		return y;
 	}
 
@@ -187,12 +157,7 @@ public final class HolderSetEditor<T> {
 		if (Registries.ITEM.equals(registryKey)) return Choices.items();
 		if (Registries.BLOCK.equals(registryKey)) return Choices.blocks();
 		if (Registries.ENTITY_TYPE.equals(registryKey)) {
-			List<RegistrySearchList.Entry> out = new ArrayList<>();
-			for (Identifier id : BuiltInRegistries.ENTITY_TYPE.keySet()) {
-				out.add(RegistrySearchList.Entry.of(id.toString(), BuiltInRegistries.ENTITY_TYPE.getValue(id).getDescription().getString()));
-			}
-			out.sort((a, b) -> a.displayName().compareToIgnoreCase(b.displayName()));
-			return out;
+			return EntityDataStudioScreen.entityTypeEntries();
 		}
 		return Choices.registry(registries, registryKey);
 	}

@@ -15,7 +15,6 @@ import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -24,7 +23,7 @@ import java.util.function.Consumer;
 import static de.cubenation.itemstudio.ui.StudioColors.*;
 
 /** Picker that shows a picture of every option; what the pictures are is up to the subclass. */
-public abstract class PicturePickerScreen extends PopupScreen {
+public abstract class PicturePickerScreen extends PopupScreen implements Several.Picker {
 	/** Options with pictures; {@link PickerScreen#open} shows them in the screen made here. */
 	public interface Pictures {
 		Screen picker(Screen parent, String title, String selectedId, boolean allowCustomId, Consumer<RegistrySearchList.Entry> onPick);
@@ -64,19 +63,22 @@ public abstract class PicturePickerScreen extends PopupScreen {
 		this.onPick = onPick;
 	}
 
-	/** Ids of the chosen options if several can be chosen, else null: a click then only marks an option, "Apply" takes them all. */
-	private Set<String> chosen;
-	private Consumer<Set<String>> onApply;
+	/** Null if only one option can be chosen. */
+	private Several several;
 
 	/** Lets the player choose any number of options; the ids are handed over in the order they were chosen. */
 	public PicturePickerScreen several(Collection<String> chosen, Consumer<Set<String>> onApply) {
-		this.chosen = new LinkedHashSet<>(chosen);
-		this.onApply = onApply;
+		return several(new Several(entries, chosen, null, onApply));
+	}
+
+	@Override
+	public PicturePickerScreen several(Several several) {
+		this.several = several;
 		return this;
 	}
 
 	private boolean isChosen(RegistrySearchList.Entry entry) {
-		return chosen != null ? chosen.contains(entry.id()) : entry.id().equals(selectedId);
+		return several != null ? several.has(entry.id()) : entry.id().equals(selectedId);
 	}
 
 	/** Draws the option into a square of this size. */
@@ -147,18 +149,19 @@ public abstract class PicturePickerScreen extends PopupScreen {
 		titleOffset = 11;
 		this.addRenderableWidget(new StyledButton(px + pw - 66, py + 6, 58, 18, Component.literal("Cancel"), this::onClose));
 
-		if (chosen != null) {
+		if (several != null) {
 			this.addRenderableWidget(new StyledButton(px + pw - 66 - 62, py + 6, 58, 18, Component.literal("Apply"), () -> {
-				onApply.accept(chosen);
+				several.apply();
 				onClose();
 			}, COL_GREEN));
-			this.addRenderableWidget(new StyledButton(px + pw - 66, py + 28, 58, 18, Component.literal("Clear"), () -> chosen.clear(), COL_ERROR)
+			this.addRenderableWidget(new StyledButton(px + pw - 66, py + 28, 58, 18, Component.literal("Clear"), several::clear, COL_ERROR)
 				.withTooltipText("Choose none of the " + noun));
 		}
-		int idW = allowCustomId ? 82 : chosen != null ? 58 : 0;
-		search = new EditBox(this.font, px + 8, py + 28, pw - 16 - (idW > 0 ? idW + 4 : 0), 18, Component.literal("Search"));
+		int clearW = several != null ? 62 : 0;
+		int idW = allowCustomId ? 82 : 0;
+		search = new EditBox(this.font, px + 8, py + 28, pw - 16 - clearW - (idW > 0 ? idW + 4 : 0), 18, Component.literal("Search"));
 		search.setMaxLength(256);
-		search.setHint(Component.literal(searchHint));
+		FormBuilder.hint(search, searchHint);
 		search.setValue(query);
 		search.setResponder(q -> {
 			query = q;
@@ -168,10 +171,11 @@ public abstract class PicturePickerScreen extends PopupScreen {
 		this.addRenderableWidget(search);
 		this.setInitialFocus(search);
 		if (allowCustomId) {
-			this.addRenderableWidget(new StyledButton(px + pw - 8 - idW, py + 28, idW, 18, Component.literal("Use typed ID"), () -> {
+			this.addRenderableWidget(new StyledButton(px + pw - 8 - clearW - idW, py + 28, idW, 18, Component.literal("Use typed ID"), () -> {
 				String typed = query.trim();
 				Identifier id = typed.isEmpty() ? null : Identifier.tryParse(typed.contains(":") ? typed : "minecraft:" + typed);
-				if (id != null) pick(RegistrySearchList.Entry.of(id.toString(), id.toString()));
+				if (id != null && several != null) several.type(id.toString());
+				else if (id != null) pick(RegistrySearchList.Entry.of(id.toString(), id.toString()));
 			}, COL_GREEN).withTooltipText("Use exactly what you typed as namespace:path (e.g. for datapack content)"));
 		}
 		buildGrid();
@@ -182,10 +186,10 @@ public abstract class PicturePickerScreen extends PopupScreen {
 		gridWidgets.forEach(this::removeWidget);
 		gridWidgets.clear();
 		String[] words = query.trim().toLowerCase(Locale.ROOT).split("\\s+");
-		found = entries.stream().filter(e -> {
+		found = RegistrySearchList.bestFirst(entries.stream().filter(e -> {
 			for (String word : words) if (!e.searchBlob().contains(word)) return false;
 			return true;
-		}).toList();
+		}).toList(), query);
 
 		int x = px + 8, y = py + 51, w = pw - 16, h = paneH();
 		int tile = this.width >= 600 ? 72 : 54;
@@ -193,7 +197,7 @@ public abstract class PicturePickerScreen extends PopupScreen {
 		int cols = Math.max(1, (w - 12 + GAP) / (tile + GAP));
 		int left = x + 4 + (w - 12 - (cols * (tile + GAP) - GAP)) / 2;
 		// the option that stores nothing is a row of its own above the pictures, as the same value is also among them
-		RegistrySearchList.Entry keep = chosen == null && !found.isEmpty() && found.getFirst().id().isEmpty() && found.getFirst().note() != null ? found.getFirst() : null;
+		RegistrySearchList.Entry keep = several == null && !found.isEmpty() && found.getFirst().id().isEmpty() && found.getFirst().note() != null ? found.getFirst() : null;
 		List<RegistrySearchList.Entry> tiles = keep == null ? found : found.subList(1, found.size());
 		int keepH = keep == null ? 0 : 18 + GAP;
 		if (showSelected) {
@@ -223,13 +227,13 @@ public abstract class PicturePickerScreen extends PopupScreen {
 	}
 
 	private void scrollTo(int next) {
+		pane.move(scroll, next);
 		scroll = next;
-		buildGrid();
 	}
 
 	private void pick(RegistrySearchList.Entry entry) {
-		if (chosen != null) {
-			if (!chosen.remove(entry.id())) chosen.add(entry.id());
+		if (several != null) {
+			several.toggle(entry.id());
 			return;
 		}
 		onPick.accept(entry);
@@ -257,7 +261,7 @@ public abstract class PicturePickerScreen extends PopupScreen {
 
 	@Override
 	protected void renderPanel(GuiGraphicsExtractor graphics) {
-		graphics.text(this.font, chosen != null ? "choose any number · " + chosen.size() + " chosen" : found.size() + " " + noun, px + 8 + this.font.width(this.title) + 8, py + titleOffset, COL_MUTED);
+		graphics.text(this.font, several != null ? several.status() : found.size() + " " + noun, px + 8 + this.font.width(this.title) + 8, py + titleOffset, COL_MUTED);
 		StudioScreen.drawPanel(graphics, px + 8, py + 51, pw - 16, paneH(), COL_BG_PANE);
 		if (turned() != null) {
 			graphics.centeredText(this.font, "◀ Drag to turn all " + noun + " ▶", px + pw / 2, py + ph - 14, held && moved > 3 ? COL_TEXT : COL_LABEL);
@@ -301,7 +305,7 @@ public abstract class PicturePickerScreen extends PopupScreen {
 			graphics.fill(getX(), getY(), getX() + width, getY() + height, hovered ? 0x883B82F6 : selected ? 0x552563EB : 0x440F172A);
 			if (hovered || selected) graphics.outline(getX(), getY(), width, height, selected ? COL_ACCENT : COL_HEADING);
 			drawPicture(graphics, entry, getX() + 4, getY() + 4, width - 8);
-			if (chosen != null) ItemComponentInspectorScreen.drawCheckbox(graphics, getX() + 3, getY() + 3, selected, hovered);
+			if (several != null) ItemComponentInspectorScreen.drawCheckbox(graphics, getX() + 3, getY() + 3, selected, hovered);
 			if (nameH > 0) {
 				graphics.centeredText(font, FormBuilder.cut(font, entry.displayName(), width - 4), getX() + width / 2, getY() + height - 11, hovered || selected ? COL_TEXT : COL_LABEL);
 			}

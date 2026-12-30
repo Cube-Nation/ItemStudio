@@ -30,6 +30,8 @@ public final class EntityPreview {
 	private float yaw = DEFAULT_YAW;
 	private float pitch = DEFAULT_PITCH;
 	private boolean dragging;
+	/** Color of the outline, null = doesn't glow. */
+	Integer glow;
 	private final org.joml.Matrix4f toScreen = new org.joml.Matrix4f();
 	private int x0, y0, x1, y1;
 
@@ -49,7 +51,9 @@ public final class EntityPreview {
 		}
 		EntityRenderState state = Minecraft.getInstance().getEntityRenderDispatcher().getRenderer(entity).createRenderState(entity, 1.0f);
 		state.shadowPieces.clear();
+		// the outline of the game only works in the world
 		state.outlineColor = 0;
+		state.setData(EntityOutline.COLOR, glow);
 		if (state instanceof DisplayEntityRenderState display) {
 			// "turns to player" turns to the viewer of the preview
 			display.cameraYRot = 180.0f - yaw;

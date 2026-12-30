@@ -97,6 +97,39 @@ public class EntityDataStudioScreen extends EntityPreviewStudio {
 
 	/** All entity types; the picker shows them in 3D, or their spawn egg or a fitting item. */
 	public static List<RegistrySearchList.Entry> entityTypeEntries() {
+		return entityTypeEntries(t -> true);
+	}
+
+	/** Everything with a body that can wear items and be hurt: mobs, players, armor stands and mannequins. */
+	public static boolean isLiving(EntityType<?> type) {
+		return net.minecraft.world.entity.ai.attributes.DefaultAttributes.hasSupplier(type);
+	}
+
+	/** Living entities that act on their own. */
+	public static boolean isMob(EntityType<?> type) {
+		return isLiving(type) && type != net.minecraft.world.entity.EntityTypes.PLAYER && type != net.minecraft.world.entity.EntityTypes.ARMOR_STAND
+			&& type != net.minecraft.world.entity.EntityTypes.MANNEQUIN;
+	}
+
+	/** Only the tags with at least one type that fits. */
+	public static List<RegistrySearchList.Entry> entityTags(List<RegistrySearchList.Entry> tags, java.util.function.Predicate<EntityType<?>> wanted) {
+		return tags.stream().filter(e -> BuiltInRegistries.ENTITY_TYPE.get(net.minecraft.tags.TagKey.create(net.minecraft.core.registries.Registries.ENTITY_TYPE, Identifier.parse(e.id().substring(1))))
+			.map(set -> set.stream().anyMatch(h -> wanted.test(h.value()))).orElse(true)).toList();
+	}
+
+	public static List<RegistrySearchList.Entry> entityTypeEntries(java.util.function.Predicate<EntityType<?>> wanted) {
+		var language = net.minecraft.locale.Language.getInstance();
+		if (allTypesLanguage != language) {
+			allTypes = readTypes();
+			allTypesLanguage = language;
+		}
+		return MobPickerScreen.allTypes(allTypes.stream().filter(e -> wanted.test(BuiltInRegistries.ENTITY_TYPE.getValue(Identifier.parse(e.id())))).toList());
+	}
+
+	private static List<RegistrySearchList.Entry> allTypes = List.of();
+	private static net.minecraft.locale.Language allTypesLanguage;
+
+	private static List<RegistrySearchList.Entry> readTypes() {
 		List<RegistrySearchList.Entry> out = new ArrayList<>();
 		for (EntityType<?> t : BuiltInRegistries.ENTITY_TYPE) {
 			Identifier id = BuiltInRegistries.ENTITY_TYPE.getKey(t);
@@ -105,7 +138,7 @@ public class EntityDataStudioScreen extends EntityPreviewStudio {
 			out.add(icon.isEmpty() ? RegistrySearchList.Entry.of(id.toString(), name) : RegistrySearchList.Entry.ofItem(id.toString(), name, icon));
 		}
 		out.sort((a, b) -> a.displayName().compareToIgnoreCase(b.displayName()));
-		return MobPickerScreen.allTypes(out);
+		return out;
 	}
 
 	private void setData(CompoundTag tag) {
@@ -206,7 +239,7 @@ public class EntityDataStudioScreen extends EntityPreviewStudio {
 	private List<RegistrySearchList.Entry> pictures(EntityField f, List<RegistrySearchList.Entry> options, java.util.function.Function<String, Tag> tag) {
 		boolean look = !List.of(EntityFields.GENERAL, EntityFields.LIVING, EntityFields.MOB).contains(f.section())
 			&& !List.of("billboard", "brightness").contains(f.key())
-			&& !f.key().equals("sound_variant") && !f.key().equals("main_hand");
+			&& !List.of("sound_variant", "main_hand", "IsScreamingGoat").contains(f.key());
 		// a turned item is only seen with an item in the frame, and a block can be moved without a picture
 		if (f.key().equals("ItemRotation") && !edit.has("Item") || f.key().equals("DisplayOffset")) look = false;
 		return look ? MobPickerScreen.forField(options, edit, f.key(), tag) : options;
@@ -271,6 +304,7 @@ public class EntityDataStudioScreen extends EntityPreviewStudio {
 				form.dropdown(f.label(), f.tooltip(), pictures(f, opts, id -> id.isEmpty() ? null : StringTag.valueOf(id)), sel, sel.isEmpty() ? none : Choices.name(registries, f.registry(), sel), true, e -> {
 					if (e.id().isEmpty()) edit.remove(f.key());
 					else edit.put(f.key(), StringTag.valueOf(e.id()));
+					EntityFields.follow(edit, f.key());
 					rebuild();
 				});
 			}
@@ -308,6 +342,7 @@ public class EntityDataStudioScreen extends EntityPreviewStudio {
 
 	@Override
 	protected Entity createPreview() {
+		view.glow = EntityFields.outline(edit);
 		return edit.preview();
 	}
 

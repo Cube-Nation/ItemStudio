@@ -19,6 +19,7 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 
 ## Rules
 
+- **Fields are named like in the game:** labels of component values follow the field name of the data format (`can_always_eat` → "Can always eat"), so that they are found in the wiki and in SNBT; the tooltip explains them. Other names only where the value shown differs (Level = amplifier + 1) or the field name says nothing (`value`).
 - **UI text is English, written directly in code.** No new lang keys; there is no German translation.
 - **Prefer general solutions** over special cases for one component or one screen.
 - **Layouts look good from a 480×270 GUI** (1080p at auto GUI scale) up to large screens. **At 427×240** (default window;
@@ -52,12 +53,14 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 ./gradlew.bat runClientGameTest -Pshots=fields    # regression check after a Minecraft update (see below)
 ./gradlew.bat runClientGameTest -Pshots=preview   # entity preview: drag to turn, mannequin skin (needs internet)
 ./gradlew.bat runClientGameTest -Pshots=trim_     # trim pictures: dragging turns them, a click picks
+./gradlew.bat runClientGameTest -Pshots=mob_picker # list of all entity types: frame times in the log, the scrollbar can be dragged
 ./gradlew.bat runClientGameTest -Pshots=pose      # Pose Studio: dragging body parts and rings on the 3D model (PoseTest)
 ./gradlew.bat runClientGameTest -Pshots=book_pages # book pages in Text Studio: turning, adding, Escape, Apply
 ./gradlew.bat runClientGameTest -Pshots=rename  # Rename as custom name or item name, inline name field keeps formatting
 ./gradlew.bat runClientGameTest -Pshots=inspect_key  # the inspect key in the world: a tap opens, a shortcut such as I + R does not
 ./gradlew.bat runClientGameTest -Pshots=link_tooltip  # tooltips of the links between components and setups, a long editor scrolls inside its area
 ./gradlew.bat runClientGameTest -Pshots=setups  # Quick Setups (SetupsTest): applied without a change they must leave every item as it is
+./gradlew.bat runClientGameTest -Pshots=defaults  # start values of all components (DefaultsTest): accepted by the game, every editor opens; compare with vanilla in build/run/clientGameTest/component-defaults-report.txt
 ./gradlew.bat runClientGameTest -Pshots=slots     # slot controls (shadow, trash can) and the inventory tools in a chest (Delete key, Ctrl/Shift + middle click)
 ./gradlew.bat runClientGameTest -Pshots=refused   # a server menu that refuses every click, answering late: nothing of the player gets lost (PendingWrites); the menu of a plugin (PluginMenu): clicks only, no Creative packets
 ./gradlew.bat runClientGameTest -Pshots=refused -Pmods=C:/some/folder   # any test together with other mods: all jars in the folder are loaded (e.g. Item Scroller + MaLiLib)

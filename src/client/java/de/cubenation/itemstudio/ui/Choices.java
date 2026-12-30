@@ -97,6 +97,8 @@ public final class Choices {
 	/** Sound options: pickers given this list open the Sound Studio (waveform and preview) instead of a plain list. */
 	public static final class SoundList extends ArrayList<RegistrySearchList.Entry> {
 		private final java.util.Map<String, Identifier> sounds;
+		/** The Sound Studio also offers how far the sound is heard; ids can then end with it, see {@link Sounds}. */
+		public boolean ranged;
 
 		public SoundList() {
 			this(null);
@@ -206,24 +208,48 @@ public final class Choices {
 		return entries;
 	}
 
-	/** All tags of a registry, as "#namespace:path" ids. */
+	private record TagCache(HolderLookup.Provider registries, net.minecraft.locale.Language language, long made, List<RegistrySearchList.Entry> tags) {
+	}
+
+	private static final java.util.Map<ResourceKey<?>, TagCache> TAGS = new java.util.HashMap<>();
+
+	/**
+	 * All tags of a registry, as "#namespace:path" ids. Kept for a few seconds: forms ask on every scroll step, and naming all members takes
+	 * a while.
+	 */
 	public static <T> List<RegistrySearchList.Entry> tags(HolderLookup.Provider registries, ResourceKey<? extends Registry<? extends T>> key) {
-		List<RegistrySearchList.Entry> out = new ArrayList<>();
-		if (registries == null) {
-			return out;
+		if (registries == null) return List.of();
+		var language = net.minecraft.locale.Language.getInstance();
+		long now = System.currentTimeMillis();
+		TagCache cached = TAGS.get(key);
+		if (cached == null || cached.registries() != registries || cached.language() != language || now - cached.made() > 5000) {
+			cached = new TagCache(registries, language, now, List.copyOf(readTags(registries, key)));
+			TAGS.put(key, cached);
 		}
+		return cached.tags();
+	}
+
+	private static <T> List<RegistrySearchList.Entry> readTags(HolderLookup.Provider registries, ResourceKey<? extends Registry<? extends T>> key) {
+		List<RegistrySearchList.Entry> out = new ArrayList<>();
 		@SuppressWarnings({"unchecked", "rawtypes"})
 		Optional<HolderLookup.RegistryLookup<T>> lookup = (Optional) registries.lookup((ResourceKey) key);
 		lookup.ifPresent(l -> l.listTags().forEach(named -> {
 			Identifier id = named.key().location();
 			// what is in it, as the name alone often says little
-			List<String> names = named.stream().limit(12).map(GameNames::of).toList();
+			List<String> names = named.stream().map(GameNames::of).toList();
 			String note = (named.size() > 3 ? named.size() + ": " : "") + String.join(", ", names.subList(0, Math.min(3, names.size()))) + (named.size() > 3 ? ", …" : "");
 			out.add(new RegistrySearchList.Entry("#" + id, "#" + id.getPath(), ItemStack.EMPTY, 0,
-				("#" + id + " " + String.join(" ", names)).toLowerCase(Locale.ROOT), names.isEmpty() ? "empty" : note));
+				("#" + id + " " + String.join(" ", names)).toLowerCase(Locale.ROOT), names.isEmpty() ? "empty" : note,
+				// up to three names are in the row already, unless they are long
+				names.size() > 3 || note.length() > 30 ? "#" + id + " (" + names.size() + ")\n" + members(names, 40) : null));
 		}));
 		out.sort((a, b) -> a.id().compareTo(b.id()));
 		return out;
+	}
+
+	/** The names in one text for a tooltip or note; only the first {@code max} of very large tags. */
+	public static String members(List<String> names, int max) {
+		return names.size() <= max ? String.join(", ", names) : String.join(", ", names.subList(0, max)) + " … and " + (names.size() - max) + " more";
 	}
 
 	/** Options with the tags of their registry below them, for values that take either; {@link PickerScreen} filters them. */
@@ -236,6 +262,7 @@ public final class Choices {
 
 	/** Name to show for an entry, in the player's language if the game has one. */
 	public static String name(Holder<?> holder) {
+		if (holder.unwrapKey().isEmpty() && holder.value() instanceof net.minecraft.sounds.SoundEvent) return shortId(holder);
 		return GameNames.of(holder);
 	}
 
@@ -253,12 +280,16 @@ public final class Choices {
 		return net.minecraft.locale.Language.getInstance().getOrDefault("color.minecraft." + color.getSerializedName(), pretty(color.getSerializedName()));
 	}
 
+	/** Empty for a value written directly into the item, except a sound: it still has the id of a sound in a resource pack. */
 	public static String id(Holder<?> holder) {
-		return holder == null ? "" : holder.unwrapKey().map(k -> k.identifier().toString()).orElse("");
+		return holder == null ? "" : holder.unwrapKey().map(k -> k.identifier().toString())
+			.orElseGet(() -> holder.value() instanceof net.minecraft.sounds.SoundEvent sound ? Sounds.id(sound) : "");
 	}
 
 	public static String shortId(Holder<?> holder) {
-		return holder == null ? "—" : holder.unwrapKey().map(k -> shortId(k.identifier().toString())).orElse("custom");
+		if (holder == null) return "—";
+		String id = id(holder);
+		return id.isEmpty() ? "custom" : holder.value() instanceof net.minecraft.sounds.SoundEvent ? Sounds.label(id) : shortId(id);
 	}
 
 	public static String shortId(String id) {
@@ -280,5 +311,12 @@ public final class Choices {
 			out.append(part.substring(0, 1).toUpperCase(Locale.ROOT)).append(part.substring(1));
 		}
 		return out.toString();
+	}
+
+	/** The loot tables of the game, the ones in {@code folder} first. */
+	public static List<RegistrySearchList.Entry> lootTables(String folder) {
+		return net.minecraft.world.level.storage.loot.BuiltInLootTables.all().stream().map(k -> k.identifier().toString())
+			.sorted(java.util.Comparator.comparing((String id) -> !id.contains(":" + folder + "/")).thenComparing(java.util.Comparator.naturalOrder()))
+			.map(id -> RegistrySearchList.Entry.of(id, shortId(id))).toList();
 	}
 }

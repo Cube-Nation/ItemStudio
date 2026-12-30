@@ -264,7 +264,7 @@ public class AttributeStudioScreen extends StudioScreen {
 			this.init();
 		}, COL_GREEN).withTooltipText("Add a new modifier (+1 Attack Damage in the main hand) and select it for editing"));
 
-		addMoveButtons(x, by + 22, w, selected, entries.size(), this::move, () -> {
+		addMoveButtons(this::addRenderableWidget, x, by + 22, w, selected, entries.size(), this::move, () -> {
 			if (!hasSelection()) return;
 			ItemAttributeModifiers.Entry e = cur();
 			AttributeModifier m = e.modifier();
@@ -354,7 +354,7 @@ public class AttributeStudioScreen extends StudioScreen {
 
 		// Display
 		ItemAttributeModifiers.Display.Type dtype = e.display().type();
-		form.dropdown("Tooltip display", "How this modifier appears in the item tooltip.", displayEntries(),
+		form.dropdown("Display", "How this modifier appears in the item tooltip.", displayEntries(),
 			dtype.getSerializedName(), displayLabel(dtype), false, pick -> {
 				ItemAttributeModifiers.Display d = switch (pick.id()) {
 					case "hidden" -> ItemAttributeModifiers.Display.hidden();

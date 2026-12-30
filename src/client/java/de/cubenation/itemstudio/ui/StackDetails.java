@@ -1,6 +1,7 @@
 package de.cubenation.itemstudio.ui;
 
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
@@ -16,6 +17,24 @@ public final class StackDetails {
 	private StackDetails() {
 	}
 
+	/** Icon and name of the stack. No button: it would look like the way to choose another item. */
+	private static final class StackLabel extends TextLabel {
+		private final ItemStack stack;
+
+		private StackLabel(int x, int y, int width, ItemStack stack) {
+			super(x + 20, y, width - 20, 18, stack.getHoverName(), StudioColors.COL_TEXT);
+			this.stack = stack;
+		}
+
+		@Override
+		protected void extractWidgetRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+			super.extractWidgetRenderState(graphics, mouseX, mouseY, partialTick);
+			graphics.item(stack, getX() - 20, getY() + 1);
+			boolean over = mouseX >= getX() - 20 && mouseX < getX() + getWidth() && mouseY >= getY() && mouseY < getY() + getHeight();
+			if (over) graphics.setTooltipForNextFrame(Minecraft.getInstance().font, stack, mouseX, mouseY);
+		}
+	}
+
 	/**
 	 * @param owner  the screen the nested inspector returns to
 	 * @param what   what the stack is, for the nested inspector's title (e.g. "slot 3 of container")
@@ -26,14 +45,14 @@ public final class StackDetails {
 	public static void build(FormBuilder form, Screen owner, ItemStack stack, String what, int max, Consumer<ItemStack> set,
 							 Runnable rebuild) {
 		if (stack.isEmpty()) {
-			form.note("Empty. Take an item from your inventory or the search below and click it into the slot.");
+			form.note("Empty. Take an item from your inventory or the search on the left and click it into the slot.");
 			return;
 		}
-		form.adder().accept(new StyledButton(form.x(), form.y(), form.width(), 20, stack.getHoverName(), () -> edit(owner, stack, what, set))
-			.withItem(stack));
-		form.gap(24);
+		form.adder().accept(new StackLabel(form.x(), form.y(), form.width(), stack));
+		form.gap(20);
+		form.note("For another item, take one on the left and click it into the slot.");
 		if (max > 1) {
-			int cap = stack.has(DataComponents.MAX_DAMAGE) ? 1 : Math.min(max, 99);
+			int cap = Math.min(max, 99);
 			form.number("Count", "Stack size (1 – " + cap + "). Above the item's max stack size its max_stack_size is raised too.",
 				stack.getCount(), 1, cap, 1, true, v -> {
 					ItemStack c = stack.copyWithCount((int) v);

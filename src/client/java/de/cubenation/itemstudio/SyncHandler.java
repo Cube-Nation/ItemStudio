@@ -169,6 +169,13 @@ public final class SyncHandler {
 		return creativeWrites(mc) || (ModConfig.get().allowCommandFallback && hasCommandPermission(mc, player));
 	}
 
+	public static final String COMMANDS_REFUSE = "Commands refuse items with durability (max_damage) that stack above 1. In Creative mode it works.";
+
+	/** Durability and a stack size above 1: fine in the game and in Creative, but /give and /item don't accept it. */
+	public static boolean wearsAndStacks(ItemStack stack) {
+		return stack.has(DataComponents.MAX_DAMAGE) && stack.getMaxStackSize() > 1;
+	}
+
 	/** True if the server takes this stack in a Creative slot packet. */
 	static boolean creativeAccepts(Minecraft mc, ItemStack stack) {
 		return stack.isEmpty() || stack.getCount() <= Math.min(99, stack.getMaxStackSize()) && mc.level != null
@@ -203,6 +210,7 @@ public final class SyncHandler {
 			return new ApplyResult(true, "Copied to " + target.displayLabel() + ".");
 		}
 		if (ModConfig.get().allowCommandFallback && hasCommandPermission(mc, player) && player.connection != null) {
+			if (wearsAndStacks(stack)) return new ApplyResult(false, COMMANDS_REFUSE);
 			String itemArg;
 			if (stack.isEmpty()) {
 				itemArg = "minecraft:air";
@@ -331,13 +339,14 @@ public final class SyncHandler {
 		if (mc.player == null || mc.player.connection == null) {
 			return new ApplyResult(false, "Not connected to a server.");
 		}
+		if (wearsAndStacks(editedStack)) return new ApplyResult(false, COMMANDS_REFUSE);
 		String itemCommand = itemCommand(mc);
 
 		DataComponentPatch.SplitResult oldSplit = originalStack.getComponentsPatch().split();
 		DataComponentPatch.SplitResult newSplit = editedStack.getComponentsPatch().split();
 
 		Set<DataComponentType<?>> allTypes = new LinkedHashSet<>();
-		// these depend on each other (an item can't be damageable and stackable), so they go into the same command
+		// these depend on each other (commands refuse an item that is damageable and stackable), so they go into the same command
 		allTypes.add(DataComponents.MAX_STACK_SIZE);
 		allTypes.add(DataComponents.MAX_DAMAGE);
 		allTypes.add(DataComponents.DAMAGE);

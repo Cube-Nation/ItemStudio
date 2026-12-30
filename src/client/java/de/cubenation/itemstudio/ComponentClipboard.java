@@ -45,6 +45,7 @@ public final class ComponentClipboard {
 		java.util.ArrayList<String> skipped = new java.util.ArrayList<>();
 		DataComponentPatch.SplitResult split = patch.split();
 		for (TypedDataComponent<?> typed : split.added()) {
+			if (ComponentCodecHelper.isInternal(typed.type())) continue;
 			Identifier id = BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(typed.type());
 			var encoded = ComponentCodecHelper.encodeToNbt(typed.type(), typed.value(), registries);
 			if (id != null && encoded.result().isPresent()) {
@@ -55,7 +56,7 @@ public final class ComponentClipboard {
 		}
 		for (DataComponentType<?> type : split.removed()) {
 			Identifier id = BuiltInRegistries.DATA_COMPONENT_TYPE.getKey(type);
-			if (id != null) REMOVED.add(id);
+			if (id != null && !ComponentCodecHelper.isInternal(type)) REMOVED.add(id);
 		}
 		return skipped;
 	}

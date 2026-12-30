@@ -90,7 +90,7 @@ public abstract class StudioScreen extends Screen {
 	}
 
 	/** "Up", "Down" and "Duplicate" for the selected entry of a list. */
-	protected void addMoveButtons(int x, int y, int w, int selected, int size, IntConsumer move, Runnable duplicate,
+	protected void addMoveButtons(Consumer<AbstractWidget> add, int x, int y, int w, int selected, int size, IntConsumer move, Runnable duplicate,
 								  String upTooltip, String downTooltip, String duplicateTooltip) {
 		boolean has = selected >= 0 && selected < size;
 		int third = (w - 8) / 3;
@@ -102,9 +102,9 @@ public abstract class StudioScreen extends Screen {
 		up.active = has && selected > 0;
 		down.active = has && selected < size - 1;
 		dup.active = has;
-		this.addRenderableWidget(up);
-		this.addRenderableWidget(down);
-		this.addRenderableWidget(dup);
+		add.accept(up);
+		add.accept(down);
+		add.accept(dup);
 	}
 
 	/** Moves an entry up (-1) or down (1). @return its new index, or the old one if it can't move */

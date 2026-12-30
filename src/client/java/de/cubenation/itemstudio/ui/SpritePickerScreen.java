@@ -55,7 +55,7 @@ public class SpritePickerScreen extends Screen {
 	private record AtlasCategory(Identifier atlasId, String label, List<SpriteEntry> sprites) {
 	}
 
-	private record SpriteEntry(String tag, Component preview, String searchKey, Holder.Reference<PaintingVariant> painting) {
+	private record SpriteEntry(String tag, Component preview, String searchKey, String[] names, Holder.Reference<PaintingVariant> painting) {
 	}
 
 	private static int savedCategoryIdx = 0;
@@ -141,7 +141,8 @@ public class SpritePickerScreen extends Screen {
 			Holder.Reference<PaintingVariant> painting = paintings.get(spriteId);
 			// also the name in the player's language; for paintings artist and size too
 			String names = GameNames.sprite(spriteId) + (painting == null ? "" : " " + GameNames.line(painting.value()) + " " + painting.key().identifier());
-			list.add(new SpriteEntry(tag, preview, (spriteId.getPath() + " " + atlasId.getPath() + " " + tag + " " + names).toLowerCase(Locale.ROOT), painting));
+			list.add(new SpriteEntry(tag, preview, (spriteId.getPath() + " " + atlasId.getPath() + " " + tag + " " + names).toLowerCase(Locale.ROOT),
+				new String[]{spriteId.getPath().substring(spriteId.getPath().lastIndexOf('/') + 1), spriteId.getPath(), String.valueOf(GameNames.sprite(spriteId))}, painting));
 		}
 		list.sort(Comparator.comparing(SpriteEntry::searchKey));
 		return list;
@@ -196,7 +197,7 @@ public class SpritePickerScreen extends Screen {
 		// Search box in header right
 		searchW = Math.min(240, Math.max(130, innerW / 2));
 		EditBox searchBox = new EditBox(this.font, panelX + panelW - 12 - searchW, panelY + 8, searchW, 18, Component.literal("Search"));
-		searchBox.setHint(Component.literal("Search sprites (diamond, heart, creeper)..."));
+		FormBuilder.hint(searchBox, "Search sprites (diamond, heart, creeper)...");
 		searchBox.setValue(searchQuery);
 		searchBox.setResponder(q -> {
 			searchQuery = q;
@@ -266,7 +267,7 @@ public class SpritePickerScreen extends Screen {
 			for (String word : words) all &= e.searchKey().contains(word);
 			if (all) out.add(e);
 		}
-		filtered = out;
+		filtered = de.cubenation.itemstudio.SearchRank.bestFirst(out, q, SpriteEntry::names);
 	}
 
 	@Override

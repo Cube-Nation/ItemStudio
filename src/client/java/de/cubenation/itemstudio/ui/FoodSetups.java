@@ -25,16 +25,13 @@ final class FoodSetups {
 		double seconds = 1.6;
 		String animation = "eat";
 		String sound = "minecraft:entity.generic.eat";
-		Tag soundRaw;
 		boolean particles = true;
 		final SetupKit.Effects effects = new SetupKit.Effects();
 
 		void load(CompoundTag c) {
 			seconds = c.getFloatOr("consume_seconds", 1.6f);
 			animation = c.getStringOr("animation", "eat");
-			Tag snd = c.get("sound");
-			soundRaw = snd instanceof StringTag ? null : snd;
-			if (snd instanceof StringTag st) sound = st.value();
+			sound = Sounds.id(c.get("sound"), sound);
 			particles = c.getBooleanOr("has_consume_particles", true);
 			effects.read(c.getListOrEmpty("on_consume_effects"));
 		}
@@ -42,8 +39,7 @@ final class FoodSetups {
 		CompoundTag toTag(CompoundTag base) {
 			base.putFloat("consume_seconds", (float) Math.max(0, seconds));
 			base.putString("animation", animation);
-			if (soundRaw != null) base.put("sound", soundRaw.copy());
-			else base.putString("sound", sound);
+			base.put("sound", Sounds.tag(sound));
 			base.putBoolean("has_consume_particles", particles);
 			base.put("on_consume_effects", effects.toTag());
 			return base;
@@ -54,12 +50,9 @@ final class FoodSetups {
 				seconds, 0, 3600, 0.1, false, v -> seconds = v);
 			form.dropdown("Animation", "Pose while using it.", ANIMATIONS, animation, SetupKit.label(ANIMATIONS, animation), false,
 				e -> animation = e.id());
-			form.dropdown("Sound", "Sound played while consuming.", Choices.sounds(), sound,
-				soundRaw != null ? "(custom sound event)" : Choices.pretty(Choices.shortId(sound)), true, e -> {
-					sound = e.id();
-					soundRaw = null;
-				});
-			form.toggle("Particles", "Show item crumbs while consuming.", particles, v -> particles = v);
+			form.dropdown("Sound", "Sound played while consuming.", Sounds.ranged(null, null), sound,
+				Choices.pretty(Sounds.label(sound)), true, e -> sound = e.id());
+			form.toggle("Consume particles", "Show item crumbs while consuming.", particles, v -> particles = v);
 		}
 	}
 
@@ -85,6 +78,7 @@ final class FoodSetups {
 		private boolean alwaysEdible;
 		private ItemStack remainder = ItemStack.EMPTY;
 		private final Consume consume = new Consume();
+		private final WhileUsing using = new WhileUsing();
 
 		Edible() {
 			super("Edible", GROUP, "Food with effects", "minecraft:apple");
@@ -92,7 +86,7 @@ final class FoodSetups {
 
 		@Override
 		public List<net.minecraft.core.component.DataComponentType<?>> linkedComponents() {
-			return List.of(DataComponents.FOOD, DataComponents.CONSUMABLE, DataComponents.USE_REMAINDER);
+			return List.of(DataComponents.FOOD, DataComponents.CONSUMABLE, DataComponents.USE_REMAINDER, DataComponents.USE_EFFECTS, DataComponents.USE_COOLDOWN);
 		}
 
 		@Override
@@ -129,6 +123,7 @@ final class FoodSetups {
 				alwaysEdible = f.getBooleanOr("can_always_eat", false);
 			}
 			if (s.has(DataComponents.CONSUMABLE)) consume.load(SetupKit.compound(s, DataComponents.CONSUMABLE, r));
+			using.load(s);
 			remainder = remainderOf(s, r);
 		}
 
@@ -137,7 +132,6 @@ final class FoodSetups {
 			consume.seconds = 1.6;
 			consume.animation = "eat";
 			consume.sound = "minecraft:entity.generic.eat";
-			consume.soundRaw = null;
 			consume.particles = true;
 			alwaysEdible = false;
 			remainder = ItemStack.EMPTY;
@@ -187,15 +181,17 @@ final class FoodSetups {
 				"Rotten Food|80% chance of Hunger (30 s)"),
 				this::template);
 			form.heading("Food");
-			form.number("Hunger", "Hunger points restored (half drumsticks; apple: 4, steak: 8).", nutrition, 0, 1000, 1, true,
+			form.number("Nutrition", "Hunger points restored (half drumsticks; apple: 4, steak: 8).", nutrition, 0, 1000, 1, true,
 				v -> nutrition = (int) v);
 			form.number("Saturation", "Saturation added (apple: 2.4, steak: 12.8, golden carrot: 14.4).", saturation, 0, 1000, 0.4, false,
 				v -> saturation = v);
-			form.toggle("Always edible", "Can be eaten with a full hunger bar.", alwaysEdible, v -> alwaysEdible = v);
+			form.toggle("Can always eat", "Can be eaten with a full hunger bar.", alwaysEdible, v -> alwaysEdible = v);
 			form.heading("Eating");
 			consume.buildTiming(form, ctx, "Eat");
 			form.item("Leaves behind", "Item given back after eating (e.g. a bowl). Any item with any components; empty = nothing.",
 				remainder, 99, true, st -> remainder = st);
+			using.buildMovement(form, "eating");
+			using.buildCooldown(form, "eating");
 			form.heading("Effects when eaten");
 			consume.effects.build(form, ctx, true);
 		}
@@ -209,6 +205,8 @@ final class FoodSetups {
 			SetupKit.put(s, DataComponents.FOOD, f, r);
 			SetupKit.put(s, DataComponents.CONSUMABLE, consume.toTag(SetupKit.compound(s, DataComponents.CONSUMABLE, r)), r);
 			applyRemainder(s, remainder, r);
+			using.applyMovement(s);
+			using.applyCooldown(s);
 		}
 	}
 
@@ -224,6 +222,10 @@ final class FoodSetups {
 		private double saturation;
 		private int mixed;
 		private final Consume consume = new Consume();
+		private final WhileUsing using = new WhileUsing();
+
+		/** potion_duration_scale of the item: lingering potions and tipped arrows shorten all effects. */
+		private float durationScale = 1;
 
 		Drinkable() {
 			super("Drinkable", GROUP, "Potion-like drink", "minecraft:potion");
@@ -245,13 +247,13 @@ final class FoodSetups {
 			consume.seconds = 1.6;
 			consume.animation = "drink";
 			consume.sound = "minecraft:entity.generic.drink";
-			consume.soundRaw = null;
 			consume.particles = false;
 		}
 
 		@Override
 		public List<net.minecraft.core.component.DataComponentType<?>> linkedComponents() {
-			return List.of(DataComponents.CONSUMABLE, DataComponents.POTION_CONTENTS, DataComponents.FOOD, DataComponents.USE_REMAINDER);
+			return List.of(DataComponents.CONSUMABLE, DataComponents.POTION_CONTENTS, DataComponents.FOOD, DataComponents.USE_REMAINDER,
+				DataComponents.USE_EFFECTS, DataComponents.USE_COOLDOWN);
 		}
 
 		@Override
@@ -273,11 +275,13 @@ final class FoodSetups {
 		@Override
 		public void load(ItemStack s, HolderLookup.Provider r) {
 			if (s.has(DataComponents.CONSUMABLE)) consume.load(SetupKit.compound(s, DataComponents.CONSUMABLE, r));
+			using.load(s);
 			CompoundTag pc = SetupKit.compound(s, DataComponents.POTION_CONTENTS, r);
 			showInTooltip = s.has(DataComponents.POTION_CONTENTS) || !s.has(DataComponents.CONSUMABLE);
 			if (pc.contains("custom_effects")) consume.effects.apply.addAll(SetupKit.readEffects(pc.getListOrEmpty("custom_effects")));
 			if (pc.contains("custom_color")) color = String.format("#%06X", pc.getIntOr("custom_color", 0) & 0xFFFFFF);
 			else if (s.has(DataComponents.POTION_CONTENTS)) color = null;
+			durationScale = s.getOrDefault(DataComponents.POTION_DURATION_SCALE, 1f);
 			mixed = s.getOrDefault(DataComponents.POTION_CONTENTS, net.minecraft.world.item.alchemy.PotionContents.EMPTY).getColor() & 0xFFFFFF;
 			CompoundTag f = SetupKit.compound(s, DataComponents.FOOD, r);
 			nutrition = f.getIntOr("nutrition", 0);
@@ -335,11 +339,16 @@ final class FoodSetups {
 			form.color("Potion color", "Color of the liquid. Only visible on potion-like item models and with \"Effects in tooltip\" on.",
 				color == null ? null : parseColor(), "from the effects", () -> mixed, v -> color = v == null ? null : ColorListEditor.hex(v));
 			consume.effects.build(form, ctx, false);
+			if (showInTooltip && durationScale != 1) {
+				form.warning("The effects last " + FormBuilder.fmt(durationScale, false) + " × as long, because of the item's potion_duration_scale.");
+			}
 			form.heading("Drinking");
 			consume.buildTiming(form, ctx, "Drink");
 			form.item("Leaves behind", "Item given back after drinking (potion: glass bottle, milk: bucket). Any item with any components; empty = nothing.",
 				remainder, 99, true, st -> remainder = st);
-			form.number("Hunger", "Optional: hunger restored (0 = none). Drinks with hunger can always be drunk.", nutrition, 0, 1000, 1, true,
+			using.buildMovement(form, "drinking");
+			using.buildCooldown(form, "drinking");
+			form.number("Nutrition", "Optional: hunger restored (0 = none). Drinks with hunger can always be drunk.", nutrition, 0, 1000, 1, true,
 				v -> nutrition = (int) v);
 			if (nutrition > 0) {
 				form.number("Saturation", "Saturation added.", saturation, 0, 1000, 0.4, false, v -> saturation = v);
@@ -388,6 +397,8 @@ final class FoodSetups {
 				SetupKit.resetToDefault(s, DataComponents.FOOD);
 			}
 			applyRemainder(s, remainder, r);
+			using.applyMovement(s);
+			using.applyCooldown(s);
 		}
 	}
 }

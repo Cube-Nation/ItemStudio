@@ -16,6 +16,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.effect.MobEffect;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.FireworkExplosion;
 import net.minecraft.world.item.component.Fireworks;
 import net.minecraft.world.item.component.OminousBottleAmplifier;
@@ -24,6 +25,7 @@ import net.minecraft.world.level.block.entity.BannerPatternLayers;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 import static de.cubenation.itemstudio.ui.StudioColors.*;
 
@@ -184,24 +186,24 @@ public final class EffectsAndVisualModules {
 			}
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
 			form.heading("Effects when eaten (" + entries.size() + ")");
+			form.note("Works on anything that is eaten or drunk, always at level I. For other levels, chances or removing effects use consumable. The tooltip lists them only in Creative.");
 
-			ctx.addWidget().accept(FormBuilder.actionDropdown(ctx.font(), x, form.y(), Math.min(200, width), "effect to add",
-				Choices.mobEffects(), "+ Add effect", false, e -> {
-					Holder<MobEffect> h = effect(e.id());
-					if (h == null) return;
-					entries.add(new SuspiciousStewEffects.Entry(h, SuspiciousStewEffects.DEFAULT_DURATION));
+			ctx.addWidget().accept(FormBuilder.severalDropdown(ctx.font(), x, form.y(), Math.min(200, width), "Choose effects", Choices.mobEffects(), "Choose effects…",
+				entries.stream().map(e -> Choices.id(e.effect())).toList(), null, ids -> {
+					List<SuspiciousStewEffects.Entry> next = de.cubenation.itemstudio.ui.Several.merge(entries, e -> Choices.id(e.effect()), ids, id -> {
+						Holder<MobEffect> h = effect(id);
+						return h == null ? null : new SuspiciousStewEffects.Entry(h, SuspiciousStewEffects.DEFAULT_DURATION);
+					});
+					entries.clear();
+					entries.addAll(next);
 					emit(ctx);
-				}).withTooltipText("Add a status effect the stew gives when eaten (default " + seconds(SuspiciousStewEffects.DEFAULT_DURATION) + " s)"));
+				}).withTooltipText("Choose the status effects it gives (new ones last " + seconds(SuspiciousStewEffects.DEFAULT_DURATION) + " s)"));
 			form.gap(24);
 
 			if (entries.isEmpty()) {
-				form.note("No effects: the stew behaves like normal mushroom stew.");
+				form.note("No effects yet.");
 			}
 			for (int i = 0; i < entries.size(); i++) {
-				if (form.y() + 66 > y + height) {
-					form.note("… " + (entries.size() - i) + " more (use SNBT mode to see all)");
-					break;
-				}
 				int idx = i;
 				SuspiciousStewEffects.Entry entry = entries.get(i);
 				String name = entry.effect().value().getDisplayName().getString();
@@ -259,25 +261,15 @@ public final class EffectsAndVisualModules {
 			amp = Math.max(OminousBottleAmplifier.MIN_AMPLIFIER, Math.min(OminousBottleAmplifier.MAX_AMPLIFIER, amp));
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
 			form.heading("Ominous Bottle");
-			form.note("Drinking gives Bad Omen for " + (OminousBottleAmplifier.EFFECT_DURATION / 20 / 60) + " minutes.");
+			form.note("Eating or drinking the item gives Bad Omen for " + (OminousBottleAmplifier.EFFECT_DURATION / 20 / 60) + " minutes.");
 
-			int levels = OminousBottleAmplifier.MAX_AMPLIFIER - OminousBottleAmplifier.MIN_AMPLIFIER + 1;
-			int gap = 4;
-			int bw = Math.max(24, (width - gap * (levels - 1)) / levels);
-			int by = form.y();
-			ctx.addWidget().accept(new TextLabel(x, by, width, 10, Component.literal("Bad Omen level (click to choose):"), COL_LABEL));
-			by += 12;
-			for (int i = 0; i < levels; i++) {
-				int value = OminousBottleAmplifier.MIN_AMPLIFIER + i;
-				ctx.addWidget().accept(new StyledButton(x + i * (bw + gap), by, bw, 18, Component.literal(roman(value + 1)),
-					() -> ctx.commitAndRebuild(new OminousBottleAmplifier(value)), 0xFF8B5CF6)
-					.setHighlighted(value == amp)
-					.withTooltipText("Bad Omen " + (value + 1) + " (amplifier " + value + ")"));
+			List<RegistrySearchList.Entry> levels = new ArrayList<>();
+			for (int a = OminousBottleAmplifier.MIN_AMPLIFIER; a <= OminousBottleAmplifier.MAX_AMPLIFIER; a++) {
+				String name = "Bad Omen " + roman(a + 1);
+				levels.add(new RegistrySearchList.Entry(Integer.toString(a), name, ItemStack.EMPTY, 0, name.toLowerCase(Locale.ROOT), "amplifier " + a));
 			}
-			form.gap(by + 24 - form.y());
-			form.number("Bad Omen level", "Level of the Bad Omen effect (1 – 5). Stored as amplifier = level − 1. "
-					+ "Higher levels make the resulting raid or trial harder.",
-				amp + 1, 1, levels, 1, true, v -> ctx.onValueChanged().accept(new OminousBottleAmplifier((int) v - 1)));
+			form.dropdown("Bad Omen level", "Higher levels make the resulting raid or trial harder.", levels, Integer.toString(amp), "Bad Omen " + roman(amp + 1), false,
+				e -> ctx.commitAndRebuild(new OminousBottleAmplifier(Integer.parseInt(e.id()))));
 			form.note("Vanilla trial vaults and raid captains drop levels 1 – 5.");
 		}
 

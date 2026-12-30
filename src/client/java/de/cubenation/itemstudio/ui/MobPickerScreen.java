@@ -34,6 +34,11 @@ import java.util.function.Function;
 
 /** Picker for the look of a mob (variant, color, profession): every option is shown on the mob itself. */
 public final class MobPickerScreen extends PicturePickerScreen {
+	/** One mob of every type, kept as long as the player is in the same world. */
+	private static final Map<String, Entity> ALL_MOBS = new HashMap<>();
+	private static final Map<String, EntityPreview.Bounds> ALL_SIZES = new HashMap<>();
+	private static java.lang.ref.WeakReference<net.minecraft.world.level.Level> allLevel = new java.lang.ref.WeakReference<>(null);
+
 	/** Every entity type on its own picture, as large as it fits; what the game doesn't draw (marker, interaction …) shows its icon. */
 	public static MobList allTypes(List<RegistrySearchList.Entry> entries) {
 		MobList list = new MobList(entries, id -> {
@@ -43,14 +48,21 @@ public final class MobPickerScreen extends PicturePickerScreen {
 			Entity entity = EntityProbe.of(type).preview(SpawnEggs.startData(type, mc.level.registryAccess()));
 			return entity == null || mc.getEntityRenderDispatcher().getRenderer(entity) instanceof NoopRenderer ? null : show(entity, false);
 		});
-		list.ownSizes = new HashMap<>();
+		var level = Minecraft.getInstance().level;
+		if (allLevel.get() != level) {
+			allLevel = new java.lang.ref.WeakReference<>(level);
+			ALL_MOBS.clear();
+			ALL_SIZES.clear();
+		}
+		list.mobs = ALL_MOBS;
+		list.ownSizes = ALL_SIZES;
 		return list;
 	}
 
 	/** Looks of a mob together with the mob as it would be with each of them. */
 	public static final class MobList extends ArrayList<RegistrySearchList.Entry> implements Pictures {
 		private final transient Function<String, Entity> create;
-		private final transient Map<String, Entity> mobs = new HashMap<>();
+		private transient Map<String, Entity> mobs = new HashMap<>();
 		/** Room of the largest option, so a small salmon looks smaller than a large one; null = not known yet. */
 		private transient EntityPreview.Bounds bounds;
 		/** Set if every option is shown as large as it fits instead: the room each one takes. */
@@ -65,6 +77,11 @@ public final class MobPickerScreen extends PicturePickerScreen {
 			// not computeIfAbsent: an option without a mob would be tried again every frame
 			if (!mobs.containsKey(id)) mobs.put(id, create.apply(id));
 			return mobs.get(id);
+		}
+
+		/** False if the mob still has to be created, which takes a while. */
+		private boolean ready(String id) {
+			return mobs.containsKey(id);
 		}
 
 		/** True if there is a mob to show for this option. */
@@ -103,10 +120,11 @@ public final class MobPickerScreen extends PicturePickerScreen {
 
 		@Override
 		public Screen picker(Screen parent, String title, String selectedId, boolean allowCustomId, Consumer<RegistrySearchList.Entry> onPick) {
-			// the mob may have changed since the last time
-			mobs.clear();
-			bounds = null;
-			if (ownSizes != null) ownSizes.clear();
+			// the mob may have changed since the last time; the entity types always look the same
+			if (ownSizes == null) {
+				mobs.clear();
+				bounds = null;
+			}
 			return new MobPickerScreen(parent, title, this, selectedId, allowCustomId, onPick);
 		}
 	}
@@ -165,8 +183,31 @@ public final class MobPickerScreen extends PicturePickerScreen {
 		this.mobs = entries;
 	}
 
+	/** The first picture of a mob takes a while (creating it, loading its texture), so only a few new ones appear per frame. */
+	private static final int NEW_PER_FRAME = 2;
+	private final java.util.Set<String> drawn = new java.util.HashSet<>();
+	private int fresh;
+
+	@Override
+	public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		fresh = 0;
+		super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+		if (fresh > 0 || mobs.ownSizes == null) return;
+		// nothing new to draw: prepare one that will be scrolled to
+		for (RegistrySearchList.Entry entry : mobs) {
+			if (mobs.ready(entry.id())) continue;
+			mobs.mob(entry.id());
+			return;
+		}
+	}
+
 	@Override
 	protected void drawPicture(GuiGraphicsExtractor graphics, RegistrySearchList.Entry entry, int x, int y, int size) {
+		if (mobs.ownSizes != null && !drawn.contains(entry.id())) {
+			if (fresh >= NEW_PER_FRAME) return;
+			fresh++;
+			drawn.add(entry.id());
+		}
 		if (!entry.icon().isEmpty() && !mobs.shows(entry.id())) {
 			float scale = size / 32f;
 			graphics.pose().pushMatrix();

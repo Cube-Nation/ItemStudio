@@ -67,6 +67,53 @@ public abstract class ItemSetup {
 		return false;
 	}
 
+	/** Title of the form without "Setup". */
+	public String title() {
+		return name;
+	}
+
+	/** Parts of the form shown one at a time, chosen from a list next to them; {@link #build} then only adds what is above the list. */
+	public List<? extends Section> sections() {
+		return List.of();
+	}
+
+	public int selectedSection() {
+		return 0;
+	}
+
+	public void selectSection(int index) {
+	}
+
+	/** Shows the part of the form with this component; call after {@link #load}. */
+	public void focus(DataComponentType<?> type) {
+	}
+
+	/** One entry of {@link #sections}. */
+	public abstract static class Section {
+		public final String name;
+		public final String help;
+
+		protected Section(String name, String help) {
+			this.name = name;
+			this.help = help;
+		}
+
+		/** Null: can't be switched off. */
+		public abstract Boolean isOn();
+
+		public abstract void setOn(boolean on, HolderLookup.Provider registries);
+
+		/** The most important values in a few words. */
+		public abstract String summary();
+
+		/** Why it doesn't work as it is set, or null. */
+		public String warning() {
+			return null;
+		}
+
+		public abstract void build(FormBuilder form, SetupContext ctx);
+	}
+
 	/** Item-specific tiles ("For this item") show only for items this returns true for. */
 	public boolean appliesTo(ItemStack stack) {
 		return true;

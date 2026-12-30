@@ -29,6 +29,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.StringRepresentable;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.AdventureModePredicate;
@@ -111,37 +112,50 @@ public final class StudioModules {
 			canAlwaysEat = cur.canAlwaysEat();
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
 			form.heading("Food values");
+			Runnable[] showLevel = new Runnable[1];
 			form.number("Nutrition", "Hunger points restored (1 drumstick = 2). Bread: 5, steak: 8, golden carrot: 6.",
 				nutrition, 0, Integer.MAX_VALUE, 1, true, v -> {
 					nutrition = (int) v;
 					emit(ctx);
+					showLevel[0].run();
 				});
 			form.number("Saturation", "Hidden saturation points restored. Vanilla: nutrition × modifier × 2 (bread 6.0, steak 12.8).",
 				saturation, 0, 1000, 0.5, false, v -> {
 					saturation = (float) v;
 					emit(ctx);
+					showLevel[0].run();
 				});
-			form.toggle("Always edible", "Can be eaten even when the hunger bar is full (like golden apples).", canAlwaysEat, v -> {
+			showLevel[0] = form.presets("Saturation level", "How filling it is for its nutrition, as vanilla foods have it. Sets the saturation above.", levels(),
+				() -> currentLevel() instanceof RegistrySearchList.Entry now ? now.id() : "",
+				e -> ctx.commitAndRebuild(new FoodProperties(nutrition, saturationAt(e), canAlwaysEat)));
+			form.toggle("Can always eat", "Can be eaten even when the hunger bar is full (like golden apples).", canAlwaysEat, v -> {
 				canAlwaysEat = v;
 				emit(ctx);
 			});
 			form.gap(6);
 			form.note("Eating time, animation, sound and effects (e.g. regeneration on eat) are set in the 'consumable' component.");
-			if (!(ctx.currentValue() instanceof FoodProperties)) {
-				return;
-			}
-			form.button("Saturation presets: low / normal / good / great", "Cycle through vanilla saturation modifiers (0.1 / 0.3 / 0.6 / 0.8)", 0, () -> {
-				float[] mods = {0.1f, 0.3f, 0.6f, 0.8f, 1.2f};
-				float curMod = nutrition == 0 ? 0 : saturation / (nutrition * 2f);
-				float next = mods[0];
-				for (float m : mods) {
-					if (m > curMod + 0.01f) {
-						next = m;
-						break;
-					}
-				}
-				ctx.commitAndRebuild(new FoodProperties(nutrition, Math.round(nutrition * next * 2f * 10f) / 10f, canAlwaysEat));
-			});
+		}
+
+		/** How filling a food is, as the game names it; saturation = nutrition × modifier × 2. */
+		private static List<RegistrySearchList.Entry> levels() {
+			return List.of(level("Poor", 0.1f, "rotten flesh, cookie"), level("Low", 0.3f, "apple, melon"), level("Normal", 0.6f, "bread, baked potato"),
+				level("Good", 0.8f, "steak, porkchop"), level("Max", 1f, "above every meat"), level("Supernatural", 1.2f, "golden carrot, golden apple"));
+		}
+
+		private static RegistrySearchList.Entry level(String name, float modifier, String examples) {
+			return new RegistrySearchList.Entry(Float.toString(modifier), name + " (×" + modifier + ")", net.minecraft.world.item.ItemStack.EMPTY, 0,
+				(name + " " + modifier + " " + examples).toLowerCase(java.util.Locale.ROOT), examples);
+		}
+
+		private float saturationAt(RegistrySearchList.Entry level) {
+			return Math.round(nutrition * Float.parseFloat(level.id()) * 2f * 10f) / 10f;
+		}
+
+		/** The level the numbers have now, or null. */
+		private RegistrySearchList.Entry currentLevel() {
+			if (nutrition == 0) return null;
+			for (RegistrySearchList.Entry level : levels()) if (Math.abs(saturationAt(level) - saturation) < 0.051f) return level;
+			return null;
 		}
 
 		private void emit(EditorContext ctx) {
@@ -166,10 +180,10 @@ public final class StudioModules {
 		protected List<Component> summarize(EditorContext ctx) {
 			Consumable c = value(ctx);
 			List<Component> out = new ArrayList<>();
-			out.add(kv("Consume time", FormBuilder.fmt(c.consumeSeconds(), false) + " s"));
+			out.add(kv("Consume seconds", FormBuilder.fmt(c.consumeSeconds(), false) + " s"));
 			out.add(kv("Animation", Choices.pretty(c.animation().getSerializedName())));
 			out.add(kv("Sound", Choices.shortId(c.sound())));
-			out.add(kv("Particles", c.hasConsumeParticles() ? "on" : "off"));
+			out.add(kv("Consume particles", c.hasConsumeParticles() ? "on" : "off"));
 			out.add(kv("Effects", c.onConsumeEffects().isEmpty() ? "none" : String.valueOf(c.onConsumeEffects().size())));
 			addEffectLines(out, c.onConsumeEffects());
 			return out;
@@ -306,8 +320,18 @@ public final class StudioModules {
 			return type == DataComponents.TRIM;
 		}
 
+		/** Chosen while the other half is still missing. */
+		private Holder<TrimMaterial> pendingMaterial;
+		private Holder<TrimPattern> pendingPattern;
+		private net.minecraft.world.item.Item pendingFor;
+
 		@Override
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
+			if (ctx.currentValue() != null || pendingFor != ctx.stack().get().getItem()) {
+				pendingMaterial = null;
+				pendingPattern = null;
+				pendingFor = ctx.stack().get().getItem();
+			}
 			var matLookup = ctx.registries().lookup(Registries.TRIM_MATERIAL).orElse(null);
 			var patLookup = ctx.registries().lookup(Registries.TRIM_PATTERN).orElse(null);
 			if (matLookup == null || patLookup == null) return;
@@ -317,9 +341,8 @@ public final class StudioModules {
 				mat = t.material();
 				pat = t.pattern();
 			} else {
-				mat = matLookup.listElements().findFirst().orElse(null);
-				pat = patLookup.listElements().findFirst().orElse(null);
-				if (mat == null || pat == null) return;
+				mat = pendingMaterial;
+				pat = pendingPattern;
 			}
 			Holder<TrimMaterial> fMat = mat;
 			Holder<TrimPattern> fPat = pat;
@@ -332,25 +355,36 @@ public final class StudioModules {
 			var materials = new TrimPickerScreen.TrimList(Choices.registry(ctx.registries(), Registries.TRIM_MATERIAL), Registries.TRIM_MATERIAL,
 				id -> trimmed(base, matLookup.get(ResourceKey.create(Registries.TRIM_MATERIAL, Identifier.parse(id))).orElse(null), fPat));
 
-			WornArmor armor = worn ? WornArmor.of(trimmed(item, mat, pat)) : null;
+			WornArmor armor = worn && mat != null && pat != null ? WornArmor.of(trimmed(item, mat, pat)) : null;
 			// the item beside the fields, as high as the editor
 			int previewW = armor == null ? 0 : width * 2 / 5;
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, armor == null ? width : width - previewW - 6);
 			form.dropdown("Pattern", "Shape of the trim, from the smithing template.",
-				patterns, Choices.id(pat), Choices.name(pat), false, e -> {
+				patterns, pat == null ? "" : Choices.id(pat), pat == null ? NOTHING : Choices.name(pat), false, e -> {
 					patLookup.get(ResourceKey.create(Registries.TRIM_PATTERN, Identifier.parse(e.id())))
-						.ifPresent(p -> ctx.onValueChanged().accept(new ArmorTrim(fMat, p)));
+						.ifPresent(p -> pick(ctx, fMat, p));
 				});
 			form.dropdown("Material", "Color of the trim.",
-				materials, Choices.id(mat), Choices.name(mat), false, e -> {
+				materials, mat == null ? "" : Choices.id(mat), mat == null ? NOTHING : Choices.name(mat), false, e -> {
 					matLookup.get(ResourceKey.create(Registries.TRIM_MATERIAL, Identifier.parse(e.id())))
-						.ifPresent(m -> ctx.onValueChanged().accept(new ArmorTrim(m, fPat)));
+						.ifPresent(m -> pick(ctx, m, fPat));
 				});
+			if (mat == null || pat == null) form.note("The item gets the trim once both are chosen.");
 			if (armor != null) {
 				ctx.addWidget().accept(new de.cubenation.itemstudio.ui.ModelWidget(x + width - previewW, y, previewW, Math.max(70, height), armor, view));
 			} else if (!worn) {
 				form.note("Not visible on this item: only armor that is worn shows its trim. The pictures in the lists use an iron chestplate.");
 			}
+		}
+
+		private void pick(EditorContext ctx, Holder<TrimMaterial> material, Holder<TrimPattern> pattern) {
+			if (material != null && pattern != null) {
+				ctx.commitAndRebuild(new ArmorTrim(material, pattern));
+				return;
+			}
+			pendingMaterial = material;
+			pendingPattern = pattern;
+			ctx.requestRebuild().run();
 		}
 
 		private static ItemStack trimmed(ItemStack base, Holder<TrimMaterial> material, Holder<TrimPattern> pattern) {
@@ -378,12 +412,12 @@ public final class StudioModules {
 			disableSeconds = cur.disableBlockingForSeconds();
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
 			form.heading("Weapon");
-			form.number("Durability per hit", "Durability lost each time the item hits an entity. Swords: 1, tools: 2.",
+			form.number("Item damage per attack", "Durability lost each time the item hits an entity. Swords: 1, tools: 2.",
 				damagePerAttack, 0, Integer.MAX_VALUE, 1, true, v -> {
 					damagePerAttack = (int) v;
 					ctx.onValueChanged().accept(new Weapon(damagePerAttack, disableSeconds));
 				});
-			form.number("Disable shield (s)", "Seconds a blocking shield is disabled after a hit. Axes: 5.",
+			form.number("Disable blocking (s)", "Seconds a blocking shield is disabled after a hit. Axes: 5.",
 				disableSeconds, 0, 3600, 0.5, false, v -> {
 					disableSeconds = (float) v;
 					ctx.onValueChanged().accept(new Weapon(damagePerAttack, disableSeconds));
@@ -492,7 +526,7 @@ public final class StudioModules {
 			speed = cur.speedMultiplier();
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
 			form.heading("While using the item");
-			form.number("Move speed ×", "Movement speed multiplier while the item is in use. Vanilla: 0.2 (slowed down).",
+			form.number("Speed multiplier", "Movement speed multiplier while the item is in use. Vanilla: 0.2 (slowed down).",
 				speed, 0, 1, 0.05, false, v -> {
 					speed = (float) v;
 					emit(ctx);
@@ -501,7 +535,7 @@ public final class StudioModules {
 				canSprint = v;
 				emit(ctx);
 			});
-			form.toggle("Vibrations", "Using the item emits a sculk vibration.", vibrations, v -> {
+			form.toggle("Interact vibrations", "Using the item emits a sculk vibration.", vibrations, v -> {
 				vibrations = v;
 				emit(ctx);
 			});
@@ -601,7 +635,7 @@ public final class StudioModules {
 			entries.sort(java.util.Comparator.comparing((RegistrySearchList.Entry entry) -> !onItem.contains(entry.id())).thenComparing(RegistrySearchList.Entry::id));
 
 			RegistrySearchList.SearchEditBox search = new RegistrySearchList.SearchEditBox(ctx.font(), searchX, y, searchW, 18, Component.literal("Search"));
-			search.setHint(Component.literal(ctx.font().width(hint) <= searchW - 8 ? hint : "Search…"));
+			de.cubenation.itemstudio.ui.FormBuilder.hint(search, ctx.font().width(hint) <= searchW - 8 ? hint : "Search…");
 			search.setValue(filter);
 			int listY = y + 22;
 			int listH = Math.max(60, y + height - listY);
@@ -633,8 +667,6 @@ public final class StudioModules {
 	// ------------------------------------------------------------------ can_break / can_place_on
 
 	private static final class AdventurePredicateModule implements ComponentEditorModule {
-		private List<String> rows = List.of();
-
 		@Override
 		public boolean supports(DataComponentType<?> type, Object currentValue) {
 			return type == DataComponents.CAN_BREAK || type == DataComponents.CAN_PLACE_ON;
@@ -643,41 +675,41 @@ public final class StudioModules {
 		@Override
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
 			ListTag list = currentList(ctx);
-			List<String> labels = new ArrayList<>();
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
 			form.note(ctx.type() == DataComponents.CAN_BREAK
 				? "In Adventure mode this item may only break the blocks below."
 				: "In Adventure mode this item may only be placed on the blocks below.");
 			int half = (width - 4) / 2;
-			ctx.addWidget().accept(FormBuilder.actionDropdown(ctx.font(), x, form.y(), half, "block", Choices.blocks(), "+ Add block", true,
-				e -> add(ctx, list, "\"" + e.id() + "\"")).withTooltipText("Allow one specific block"));
-			ctx.addWidget().accept(FormBuilder.actionDropdown(ctx.font(), x + half + 4, form.y(), width - half - 4, "block tag",
-				Choices.tags(ctx.registries(), Registries.BLOCK), "+ Add block tag", true,
-				e -> add(ctx, list, "\"" + e.id() + "\"")).withTooltipText("Allow a whole group of blocks, e.g. #logs or #mineable/pickaxe"));
+			ctx.addWidget().accept(FormBuilder.severalDropdown(ctx.font(), x, form.y(), half, "Choose blocks", Choices.blocks(), "Choose blocks…",
+				plainIds(list, false), null, ids -> choose(ctx, list, false, ids)).withTooltipText("Allow specific blocks"));
+			ctx.addWidget().accept(FormBuilder.severalDropdown(ctx.font(), x + half + 4, form.y(), width - half - 4, "Choose block tags",
+				Choices.tags(ctx.registries(), Registries.BLOCK), "Choose block tags…",
+				plainIds(list, true), null, ids -> choose(ctx, list, true, ids)).withTooltipText("Allow a whole group of blocks, e.g. #logs or #mineable/pickaxe"));
 			form.gap(26);
 			for (int i = 0; i < list.size(); i++) {
 				int idx = i;
 				String label = describe(list.get(i));
-				labels.add(label);
 				ctx.addWidget().accept(new TextLabel(x + 4, form.y(), width - 30, 18, Component.literal("• " + label), 0xFFE2E8F0));
 				ctx.addWidget().accept(new StyledButton(x + width - 22, form.y(), 22, 18, Component.literal("×"), () -> {
 					ListTag next = list.copy();
 					next.remove(idx);
 					commit(ctx, next);
-				}, 0xFFF87171).withTooltipText("Remove this entry"));
+				}, 0xFFF87171).withTooltipText(list.size() > 1 ? "Remove this entry" : "Remove this entry and with it the component"));
 				form.gap(20);
-				if (form.y() + 20 > y + height) break;
 			}
 			if (list.isEmpty()) {
-				form.note("No blocks yet — nothing is allowed.");
+				form.note("No blocks yet. The first one adds the component.");
 			}
-			rows = labels;
 		}
 
 		private static ListTag currentList(EditorContext ctx) {
 			if (ctx.currentValue() == null) return new ListTag();
 			Tag tag = encode(ctx);
-			return tag instanceof ListTag l ? l.copy() : new ListTag();
+			if (tag instanceof ListTag l) return l.copy();
+			// a single entry is saved without the list around it
+			ListTag single = new ListTag();
+			if (tag instanceof CompoundTag c) single.add(c.copy());
+			return single;
 		}
 
 		@SuppressWarnings("unchecked")
@@ -685,18 +717,31 @@ public final class StudioModules {
 			return ComponentCodecHelper.encodeToNbt((DataComponentType<Object>) ctx.type(), ctx.currentValue(), ctx.registries()).result().orElse(new ListTag());
 		}
 
-		private static void add(EditorContext ctx, ListTag list, String blocksSnbt) {
-			ListTag next = list.copy();
-			try {
-				next.add(net.minecraft.nbt.TagParser.parseCompoundFully("{blocks:" + blocksSnbt + "}"));
-			} catch (Exception e) {
-				ctx.setStatusMessage().accept("Invalid block id");
-				return;
-			}
+		/** The block or tag of an entry with nothing else in it, or "". */
+		private static String plainId(Tag entry, boolean tag) {
+			return entry instanceof CompoundTag c && c.size() == 1 && c.get("blocks") instanceof net.minecraft.nbt.StringTag s && s.value().startsWith("#") == tag ? s.value() : "";
+		}
+
+		private static List<String> plainIds(ListTag list, boolean tag) {
+			return list.stream().map(e -> plainId(e, tag)).filter(id -> !id.isEmpty()).toList();
+		}
+
+		private static void choose(EditorContext ctx, ListTag list, boolean tag, java.util.Set<String> ids) {
+			ListTag next = new ListTag();
+			next.addAll(de.cubenation.itemstudio.ui.Several.merge(List.<Tag>copyOf(list), e -> plainId(e, tag), ids, id -> {
+				CompoundTag entry = new CompoundTag();
+				entry.putString("blocks", id);
+				return entry;
+			}));
 			commit(ctx, next);
 		}
 
 		private static void commit(EditorContext ctx, ListTag next) {
+			if (next.isEmpty()) {
+				// the game refuses an empty list; without the component nothing is allowed either
+				ctx.commitAndRebuild(null);
+				return;
+			}
 			var parsed = ComponentCodecHelper.decodeFromSnbt(ctx.type(), next.toString(), ctx.registries());
 			if (parsed.result().isPresent()) {
 				ctx.commitAndRebuild(parsed.result().get());
@@ -732,15 +777,31 @@ public final class StudioModules {
 			float cur = ctx.currentValue() instanceof Float f ? f : 1f;
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
 			if (ctx.type() == DataComponents.MINIMUM_ATTACK_CHARGE) {
-				form.number("Minimum charge", "Fraction of the attack cooldown that must be recharged before attacking (0 – 1).",
+				form.number("Minimum attack charge", "Fraction of the attack cooldown that must be recharged before attacking (0 – 1).",
 					cur, 0, 1, 0.05, false, v -> ctx.onValueChanged().accept((float) v));
 			} else if (ctx.type() == DataComponents.POTION_DURATION_SCALE) {
-				form.number("Duration scale", "Multiplier for the potion effect durations. Lingering potions: 0.25, tipped arrows: 0.125.",
+				form.number("Duration scale", "Multiplier for the durations in potion_contents.",
 					cur, 0, 1000, 0.05, false, v -> ctx.onValueChanged().accept((float) v));
+				form.note("The game uses this so that one potion works for several items: a lingering potion gives its effects for 1/4 of the time (0.25), a tipped arrow for 1/8 (0.125). For your own effects simply set their duration.");
 			} else {
 				form.number("Value", null, cur, -1_000_000, 1_000_000, 0.5, false, v -> ctx.onValueChanged().accept((float) v));
 			}
 		}
+	}
+
+	private static final String NOTHING = "Choose…";
+
+	/** The value, or while there is none the sample of the catalog, which tells what can be chosen. */
+	private static Object valueOrSample(DataComponentType<?> type, Object value) {
+		var level = net.minecraft.client.Minecraft.getInstance().level;
+		if (value != null || level == null) return value;
+		return ComponentCodecHelper.decodeFromSnbt(type, de.cubenation.itemstudio.ComponentCatalog.getInfo(type).defaultSnbt(), level.registryAccess()).result().orElse(null);
+	}
+
+	/** True for components that are one choice from a list: no value is more right than another, so they start with nothing chosen. */
+	public static boolean isChoice(DataComponentType<?> type) {
+		Object sample = valueOrSample(type, null);
+		return EnumModule.isEnum(sample) || HolderModule.registryOf(sample) != null;
 	}
 
 	/**
@@ -753,7 +814,19 @@ public final class StudioModules {
 
 		@Override
 		public boolean supports(DataComponentType<?> type, Object currentValue) {
-			return registryOf(currentValue) != null;
+			return registryOf(valueOrSample(type, currentValue)) != null;
+		}
+
+		private static final java.util.Map<String, String> TRANSFORMERS = java.util.Map.of(
+			"minecraft:axe", "Strips logs, scrapes rust and wax off copper",
+			"minecraft:shovel", "Turns dirt, grass and the like into dirt paths",
+			"minecraft:hoe", "Tills dirt and grass, loosens coarse and rooted dirt");
+
+		private static RegistrySearchList.Entry transformer(RegistrySearchList.Entry e) {
+			String does = TRANSFORMERS.get(e.id());
+			if (does == null) return e;
+			var tool = new net.minecraft.world.item.ItemStack(net.minecraft.core.registries.BuiltInRegistries.ITEM.getValue(Identifier.parse(e.id().replace(":", ":iron_"))));
+			return new RegistrySearchList.Entry(e.id(), e.displayName(), tool, 0, (e.searchBlob() + " " + does).toLowerCase(java.util.Locale.ROOT), does, does);
 		}
 
 		private static Holder<?> holderOf(Object value) {
@@ -766,40 +839,54 @@ public final class StudioModules {
 		private static ResourceKey<? extends Registry<?>> registryOf(Object value) {
 			Holder<?> h = holderOf(value);
 			if (h == null) return null;
+			// also one that isn't in the registry
+			if (h.value() instanceof net.minecraft.sounds.SoundEvent) return Registries.SOUND_EVENT;
 			return h.unwrapKey().map(k -> (ResourceKey<? extends Registry<?>>) k.registryKey()).orElse(null);
 		}
 
 		@Override
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			Holder<?> h = holderOf(ctx.currentValue());
-			ResourceKey<? extends Registry<?>> reg = registryOf(ctx.currentValue());
-			if (h == null || reg == null) return;
+			Holder<?> h = holderOf(ctx.currentValue()); // null = nothing chosen yet
+			ResourceKey<? extends Registry<?>> reg = registryOf(valueOrSample(ctx.type(), ctx.currentValue()));
+			if (reg == null) return;
+			String id = h == null ? "" : Choices.id(h);
 			List<RegistrySearchList.Entry> options = reg.equals(Registries.SOUND_EVENT) ? Choices.sounds() : Choices.registry(ctx.registries(), reg);
+			if (reg.equals(Registries.BLOCK_TRANSFORMER)) options = options.stream().map(HolderModule::transformer).toList();
 			// options with pictures show the chosen one beside the field
 			var mobs = de.cubenation.itemstudio.ui.MobPickerScreen.forComponent(options, ctx.type(), ctx.stack().get(), ctx.registries());
 			if (mobs != null) options = mobs;
 			int previewW = width * 2 / 5;
 			net.minecraft.client.gui.components.AbstractWidget preview = null;
-			if (options instanceof de.cubenation.itemstudio.ui.PictureList pictures) {
+			if (h != null && options instanceof de.cubenation.itemstudio.ui.PictureList pictures) {
 				int size = Math.max(48, Math.min(previewW, height));
-				preview = pictures.preview(Choices.id(h), x + width - (previewW + size) / 2, y, size);
-			} else if (options instanceof TrimPickerScreen.TrimList trims) {
-				WornArmor armor = WornArmor.of(trims.stack(Choices.id(h)));
+				preview = pictures.preview(id, x + width - (previewW + size) / 2, y, size);
+			} else if (h != null && options instanceof TrimPickerScreen.TrimList trims) {
+				WornArmor armor = WornArmor.of(trims.stack(id));
 				if (armor != null) preview = new de.cubenation.itemstudio.ui.ModelWidget(x + width - previewW, y, previewW, Math.max(70, height), armor, view);
 			}
-			if (mobs != null) preview = new de.cubenation.itemstudio.ui.ModelWidget(x + width - previewW, y, previewW, Math.max(70, height), mobs.model(Choices.id(h)), view);
+			if (mobs != null) preview = new de.cubenation.itemstudio.ui.ModelWidget(x + width - previewW, y, previewW, Math.max(70, height), mobs.model(id), view);
 			if (preview != null) ctx.addWidget().accept(preview);
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, preview == null ? width : width - previewW - 6);
 			String label = Choices.pretty(reg.identifier().getPath());
-			form.dropdown(label, "Pick an entry of the " + reg.identifier().getPath() + " registry.", options, Choices.id(h),
-				Choices.name(h), true, e -> {
-					var parsed = ComponentCodecHelper.decodeFromSnbt(ctx.type(), "\"" + e.id() + "\"", ctx.registries());
+			form.dropdown(label, "Pick an entry of the " + reg.identifier().getPath() + " registry.", options, id,
+				h == null ? NOTHING : Choices.name(h), true, e -> {
+					var parsed = ComponentCodecHelper.decodeFromSnbt(ctx.type(),
+						reg.equals(Registries.SOUND_EVENT) ? de.cubenation.itemstudio.ui.Sounds.tag(e.id()).toString() : "\"" + e.id() + "\"", ctx.registries());
 					if (parsed.result().isPresent()) {
 						ctx.commitAndRebuild(parsed.result().get());
 					} else {
 						ctx.setStatusMessage().accept("Unknown " + reg.identifier().getPath() + ": " + e.id());
 					}
 				});
+			if (h == null) {
+				form.note("Nothing is added to the item until you choose.");
+				return;
+			}
+			if (reg.equals(Registries.BLOCK_TRANSFORMER)) {
+				if (TRANSFORMERS.containsKey(id)) form.note(TRANSFORMERS.get(id) + ".");
+				form.note("An item can only use one entry the server knows. The game has these three; others have to come from a data pack.");
+				return;
+			}
 			if (h.value() instanceof PaintingVariant p) {
 				form.note(p.author().map(a -> "By " + a.getString() + ", ").orElse("") + p.width() + "×" + p.height());
 			}
@@ -821,24 +908,34 @@ public final class StudioModules {
 		}
 	}
 
-	/** Components whose value is a plain enum (fox/parrot/axolotl variants, ...). */
+	/** Components whose value is a plain enum (fox/parrot/axolotl variants, dye colors of sheep, collars, shields ...). */
 	private static final class EnumModule implements ComponentEditorModule {
 		private static final EntityPreview view = new EntityPreview();
 
 		@Override
 		public boolean supports(DataComponentType<?> type, Object currentValue) {
-			return currentValue instanceof Enum<?> && currentValue instanceof StringRepresentable;
+			return isEnum(valueOrSample(type, currentValue));
+		}
+
+		private static boolean isEnum(Object value) {
+			return value instanceof Enum<?> && value instanceof StringRepresentable;
+		}
+
+		private static String name(Object value) {
+			return value instanceof DyeColor dye ? Choices.name(dye) : Choices.pretty(((StringRepresentable) value).getSerializedName());
 		}
 
 		@Override
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			Enum<?> cur = (Enum<?>) ctx.currentValue();
+			Enum<?> cur = (Enum<?>) ctx.currentValue(); // null = nothing chosen yet
+			Class<?> values = ((Enum<?>) valueOrSample(ctx.type(), cur)).getDeclaringClass();
 			List<RegistrySearchList.Entry> options = new ArrayList<>();
-			for (Object c : cur.getDeclaringClass().getEnumConstants()) {
+			for (Object c : values.getEnumConstants()) {
 				String id = ((StringRepresentable) c).getSerializedName();
-				options.add(RegistrySearchList.Entry.of(id, Choices.pretty(id)));
+				options.add(c instanceof DyeColor dye ? RegistrySearchList.Entry.ofColor(id, name(c), dye.getTextureDiffuseColor() & 0xFFFFFF)
+					: RegistrySearchList.Entry.of(id, name(c)));
 			}
-			String curId = ((StringRepresentable) cur).getSerializedName();
+			String curId = cur == null ? "" : ((StringRepresentable) cur).getSerializedName();
 			int formW = width;
 			var mobs = de.cubenation.itemstudio.ui.MobPickerScreen.forComponent(options, ctx.type(), ctx.stack().get(), ctx.registries());
 			if (mobs != null) {
@@ -848,13 +945,16 @@ public final class StudioModules {
 				ctx.addWidget().accept(new de.cubenation.itemstudio.ui.ModelWidget(x + width - previewW, y, previewW, Math.max(70, height), mobs.model(curId), view));
 			}
 			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, formW);
-			form.dropdown("Variant", "Choose one of " + options.size() + " values.", options, curId, Choices.pretty(curId), false, e -> {
-				for (Object c : cur.getDeclaringClass().getEnumConstants()) {
+			form.dropdown(values == DyeColor.class ? "Color" : "Variant", "Choose one of " + options.size() + " values.", options, curId, cur == null ? NOTHING : name(cur), false, e -> {
+				for (Object c : values.getEnumConstants()) {
 					if (((StringRepresentable) c).getSerializedName().equals(e.id())) {
 						ctx.commitAndRebuild(c);
 					}
 				}
 			});
+			if (cur == null) form.note("Nothing is added to the item until you choose.");
+			if (cur != null && ctx.type() == DataComponents.SHULKER_COLOR) form.note("For an undyed shulker, remove this component.");
+			if (cur != null && ctx.type() == DataComponents.BASE_COLOR) form.note("For a plain shield, remove this component.");
 		}
 	}
 }

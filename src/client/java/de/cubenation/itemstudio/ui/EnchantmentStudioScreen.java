@@ -11,12 +11,14 @@ import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
 
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.Consumer;
 
 import static de.cubenation.itemstudio.ui.StudioColors.*;
@@ -24,7 +26,7 @@ import static de.cubenation.itemstudio.ui.StudioColors.*;
 /**
  * Full-screen studio for {@code enchantments} / {@code stored_enchantments}.
  * <p>
- * Left: enchantments on the item (click a row to select it, × to remove it), "+ Add enchantment" searchable dropdown.
+ * Left: enchantments on the item (click a row to select it, × to remove it), a picker for several enchantments.
  * Right: editor for the selected enchantment: type (dropdown), level 1–255 (typed, with I–V / max / 10 / 255 presets),
  * plus hints for the vanilla max level, supported items and incompatibilities.
  */
@@ -195,21 +197,19 @@ public class EnchantmentStudioScreen extends StudioScreen {
 
 		int by = listY + listH + 6;
 		int clearW = 64;
-		StyledButton add = FormBuilder.actionDropdown(this.font, x, by, w - clearW - 4, "enchantment to add", pickerEntries(null),
-			"+ Add enchantment", false, pick -> {
-				int existing = indexOf(pick.id());
-				if (existing >= 0) {
-					selected = existing;
-					return;
-				}
-				Holder<Enchantment> h = holder(pick.id());
-				if (h == null) return;
-				rows.add(new Row(h, Math.max(1, h.value().getMaxLevel())));
-				selected = rows.size() - 1;
-				list.scrollToEnd();
+		StyledButton add = FormBuilder.severalDropdown(this.font, x, by, w - clearW - 4, "Choose enchantments", pickerEntries(null), "Choose enchantments…",
+			rows.stream().map(row -> Choices.id(row.holder)).toList(), null, ids -> {
+				List<Row> next = Several.merge(rows, row -> Choices.id(row.holder), ids, id -> {
+					Holder<Enchantment> h = holder(id);
+					return h == null ? null : new Row(h, Math.max(1, h.value().getMaxLevel()));
+				});
+				boolean added = !next.isEmpty() && !rows.contains(next.getLast());
+				rows.clear();
+				rows.addAll(next);
+				selected = added ? rows.size() - 1 : Math.min(selected, rows.size() - 1);
+				if (added) list.scrollToEnd();
 			});
-		add.withTooltipText("Pick an enchantment to add. It is added at its vanilla max level; change the level on the right.\n"
-			+ "Picking one that is already on the item selects it.");
+		add.withTooltipText("Choose the enchantments of the item. New ones get their vanilla max level; change it on the right.");
 		add.active = registries != null;
 		this.addRenderableWidget(add);
 		StyledButton clear = new StyledButton(x + w - clearW, by, clearW, 18, Component.literal("Clear all"), () -> {
@@ -251,33 +251,25 @@ public class EnchantmentStudioScreen extends StudioScreen {
 				if (nh != null) rows.get(selected).holder = nh;
 			});
 
+		Runnable[] showPreset = new Runnable[1];
 		form.number("Level", "Enchantment level, 1 – 255. Vanilla max for " + name(h) + " is " + max + " (" + roman(max) + ").",
 			row.level, 1, MAX_LEVEL, 1, true, v -> {
 				if (hasSelection()) rows.get(selected).level = (int) v;
+				showPreset[0].run();
 			});
 
-		// Presets: I..V, max, 10, 255
-		int[] presets = {1, 2, 3, 4, 5, max, 10, MAX_LEVEL};
-		String[] labels = {"I", "II", "III", "IV", "V", "Max " + roman(max), "10", "255"};
-		int gap = 3;
-		int py = form.y();
-		int px = x;
-		for (int i = 0; i < presets.length; i++) {
-			int lvl = presets[i];
-			int bw = Math.max(22, this.font.width(labels[i]) + 10);
-			if (px + bw > x + w) {
-				px = x;
-				py += 21;
-			}
-			String tip = i == 5 ? "Set to the vanilla max level (" + max + ")"
-				: lvl > max ? "Set level to " + lvl + " (above vanilla max " + max + ")" : "Set level to " + lvl;
-			add.accept(new StyledButton(px, py, bw, 18, Component.literal(labels[i]), () -> {
-				if (hasSelection()) rows.get(selected).level = lvl;
-				this.init();
-			}, lvl > max ? COL_PURPLE : 0).setHighlighted(row.level == lvl).withTooltipText(tip));
-			px += bw + gap;
+		// up to V even if vanilla stops earlier, then two common ones above
+		java.util.TreeSet<Integer> levels = new java.util.TreeSet<>(List.of(1, 2, 3, 4, 5, max, 10, MAX_LEVEL));
+		List<RegistrySearchList.Entry> presets = new ArrayList<>();
+		for (int lvl : levels) {
+			String label = roman(lvl).equals(Integer.toString(lvl)) ? "Level " + lvl : "Level " + lvl + " (" + roman(lvl) + ")";
+			presets.add(new RegistrySearchList.Entry(Integer.toString(lvl), label, ItemStack.EMPTY, 0, label.toLowerCase(Locale.ROOT),
+				lvl == max ? "vanilla max" : lvl > max ? "above vanilla max" : ""));
 		}
-		form.gap(py - form.y() + 24);
+		showPreset[0] = form.presets("Level preset", "Common levels. Sets the level above.", presets,
+			() -> hasSelection() ? Integer.toString(rows.get(selected).level) : "", e -> {
+				if (hasSelection()) rows.get(selected).level = Integer.parseInt(e.id());
+			});
 
 		form.dynamicNote(() -> {
 			if (!hasSelection()) return null;
@@ -310,7 +302,7 @@ public class EnchantmentStudioScreen extends StudioScreen {
 		}
 		if (registries != null && !hasSelection()) {
 			graphics.text(this.font, rows.isEmpty() ? "No enchantments yet." : "Select an enchantment on the left.", rightX + 10, rightY + 10, COL_MUTED);
-			graphics.text(this.font, "Use \"+ Add enchantment\" to add one.", rightX + 10, rightY + 24, COL_MUTED);
+			graphics.text(this.font, "Use \"Choose enchantments…\" to add some.", rightX + 10, rightY + 24, COL_MUTED);
 		}
 	}
 

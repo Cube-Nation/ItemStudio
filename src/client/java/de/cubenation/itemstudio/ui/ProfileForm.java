@@ -53,7 +53,7 @@ public final class ProfileForm {
 		int fy = form.y();
 		EditBox box = new EditBox(font, x, fy, width - pickW - 2, 18, Component.literal("Owner"));
 		box.setMaxLength(40);
-		box.setHint(Component.literal("Player name or UUID").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+		FormBuilder.hint(box, "Player name or UUID");
 		box.setValue(owner);
 		box.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
 			"Name (e.g. Notch) or UUID, with or without dashes. The profile and skin are fetched from Mojang "
