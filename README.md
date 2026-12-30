@@ -8,20 +8,28 @@ A client-side Fabric mod for Minecraft 26.3 that lets you inspect and edit items
 
 ## Features
 
-- **Item inspector:** lists every data component of an item. Each component has its own editor, and you can switch to raw SNBT with live validation at any time. Click the item id to turn it into another item and keep your changes.
-- **Quick setup:** common changes in a few clicks, such as the name, lore, unbreakable, glint, model and rarity.
-- **Studios** for the components that are hard to write by hand:
-  - text: Text, Lore, Book
-  - gear: Enchantments, Attributes, Equippable, Tool, Blocks attacks, Kinetic weapon
-  - effects and visuals: Consumable, Potion, Fireworks, Banner, Custom model data, Map markers
-  - other: Sound, item lists and containers
-- **Text Studio:** a WYSIWYG rich-text editor with colors, gradients, shadows and fonts. It also handles hover and click events, sprites, keybinds, scores, selectors, translations and player heads. It exports to `/tellraw`, `/title`, JSON, SNBT, MiniMessage, `&` codes or `§` codes. Book pages, lore and signs show a live preview next to the editor.
-- **Sound Studio:** search every sound, including those from resource packs, and listen before you pick one. It shows the waveform of each variant; click in it to jump, or try another pitch.
-- **Map Marker Studio:** place markers on the real map picture by dragging icons onto it, then move, rotate or duplicate several at once.
-- **Item library:** save items in folders (one per project, event or kit) that stay across sessions and servers. A bookshelf button left of every inventory (Creative or OP) opens it as a popup, the editors have it as a tab, and there is a full-screen view. Load a whole row into your hotbar (pointing at the arrow shows it there first), save your hotbar, inventory or a chest as a folder, search everything (name, id, lore, box contents, your own search words, folder), go back to earlier versions of an item, undo, and share folders or single items as text or as a file (the import button also reads `/give` commands). Minecraft's nine saved hotbars are a folder too: see, edit and rearrange them, copy any row onto one of their numbers. One that gets replaced is kept in the folder "Replaced hotbars" for 30 days and can be put back with one click. New players get a small "Start here" folder that explains the basics.
-- **Inventory tools:** extra controls in every inventory (see [Inventory controls](#inventory-controls)) and a trash can that keeps recently deleted items.
-- **Chat button:** opens Text Studio from the chat and puts the result into the input line.
-- **Copy and paste:** copy `/give` commands, or copy components from one item and paste them onto another.
+### 🔍 Edit items
+
+- **Item inspector:** every data component with its own editor, or as raw SNBT with live validation.
+- **Quick setups:** turn any item into a weapon, tool, armor, food and more in a few clicks.
+- **Copy and paste:** copy `/give` commands, or components from one item to another.
+
+### ✦ Studios
+
+| Studio | What it does |
+| --- | --- |
+| **Text** | Rich text with gradients, shadows, sprites, hover and click events; exports to `/tellraw`, `/title`, JSON, SNBT, MiniMessage, `&` and `§` codes. Also opens from the chat |
+| **Lore, Book, Sign** | Text Studio with a live preview of the real thing |
+| **Entity** | Spawn eggs, armor stands and more: equipment, and poses set by dragging the 3D model |
+| **Sound** | Search and listen to every sound, including those from resource packs |
+| **Map Marker** | Drag icons onto the real map picture |
+| **Gear** | Enchantments, Attributes, Equippable, Tool, Blocks attacks, Kinetic weapon |
+| **Effects and looks** | Consumable, Potion, Fireworks, Banner, Custom model data |
+
+### 📚 Keep and find items
+
+- **Item library:** folders of items that stay across sessions and servers, with search, undo and sharing ([more](#item-library)).
+- **Inventory tools:** copy, count and delete items in any inventory ([controls](#inventory-controls)). A trash can keeps what you deleted.
 
 ## Screenshots
 
@@ -32,6 +40,8 @@ A client-side Fabric mod for Minecraft 26.3 that lets you inspect and edit items
 | ![Quick setup for a weapon](docs/screenshots/quick_setup_weapon.png) | ![Sign text](docs/screenshots/sign_studio.png) |
 | **Book Studio** | **Banner Studio** |
 | ![Book Studio](docs/screenshots/book_studio.png) | ![Banner Studio](docs/screenshots/banner_studio.png) |
+| **Entity Studio** | **Poses on the 3D model** |
+| ![Entity Studio](docs/screenshots/entity_studio.png) | ![Pose Studio](docs/screenshots/entity_pose.png) |
 | **Sound Studio** | **Map Marker Studio** |
 | ![Sound Studio](docs/screenshots/sound_studio.png) | ![Map Marker Studio](docs/screenshots/map_studio.png) |
 | **Item library** | **Container with the library below** |
@@ -66,7 +76,19 @@ These work in every inventory screen (your inventory, the creative inventory, ch
 | Unbound (set it in Controls) | Open the item library |
 | In the library | Click: pick an item up (in the same folder and out of Unsorted it moves, elsewhere it is copied), **Shift** + click: copy it to where you need it, right-click: edit and more, **Ctrl** + mouse wheel: change the count, green arrow: load the row into your hotbar, blue arrow: save your hotbar into the empty row, right-click on an arrow or click on the row number: menu (replace the row with your hotbar, copy it to a vanilla hotbar, …), drag the number: swap rows or move them to a folder, **Ctrl + Z** / **Ctrl + Y**: undo, redo |
 
-How changes reach the server:
+### Item library
+
+A bookshelf button left of every inventory (Creative or OP) opens it as a popup. The editors have it as a tab, and there is a full-screen view.
+
+- **Hotbars:** load a whole row into your hotbar; point at the arrow to see it there first.
+- **Save:** keep your hotbar, your inventory or a chest as a folder.
+- **Search:** name, id, lore, box contents, folder and your own search words.
+- **Undo:** also go back to earlier versions of an item.
+- **Share:** folders or single items as text or as a file. The import button also reads `/give` commands.
+- **Vanilla hotbars:** Minecraft's nine saved hotbars are a folder too. One that gets replaced stays in "Replaced hotbars" for 30 days.
+
+### How changes reach the server
+
 - **Creative mode:** the whole item is sent with the creative slot packet.
 - **Survival with OP:** each changed component is sent with `/item modify` (can be turned off in the settings).
 - **Otherwise:** the inspector is read-only, but you can still copy everything.
@@ -91,4 +113,4 @@ CNEditSuite is a separate set of server plugins for Paper. It edits entities, bl
 
 ## License
 
-[CC0 1.0](LICENSE)
+[MIT](LICENSE)
