@@ -67,7 +67,7 @@ public final class EditorModules {
 		list.addAll(ItemStackModules.all());
 		list.addAll(List.of(
 			new UnitModule(),
-			new BooleanModule(),
+			new GlintModule(),
 			new DurabilityModule(),
 			new IntegerModule(),
 			new RarityModule(),
@@ -150,35 +150,29 @@ public final class EditorModules {
 		}
 	}
 
-	// --- Boolean (e.g. enchantment_glint_override) ---
-	private static final class BooleanModule implements ComponentEditorModule {
-		private boolean value;
-
+	// --- enchantment_glint_override, the only on/off component ---
+	private static final class GlintModule implements ComponentEditorModule {
 		@Override
 		public boolean supports(DataComponentType<?> type, Object currentValue) {
-			return currentValue instanceof Boolean || type == DataComponents.ENCHANTMENT_GLINT_OVERRIDE;
+			return type == DataComponents.ENCHANTMENT_GLINT_OVERRIDE;
 		}
 
+		/** The three states of the glint; the first one is no value, which is "removed" on items that have one of their own. */
 		@Override
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			value = ctx.currentValue() instanceof Boolean b && b;
-			int bw = Math.min(200, width);
-			StyledButton[] holder = new StyledButton[1];
-			holder[0] = new StyledButton(x, y, bw, 20, boolLabel(value), () -> {
-				value = !value;
-				holder[0].setMessage(boolLabel(value));
-				holder[0].setHighlighted(value);
-				ctx.onValueChanged().accept(value);
-			}, 0xFF4ADE80)
-				.setHighlighted(value)
-				.withTooltipText("Toggle boolean value ON or OFF");
-			ctx.addWidget().accept(holder[0]);
+			Object plain = ctx.stack().get().getPrototype().get(ctx.type());
+			String own = " (this item's default)";
+			int total = Math.min(260, width);
+			int autoW = Math.min(total / 2, ctx.font().width("When enchanted") + 14);
+			int bw = (total - autoW - 8) / 2;
+			addChoice(ctx, x, y, autoW, "When enchanted", "Glints only while the item is enchanted" + (plain == null ? own : ""), 0xFF38BDF8, ctx.currentValue() == null, null);
+			addChoice(ctx, x + autoW + 4, y, bw, "On", "Always glints" + (Boolean.TRUE.equals(plain) ? own : ""), 0xFF4ADE80, Boolean.TRUE.equals(ctx.currentValue()), true);
+			addChoice(ctx, x + autoW + 4 + bw + 4, y, bw, "Off", "Never glints, even when enchanted" + (Boolean.FALSE.equals(plain) ? own : ""), 0xFFF87171, Boolean.FALSE.equals(ctx.currentValue()), false);
 		}
 
-		private static Component boolLabel(boolean val) {
-			return Component.translatable("ici.module.bool.label")
-				.append(": ")
-				.append(Component.literal(val ? "ON" : "OFF").withStyle(val ? ChatFormatting.GREEN : ChatFormatting.RED));
+		private static void addChoice(EditorContext ctx, int x, int y, int w, String label, String tip, int color, boolean chosen, Object value) {
+			ctx.addWidget().accept(new StyledButton(x, y, w, 20, Component.literal(label), () -> ctx.commitAndRebuild(value), color)
+				.setHighlighted(chosen).withTooltipText(tip));
 		}
 	}
 
@@ -340,7 +334,8 @@ public final class EditorModules {
 			boolean low = height < LOW;
 			int studioW = low ? Math.min(70, width / 2) : Math.min(148, width);
 			boolean canBeItalic = ctx.type() == DataComponents.CUSTOM_NAME;
-			EditBox box = new EditBox(ctx.font(), x, low ? y + 2 : y + 14, (low ? width - studioW - 4 : width) - (canBeItalic ? ITALIC_W + 4 : 0), 20, Component.literal("Text"));
+			int italicW = canBeItalic ? ITALIC_W + 4 : 0;
+			EditBox box = new EditBox(ctx.font(), x + italicW, low ? y + 2 : y + 14, (low ? width - studioW - 4 : width) - italicW, 20, Component.literal("Text"));
 			box.setMaxLength(8192);
 			String initialText = toText(current, true);
 			box.setValue(initialText);
@@ -350,7 +345,7 @@ public final class EditorModules {
 				setPreview(ctx, updated);
 			});
 			ctx.addWidget().accept(box);
-			italicButton = !canBeItalic ? null : new StyledButton(box.getX() + box.getWidth() + 4, box.getY(), ITALIC_W, 20,
+			italicButton = !canBeItalic ? null : new StyledButton(x, box.getY(), ITALIC_W, 20,
 				Component.literal("I").withStyle(ChatFormatting.ITALIC), () -> box.setValue(toggleItalic(box.getValue(), isItalic(shown))));
 			if (canBeItalic) ctx.addWidget().accept(italicButton);
 			setPreview(ctx, current);
@@ -721,6 +716,9 @@ public final class EditorModules {
 	// --- Identifier (item_model, tooltip_style) ---
 	private static final class IdentifierModule implements ComponentEditorModule {
 		private boolean valid = true;
+		/** Only for tooltip_style, where an empty field means the normal tooltip. */
+		private java.util.Map<String, de.cubenation.itemstudio.ui.TooltipStyles.Style> styles = java.util.Map.of();
+		private String typed = "";
 
 		@Override
 		public boolean supports(DataComponentType<?> type, Object currentValue) {
@@ -731,15 +729,17 @@ public final class EditorModules {
 
 		@Override
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			Identifier current = ctx.currentValue() instanceof Identifier id ? id : Identifier.withDefaultNamespace("diamond");
+			boolean style = ctx.type() == DataComponents.TOOLTIP_STYLE;
+			String current = ctx.currentValue() instanceof Identifier id ? id.toString() : style ? "" : "minecraft:diamond";
 			valid = true;
+			typed = current;
 
 			boolean sound = ctx.type() == DataComponents.NOTE_BLOCK_SOUND;
 			int studioW = sound ? 104 : 0;
 			RegistrySearchList.SearchEditBox box = new RegistrySearchList.SearchEditBox(ctx.font(), x, y + 14, width - (sound ? studioW + 4 : 0), 18, Component.literal("Identifier"));
 			box.setMaxLength(256);
-			box.setHint(Component.literal("Search or type namespace:path (Tab = autocomplete)…"));
-			box.setValue(current.toString());
+			box.setHint(Component.literal(style ? "Search or type namespace:name…" : "Search or type namespace:path (Tab = autocomplete)…"));
+			box.setValue(current);
 
 			List<RegistrySearchList.Entry> entries = new ArrayList<>();
 			if (ctx.type() == DataComponents.ITEM_MODEL) {
@@ -747,6 +747,12 @@ public final class EditorModules {
 					var item = BuiltInRegistries.ITEM.getValue(id);
 					net.minecraft.world.item.ItemStack icon = new net.minecraft.world.item.ItemStack(item);
 					entries.add(RegistrySearchList.Entry.ofItem(id.toString(), icon.getHoverName().getString(), icon));
+				}
+			} else if (style) {
+				styles = de.cubenation.itemstudio.ui.TooltipStyles.load();
+				entries.addAll(de.cubenation.itemstudio.ui.TooltipStyles.entries(styles));
+				if (entries.isEmpty()) {
+					new de.cubenation.itemstudio.ui.FormBuilder(ctx.font(), ctx.addWidget(), x, y + 52, width).note(de.cubenation.itemstudio.ui.TooltipStyles.NONE_FOUND);
 				}
 			} else if (ctx.type() == DataComponents.NOTE_BLOCK_SOUND) {
 				for (Identifier id : BuiltInRegistries.SOUND_EVENT.keySet()) {
@@ -765,7 +771,7 @@ public final class EditorModules {
 						valid = true;
 						ctx.onValueChanged().accept(parsed);
 					}
-				}).withSelectedId(current.toString());
+				}).withSelectedId(current);
 				box.linkList(list);
 			}
 
@@ -774,6 +780,12 @@ public final class EditorModules {
 				String trimmed = text.trim();
 				if (finalList != null) {
 					finalList.setFilter(trimmed);
+				}
+				typed = trimmed;
+				if (style && trimmed.isEmpty()) {
+					valid = true;
+					ctx.onValueChanged().accept(null);
+					return;
 				}
 				Identifier parsed = Identifier.tryParse(trimmed);
 				if (parsed != null) {
@@ -798,8 +810,14 @@ public final class EditorModules {
 
 		@Override
 		public void renderExtras(GuiGraphicsExtractor graphics, EditorContext ctx, int x, int y, int width, int height, int mouseX, int mouseY) {
-			graphics.text(ctx.font(), "Resource Identifier (namespace:path):", x, y, 0xFF94A3B8);
-			if (valid) {
+			boolean style = ctx.type() == DataComponents.TOOLTIP_STYLE;
+			graphics.text(ctx.font(), style ? "Style from a resource pack:" : "Resource Identifier (namespace:path):", x, y, 0xFF94A3B8);
+			if (style && valid) {
+				var found = typed.isEmpty() ? null : styles.get(typed.indexOf(':') < 0 ? "minecraft:" + typed : typed);
+				String state = typed.isEmpty() ? "Normal tooltip" : found == null ? "⚠ Not in your packs: missing texture"
+					: found.complete() ? "✓ Found in your packs" : "⚠ Background or frame is missing";
+				graphics.text(ctx.font(), trimToWidth(ctx, state, width), x, y + 36, typed.isEmpty() ? 0xFF94A3B8 : found != null && found.complete() ? 0xFF4ADE80 : 0xFFFBBF24);
+			} else if (valid) {
 				graphics.text(ctx.font(), "✓ Valid Identifier  (Tab = autocomplete, ↑/↓ + Enter)", x, y + 36, 0xFF4ADE80);
 			} else {
 				graphics.text(ctx.font(), "✗ Invalid Identifier (use lowercase a-z, 0-9, _, -, /, .)", x, y + 36, 0xFFF87171);

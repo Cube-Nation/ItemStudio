@@ -79,8 +79,6 @@ final class SpecialSetups {
 			"keep", "Item default", "common", "Common (white)", "uncommon", "Uncommon (yellow)", "rare", "Rare (aqua)", "epic", "Epic (purple)");
 		private static final List<RegistrySearchList.Entry> GLINT = SetupKit.options(
 			"default", "Default (when enchanted)", "on", "Always glint", "off", "Never glint");
-		private static final List<RegistrySearchList.Entry> TOOLTIP_STYLES = SetupKit.options(
-			SetupKit.NONE, "Default");
 
 		private ItemStack base = ItemStack.EMPTY;
 		private Component name;
@@ -167,7 +165,10 @@ final class SpecialSetups {
 				"Values a resource pack model can choose its look by (custom_model_data).", 0xFF38BDF8, () ->
 					Minecraft.getInstance().gui.setScreen(new CustomModelDataStudioScreen(ctx.screen(), modelData, v -> modelData = v)));
 			form.dropdown("Glint", "Enchantment shimmer.", GLINT, glint, SetupKit.label(GLINT, glint), false, e -> glint = e.id());
-			form.dropdown("Tooltip style", "Custom tooltip background/frame from a resource pack (type namespace:name).", TOOLTIP_STYLES,
+			List<RegistrySearchList.Entry> styles = new ArrayList<>(TooltipStyles.entries(TooltipStyles.load()));
+			String styleTip = styles.isEmpty() ? TooltipStyles.NONE_FOUND : "Tooltip background and frame from a resource pack, or type an id (namespace:name).";
+			styles.addFirst(RegistrySearchList.Entry.of(SetupKit.NONE, styles.isEmpty() ? "Default (no styles in your packs)" : "Default"));
+			form.dropdown("Tooltip style", styleTip, styles,
 				tooltipStyle, SetupKit.NONE.equals(tooltipStyle) ? "Default" : tooltipStyle, true, e -> tooltipStyle = e.id());
 			if (base.has(DataComponents.MAX_DAMAGE)) {
 				form.heading("Durability bar");

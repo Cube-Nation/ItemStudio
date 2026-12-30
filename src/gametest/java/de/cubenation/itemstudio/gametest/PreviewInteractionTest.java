@@ -269,12 +269,35 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		System.out.println("[rename-test] " + text[0] + " -> " + text[1]);
 		if (!text[0].contains("#FF5555") || !text[1].contains("#FF5555") || !text[1].contains("<!i>")) throw new AssertionError("The name field loses formatting");
 		checkItalicButton(context);
+		checkGlintChoice(context);
 		openRename(context, new ItemStack(Items.POTION));
 		boolean active = context.computeOnClient(mc -> mc.gui.screen().children().stream().anyMatch(w ->
 			w instanceof net.minecraft.client.gui.components.AbstractWidget b && b.getMessage().getString().equals("Item name") && b.active));
 		if (active) throw new AssertionError("A potion never shows its item_name");
 		checkTooltipPane(context);
 		System.out.println("[rename-test] passed");
+	}
+
+	/** The three states of the glint, also on an item that has one of its own: without a value it is removed there. */
+	private static void checkGlintChoice(ClientGameTestContext context) {
+		var glint = net.minecraft.core.component.DataComponents.ENCHANTMENT_GLINT_OVERRIDE;
+		for (var item : java.util.List.of(Items.STICK, Items.NETHER_STAR)) {
+			ItemStack stack = new ItemStack(item);
+			stack.set(glint, false);
+			context.runOnClient(mc -> mc.gui.setScreen(ScreenshotTest.inspector(stack, glint)));
+			context.waitTicks(3);
+			for (String choice : new String[]{"When", "On", "Off", "When", "On"}) {
+				clickButton(context, choice);
+				ItemStack now = context.computeOnClient(mc -> (ItemStack) get(mc.gui.screen(), "workingStack"));
+				Boolean expected = switch (choice) {
+					case "On" -> Boolean.TRUE;
+					case "Off" -> Boolean.FALSE;
+					default -> null;
+				};
+				if (!java.util.Objects.equals(now.get(glint), expected) || expected == new ItemStack(item).get(glint) && !now.getComponentsPatch().isEmpty())
+					throw new AssertionError("Glint " + choice + " on " + item + ": " + now.getComponentsPatch());
+			}
+		}
 	}
 
 	/** The italic button of the inline name field: a plain custom name is italic, the button turns that off and on again. */

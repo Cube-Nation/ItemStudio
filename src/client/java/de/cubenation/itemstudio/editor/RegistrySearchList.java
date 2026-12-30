@@ -53,6 +53,8 @@ public class RegistrySearchList extends AbstractWidget {
 	private int highlightIdx = 0;
 	private double scrollY = 0;
 	private boolean draggingScrollbar = false;
+	private Component frameLabel;
+	private java.util.function.Function<Entry, Component> marks = e -> null;
 
 	public RegistrySearchList(Font font, int x, int y, int width, int height, List<Entry> entries, Consumer<Entry> onSelect) {
 		super(x, y, width, height, Component.empty());
@@ -60,6 +62,18 @@ public class RegistrySearchList extends AbstractWidget {
 		this.allEntries = entries == null ? List.of() : entries;
 		this.onSelect = onSelect;
 		setFilter("");
+	}
+
+	/** A text at the right end of a row in place of its id, or null for the id; it does not change the order of the rows. */
+	public RegistrySearchList withMarks(java.util.function.Function<Entry, Component> marks) {
+		this.marks = marks;
+		return this;
+	}
+
+	/** A short text such as a count, in a small box centered on the lower frame line like the character counter of a book page. */
+	public RegistrySearchList withFrameLabel(Component label) {
+		this.frameLabel = label;
+		return this;
 	}
 
 	public double getScrollY() {
@@ -219,6 +233,8 @@ public class RegistrySearchList extends AbstractWidget {
 			if (bar >= 0 && e.displayName().startsWith(shortId.substring(0, bar))) shortId = shortId.substring(bar + 1);
 			// real ids always, "eat" beside "Eat" says nothing new
 			boolean showId = e.id().contains(":") ? !shortId.equals(e.displayName()) : !shortId.equalsIgnoreCase(e.displayName());
+			Component mark = marks.apply(e);
+			if (mark != null) showId = false;
 			// the name has priority (up to 60 % of the row); the id gets the rest and is cut with "…" if needed
 			int avail = (x + w - 10) - tx;
 			int nameNeed = Math.min(font.width(e.displayName()), avail * 3 / 5);
@@ -228,12 +244,13 @@ public class RegistrySearchList extends AbstractWidget {
 				idStr = font.width(shortId) <= idMax ? shortId
 					: idMax >= 30 ? font.plainSubstrByWidth(shortId, idMax - font.width("…")) + "…" : "";
 			}
-			int idW = idStr.isEmpty() ? 0 : font.width(idStr);
+			int idW = mark != null ? font.width(mark) : idStr.isEmpty() ? 0 : font.width(idStr);
 			String name = e.displayName();
 			int nameMax = avail - (idW > 0 ? idW + 8 : 0);
 			String nameStr = font.width(name) <= nameMax ? name : font.plainSubstrByWidth(name, nameMax - font.width("…")) + "…";
 			graphics.text(font, nameStr, tx, ry + 5, TEXT_PRIMARY);
-			if (idW > 0) graphics.text(font, idStr, x + w - 8 - idW, ry + 5, TEXT_MUTED);
+			if (mark != null) graphics.text(font, mark, x + w - 8 - idW, ry + 5, TEXT_MUTED);
+			else if (idW > 0) graphics.text(font, idStr, x + w - 8 - idW, ry + 5, TEXT_MUTED);
 		}
 		graphics.disableScissor();
 
@@ -242,6 +259,13 @@ public class RegistrySearchList extends AbstractWidget {
 			int thumbH = Math.max(12, (int) ((double) viewH * viewH / totalH));
 			int thumbY = y + 2 + (int) ((scrollY / maxScroll) * (viewH - thumbH));
 			de.cubenation.itemstudio.ui.ScrollPane.drawBar(graphics, x + w - 5, y + 2, y + h - 2, thumbY, thumbH);
+		}
+		if (frameLabel != null) {
+			// left of the scrollbar
+			int right = x + w - 10, left = right - font.width(frameLabel) - 8, top = y + h - 6;
+			graphics.fill(left, top, right, top + 11, BORDER_COLOR);
+			graphics.fill(left + 1, top + 1, right - 1, top + 10, 0xFF0B1220);
+			graphics.text(font, frameLabel, left + 4, top + 2, TEXT_MUTED);
 		}
 	}
 

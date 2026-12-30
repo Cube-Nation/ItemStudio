@@ -513,6 +513,30 @@ public final class StudioModules {
 	// ------------------------------------------------------------------ tooltip display
 
 	private static final class TooltipDisplayModule implements ComponentEditorModule {
+
+		/**
+		 * The components the game asks tooltip_display about: ItemStack.addDetailsToTooltip and addAttributeTooltips, BundleItem and
+		 * HangingEntityItem (26.3). Hiding any other one does nothing.
+		 */
+		private static final List<DataComponentType<?>> TOOLTIP_LINES = List.of(
+			DataComponents.TROPICAL_FISH_PATTERN, DataComponents.INSTRUMENT, DataComponents.MAP_ID, DataComponents.BEES, DataComponents.CONTAINER_LOOT,
+			DataComponents.CONTAINER, DataComponents.BANNER_PATTERNS, DataComponents.POT_DECORATIONS, DataComponents.WRITTEN_BOOK_CONTENT,
+			DataComponents.CHARGED_PROJECTILES, DataComponents.FIREWORKS, DataComponents.FIREWORK_EXPLOSION, DataComponents.POTION_CONTENTS,
+			DataComponents.JUKEBOX_PLAYABLE, DataComponents.TRIM, DataComponents.STORED_ENCHANTMENTS, DataComponents.ENCHANTMENTS, DataComponents.DYED_COLOR,
+			DataComponents.PROFILE, DataComponents.LORE, DataComponents.SULFUR_CUBE_CONTENT, DataComponents.INTANGIBLE_PROJECTILE, DataComponents.UNBREAKABLE,
+			DataComponents.SIGN_TEXT_FRONT, DataComponents.SIGN_TEXT_BACK, DataComponents.OMINOUS_BOTTLE_AMPLIFIER, DataComponents.SUSPICIOUS_STEW_EFFECTS,
+			DataComponents.BLOCK_STATE, DataComponents.ENTITY_DATA, DataComponents.BLOCK_ENTITY_DATA, DataComponents.CAN_BREAK, DataComponents.CAN_PLACE_ON,
+			DataComponents.DAMAGE, DataComponents.ATTRIBUTE_MODIFIERS, DataComponents.BUNDLE_CONTENTS, DataComponents.PAINTING_VARIANT);
+
+		/** True if the item has the component with something in it: every item has empty enchantments, lore and attributes. */
+		private static boolean hasLine(EditorContext ctx, DataComponentType<?> type) {
+			Object value = ctx.stack().get().get(type);
+			if (value == null) return false;
+			if (value instanceof net.minecraft.util.Unit) return true;
+			String snbt = ComponentCodecHelper.encodeToSnbt(type, value, ctx.registries());
+			return !snbt.equals("{}") && !snbt.equals("[]");
+		}
+
 		private double scroll = 0;
 		private String filter = "";
 
@@ -524,39 +548,45 @@ public final class StudioModules {
 		@Override
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
 			TooltipDisplay cur = ctx.currentValue() instanceof TooltipDisplay td ? td : TooltipDisplay.DEFAULT;
-			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
-			form.toggle("Hide whole tooltip", "Hides the entire tooltip, including the item name.", cur.hideTooltip(), v -> {
-				ctx.commitAndRebuild(new TooltipDisplay(v, new LinkedHashSet<>(cur.hiddenComponents())));
-			});
-			form.heading("Hidden lines (" + cur.hiddenComponents().size() + ") — click to toggle");
+			// one row above the list, so the list gets the room
+			var all = new de.cubenation.itemstudio.ui.CheckLine(ctx.font(), x, y, 18, "Hide whole tooltip", cur.hideTooltip(), "Hides the entire tooltip, including the item name",
+				() -> ctx.commitAndRebuild(new TooltipDisplay(!cur.hideTooltip(), new LinkedHashSet<>(cur.hiddenComponents()))));
+			ctx.addWidget().accept(all);
+			// at the right end and not wider than its hint needs, so it stays apart from the option
+			String hint = "Click a line to hide it, or search…";
+			int searchW = Math.min(width - all.getWidth() - 16, ctx.font().width(hint) + 12);
+			int searchX = x + width - searchW;
 
 			List<RegistrySearchList.Entry> entries = new ArrayList<>();
-			for (DataComponentType<?> t : BuiltInRegistries.DATA_COMPONENT_TYPE) {
-				if (t.isTransient() || t.codec() == null) continue;
+			// the ones this item has first; whether a line is hidden does not move it
+			java.util.Set<String> onItem = new java.util.HashSet<>(), hidden = new java.util.HashSet<>();
+			SequencedSet<DataComponentType<?>> types = new LinkedHashSet<>(TOOLTIP_LINES);
+			types.addAll(cur.hiddenComponents());
+			for (DataComponentType<?> t : types) {
 				String id = ComponentCodecHelper.getComponentId(t);
-				boolean hidden = cur.hiddenComponents().contains(t);
-				entries.add(RegistrySearchList.Entry.ofColor(id, (hidden ? "✓ hidden  " : "") + ComponentCodecHelper.getShortComponentId(t),
-					hidden ? 0xF87171 : 0x334155));
+				if (hasLine(ctx, t)) onItem.add(id);
+				if (cur.hiddenComponents().contains(t)) hidden.add(id);
+				entries.add(RegistrySearchList.Entry.ofColor(id, ComponentCodecHelper.getShortComponentId(t), hidden.contains(id) ? 0xF87171 : 0x334155));
 			}
-			entries.sort((a, b) -> {
-				boolean ha = a.displayName().startsWith("✓");
-				boolean hb = b.displayName().startsWith("✓");
-				return ha != hb ? (ha ? -1 : 1) : a.id().compareTo(b.id());
-			});
+			entries.sort(java.util.Comparator.comparing((RegistrySearchList.Entry entry) -> !onItem.contains(entry.id())).thenComparing(RegistrySearchList.Entry::id));
 
-			RegistrySearchList.SearchEditBox search = new RegistrySearchList.SearchEditBox(ctx.font(), x, form.y(), width, 18, Component.literal("Filter"));
-			search.setHint(Component.literal("Filter components…"));
+			RegistrySearchList.SearchEditBox search = new RegistrySearchList.SearchEditBox(ctx.font(), searchX, y, searchW, 18, Component.literal("Search"));
+			search.setHint(Component.literal(ctx.font().width(hint) <= searchW - 8 ? hint : "Search…"));
 			search.setValue(filter);
-			int listY = form.y() + 22;
+			int listY = y + 22;
+			int listH = Math.max(60, y + height - listY);
+			int count = cur.hiddenComponents().size();
 			RegistrySearchList[] holder = new RegistrySearchList[1];
-			RegistrySearchList list = new RegistrySearchList(ctx.font(), x, listY, width, Math.max(60, y + height - listY), entries, e -> {
+			RegistrySearchList list = new RegistrySearchList(ctx.font(), x, listY, width, listH, entries, e -> {
 				DataComponentType<?> t = BuiltInRegistries.DATA_COMPONENT_TYPE.getValue(Identifier.parse(e.id()));
 				if (t == null) return;
 				scroll = holder[0].getScrollY();
 				SequencedSet<DataComponentType<?>> set = new LinkedHashSet<>(cur.hiddenComponents());
 				if (!set.remove(t)) set.add(t);
 				ctx.commitAndRebuild(new TooltipDisplay(cur.hideTooltip(), set));
-			});
+			}).withMarks(entry -> hidden.contains(entry.id()) ? Component.literal("hidden").withColor(0xF87171)
+				: Component.literal(onItem.contains(entry.id()) ? "on this item" : ""))
+				.withFrameLabel(Component.literal(count + (count == 1 ? " line hidden" : " lines hidden")).withColor(count == 0 ? 0x94A3B8 : 0xF87171));
 			holder[0] = list;
 			list.setFilter(filter);
 			list.withScrollY(scroll);

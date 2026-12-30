@@ -120,28 +120,6 @@ public class StyledButton extends AbstractButton {
 		"....###....",
 	};
 
-	/** Small pixel-art funnel (filter). */
-	public static final String[] ICON_FILTER = {
-		"#########",
-		".#######.",
-		"..#####..",
-		"...###...",
-		"...###...",
-		"...###...",
-		"...##....",
-	};
-
-	/** Small pixel-art cross (close / clear). */
-	public static final String[] ICON_CLOSE = {
-		"#.....#",
-		".#...#.",
-		"..#.#..",
-		"...#...",
-		"..#.#..",
-		".#...#.",
-		"#.....#",
-	};
-
 	/** Draws the given pixel mask ('#' = pixel, one GUI pixel each) centered instead of the label. */
 	public StyledButton withPixelIcon(String[] rows) {
 		this.pixelIcon = rows;

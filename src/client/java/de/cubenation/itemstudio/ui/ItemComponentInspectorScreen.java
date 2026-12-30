@@ -59,9 +59,12 @@ public class ItemComponentInspectorScreen extends Screen {
 	private boolean forceSnbtMode = false;
 
 	private String listSearchQuery = "";
-	/** The list filter is a button next to Custom/All that turns into a filter bar (stays open while it has text). */
-	private boolean listFilterOpen;
 	private String pickerSearchQuery = "";
+	/** Field to type into right away; set by a button, which would take the focus itself after the click. */
+	private EditBox focusAfterClick;
+	private EditBox pickerSearchBox;
+	private StyledButton defaultsBtn;
+	private String defaultsPrefix = "";
 
 	private DataComponentType<?> selectedType = null;
 	private Set<DataComponentType<?>> multiSelectedTypes = new LinkedHashSet<>();
@@ -184,9 +187,9 @@ public class ItemComponentInspectorScreen extends Screen {
 		int contentH = panelH - headerH - footerH - 12;
 
 		listX = panelX + 8;
-		listY = contentY + 48;
+		listY = contentY + 44;
 		listW = leftW - 14;
-		listH = Math.max(40, contentH - 50);
+		listH = Math.max(40, contentH - 46);
 
 		rightX = panelX + leftW + 4;
 		rightY = contentY;
@@ -315,53 +318,39 @@ public class ItemComponentInspectorScreen extends Screen {
 					addPickerOpen = true;
 					pickerScroll = 0;
 					rebuild();
+					// type to search; an older search is selected, so typing replaces it
+					pickerSearchBox.moveCursorToEnd(false);
+					pickerSearchBox.setHighlightPos(0);
+					focusAfterClick = pickerSearchBox;
 				}
 			}));
 
-		int customCount = workingStack.getComponentsPatch().size();
-		int totalCount = countAllComponents();
-		boolean filterBar = listFilterOpen || !listSearchQuery.isEmpty();
+		// Head of the list: search field and a pill that adds the defaults, colored while they are shown
 		int rowY = contentY + 24;
-		int iconW = 20;
-		// Custom/All next to the filter button; the open filter bar takes the whole row
-		if (filterBar) {
-			EditBox listSearch = new EditBox(this.font, listX, rowY, listW - iconW - 2, 18, Component.literal("Filter"));
-			listSearch.setHint(Component.literal(showDefaults ? "Filter all " + totalCount + "…" : "Filter custom " + customCount + "…")
-				.withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
-			listSearch.setValue(listSearchQuery);
-			listSearch.setResponder(q -> {
-				listSearchQuery = q;
-				listScroll = 0;
-				refreshComponentRows();
-			});
-			this.addRenderableWidget(listSearch);
-			if (listFilterOpen && listSearchQuery.isEmpty()) this.setFocused(listSearch);
-			this.addRenderableWidget(new StyledButton(listX + listW - iconW, rowY, iconW, 18, Component.literal("Close filter"), () -> {
-				listFilterOpen = false;
-				listSearchQuery = "";
-				listScroll = 0;
-				rebuild();
-			}).withPixelIcon(StyledButton.ICON_CLOSE).withTooltipText("Clear and close the filter"));
-		} else {
-			Component filterLabel = showDefaults
-				? Component.translatable("ici.filter.all", totalCount)
-				: Component.translatable("ici.filter.custom", customCount);
-			this.addRenderableWidget(
-				new StyledButton(listX, rowY, listW - iconW - 2, 18, filterLabel, () -> {
-					showDefaults = !showDefaults;
-					// remembered for the next inspector
-					ModConfig.get().showDefaultComponentsByDefault = showDefaults;
-					ModConfig.save();
-					listScroll = 0;
-					rebuild();
-				}).setHighlighted(showDefaults)
-					.withTooltipComponent(Component.translatable("ici.settings.show_defaults.tooltip"))
-			);
-			this.addRenderableWidget(new StyledButton(listX + listW - iconW, rowY, iconW, 18, Component.literal("Filter"), () -> {
-				listFilterOpen = true;
-				rebuild();
-			}).withPixelIcon(StyledButton.ICON_FILTER).withTooltipText("Filter the component list by name"));
-		}
+		// the search gives way to the full text, down to the width of its hint; room for the highest count, which changes while editing
+		String most = "+" + countAllComponents() + " defaults";
+		int minSearchW = this.font.width("Search…") + 8;
+		defaultsPrefix = listW - 3 - this.font.width("Show " + most) - 8 < minSearchW ? "" : "Show ";
+		int defaultsW = this.font.width(defaultsPrefix + most) + 8;
+		EditBox listSearch = new EditBox(this.font, listX, rowY, listW - defaultsW - 3, 16, Component.literal("Search"));
+		listSearch.setHint(Component.literal("Search…").withStyle(net.minecraft.ChatFormatting.DARK_GRAY));
+		listSearch.setValue(listSearchQuery);
+		listSearch.setResponder(q -> {
+			listSearchQuery = q;
+			listScroll = 0;
+			refreshComponentRows();
+		});
+		this.addRenderableWidget(listSearch);
+		defaultsBtn = new StyledButton(listX + listW - defaultsW, rowY, defaultsW, 16, defaultsLabel(), () -> {
+			showDefaults = !showDefaults;
+			// remembered for the next inspector
+			ModConfig.get().showDefaultComponentsByDefault = showDefaults;
+			ModConfig.save();
+			listScroll = 0;
+			rebuild();
+		}).setHighlighted(showDefaults).withTooltipText(showDefaults ? "Hide what the item has by default, show only what was changed"
+			: "Also show what the item has by default, not only what was changed");
+		this.addRenderableWidget(defaultsBtn);
 
 		// --- Right Pane Controls ---
 		if (addPickerOpen) {
@@ -848,6 +837,7 @@ public class ItemComponentInspectorScreen extends Screen {
 			pickerEntries = ComponentCatalog.search(pickerSearchQuery);
 		});
 		this.addRenderableWidget(pickerSearch);
+		pickerSearchBox = pickerSearch;
 
 		pickerEntries = ComponentCatalog.search(pickerSearchQuery);
 		pickerListX = rightX + 8;
@@ -867,15 +857,17 @@ public class ItemComponentInspectorScreen extends Screen {
 
 		HolderLookup.Provider registries = getRegistries();
 		DataComponentPatch.SplitResult split = workingStack.getComponentsPatch().split();
-		boolean isRemoved = split.removed().contains(selectedType);
-		boolean isPatched = isRemoved || split.added().has(selectedType);
+		boolean noValue = split.removed().contains(selectedType);
+		// an editor with a choice for "not set" stays usable
+		boolean isRemoved = noValue && !startsUnset(selectedType);
+		boolean isPatched = noValue || split.added().has(selectedType);
 		Object currentVal = isRemoved ? null : workingStack.get(selectedType);
 		boolean hasSpecialized = !isRemoved && EditorModules.hasSpecialized(selectedType, currentVal);
 
 		int btnY = rightY + 32;
 		int snbtW = 50;
 		int rowRight = hasSpecialized ? rightX + rightW - snbtW - 8 - 4 : rightX + rightW - 8;
-		boolean canRemove = !isRemoved;
+		boolean canRemove = !isRemoved && currentVal != null;
 		// the text is only of interest while it is shown; the footer copies the component itself
 		boolean canCopy = !isRemoved && currentVal != null && registries != null && (forceSnbtMode || !hasSpecialized);
 		Component removeLbl = Component.translatable("ici.button.remove");
@@ -989,7 +981,7 @@ public class ItemComponentInspectorScreen extends Screen {
 				.withHelp(setupHelp(setup, missing)));
 			editorBodyY += 22;
 		}
-		editorBodyH = Math.max(60, rightY + rightH - 6 - editorBodyY);
+		editorBodyH = Math.max(60, rightY + rightH - 8 - editorBodyY); // the same gap as at the sides
 
 		if (isRemoved || registries == null) {
 			return;
@@ -1024,7 +1016,7 @@ public class ItemComponentInspectorScreen extends Screen {
 			() -> workingStack
 		);
 		activeModule.build(activeModuleCtx, editorBodyX, editorBodyY - editorScroll, editorBodyW, editorBodyH);
-		// the pane adds 8 px below its content; editors that fill their area already leave 6
+		// the pane adds 8 px below its content; editors that fill their area already leave 8
 		int clamped = editorPane.finish(bottom[0] - 4, editorScroll, v -> {
 			editorScroll = v;
 			rebuild();
@@ -1052,7 +1044,7 @@ public class ItemComponentInspectorScreen extends Screen {
 			if (!present && !related.addable()) continue;
 			String label = (present ? "→ " : "+ ") + id;
 			out.add(new EditorLink(label, label, linkHelp(present ? "→ Switch to " + id : "+ Add " + id, related.why() + (present ? ""
-				: related.type() == DataComponents.CUSTOM_NAME ? "\n> Starts with the current name." : "\n> Starts with a sample value."), null), 0, () -> {
+				: related.type() == DataComponents.CUSTOM_NAME ? "\n> Starts with the current name." : startsUnset(related.type()) ? "" : "\n> Starts with a sample value."), null), 0, () -> {
 				if (present) {
 					selectedType = related.type();
 					forceSnbtMode = false;
@@ -1413,6 +1405,16 @@ public class ItemComponentInspectorScreen extends Screen {
 
 		rows.sort(Comparator.comparingInt((ComponentRow r) -> r.kind().order()).thenComparing(ComponentRow::shortId));
 		visibleRows = rows;
+		if (defaultsBtn != null) defaultsBtn.setMessage(defaultsLabel());
+	}
+
+	private Component defaultsLabel() {
+		return Component.literal(defaultsPrefix + "+" + (countAllComponents() - workingStack.getComponentsPatch().size()) + " defaults");
+	}
+
+	/** True for components whose editor has a choice for "not set", so adding them needs no sample value. */
+	private static boolean startsUnset(DataComponentType<?> type) {
+		return type == DataComponents.ENCHANTMENT_GLINT_OVERRIDE || type == DataComponents.TOOLTIP_STYLE;
 	}
 
 	private void addComponentFromCatalog(ComponentCatalog.Entry entry) {
@@ -1420,7 +1422,6 @@ public class ItemComponentInspectorScreen extends Screen {
 			selectedType = entry.type();
 			addPickerOpen = false;
 			forceSnbtMode = false;
-			showToast(Component.translatable("ici.toast.already_present", entry.shortId()).getString(), false);
 			rebuild();
 			return;
 		}
@@ -1430,7 +1431,13 @@ public class ItemComponentInspectorScreen extends Screen {
 			return;
 		}
 		var parsed = ComponentCodecHelper.decodeFromSnbt(entry.type(), entry.defaultSnbt(), registries);
-		if (parsed.result().isPresent()) {
+		if (startsUnset(entry.type())) {
+			// nothing is chosen yet: the editor opens on "not set"
+			selectedType = entry.type();
+			addPickerOpen = false;
+			forceSnbtMode = false;
+			rebuild();
+		} else if (parsed.result().isPresent()) {
 			// a custom name starts as the name the item shows now, instead of covering it with a sample
 			setTypedComponent(workingStack, entry.type(), entry.type() == DataComponents.CUSTOM_NAME ? workingStack.getHoverName() : parsed.result().get());
 			if (entry.type() == DataComponents.MAX_DAMAGE) {
@@ -1468,14 +1475,17 @@ public class ItemComponentInspectorScreen extends Screen {
 		graphics.fill(panelX + 1, panelY + headerH, panelX + panelW - 1, panelY + headerH + 1, COL_BORDER);
 		renderHeader(graphics, mouseX, mouseY);
 
-		StudioScreen.drawPanel(graphics, listX - 2, listY - 2, listW + 4, listH + 4, COL_BG_PANEL);
+		// the list and its head (search, defaults) share one frame
+		StudioScreen.drawPanel(graphics, listX - 2, listY - 22, listW + 4, listH + 24, COL_BG_PANEL);
+		graphics.fill(listX - 1, listY - 21, listX + listW + 1, listY - 2, 0x880B1120);
+		graphics.fill(listX - 1, listY - 2, listX + listW + 1, listY - 1, COL_BORDER);
 		renderComponentList(graphics, mouseX, mouseY);
 
 		StudioScreen.drawPanel(graphics, rightX, rightY, rightW, rightH, COL_BG_PANEL);
 		if (addPickerOpen) {
 			renderAddPicker(graphics, mouseX, mouseY);
 		} else {
-			renderEditorHeader(graphics);
+			renderEditorHeader(graphics, mouseX, mouseY);
 			if (activeModule != null && activeModuleCtx != null) {
 				editorPane.enableScissor(graphics);
 				activeModule.renderExtras(graphics, activeModuleCtx, editorBodyX, editorBodyY - editorScroll, editorBodyW, editorBodyH, mouseX, mouseY);
@@ -1575,7 +1585,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		listScroll = Math.max(0, Math.min(listScroll, maxScroll));
 
 		if (visibleRows.isEmpty()) {
-			graphics.centeredText(this.font, Component.translatable("ici.list.empty"), listX + listW / 2, listY + 18, COL_MUTED);
+			graphics.centeredText(this.font, listSearchQuery.isBlank() ? Component.translatable("ici.list.empty") : Component.literal("Nothing found"), listX + listW / 2, listY + 18, COL_MUTED);
 		} else {
 			int y = listY - (int) listScroll;
 			for (ComponentRow row : visibleRows) {
@@ -1637,7 +1647,7 @@ public class ItemComponentInspectorScreen extends Screen {
 	}
 
 	/** A 9x9 checkbox; the check mark is drawn in pixels because the font's one looks thin. */
-	private static void drawCheckbox(GuiGraphicsExtractor g, int x, int y, boolean checked, boolean hovered) {
+	static void drawCheckbox(GuiGraphicsExtractor g, int x, int y, boolean checked, boolean hovered) {
 		StudioScreen.drawPanel(g, x, y, 9, 9, checked ? COL_BLUE : 0xFF0B1120, hovered ? COL_TEXT_PRIMARY : checked ? COL_HEADING : COL_MUTED);
 		if (!checked) return;
 		int[] top = {4, 5, 4, 3, 2};
@@ -1646,7 +1656,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		}
 	}
 
-	private void renderEditorHeader(GuiGraphicsExtractor graphics) {
+	private void renderEditorHeader(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
 		if (selectedType == null) {
 			renderStartPage(graphics);
 			return;
@@ -1658,8 +1668,12 @@ public class ItemComponentInspectorScreen extends Screen {
 
 		graphics.text(this.font, info.id(), rightX + 8, rightY + 6, COL_TEXT_PRIMARY);
 		graphics.text(this.font, trimText(info.description(), rightW - 16), rightX + 8, rightY + 18, COL_MUTED);
+		// a cut description is readable as tooltip
+		if (this.font.width(info.description()) > rightW - 16 && mouseX >= rightX + 8 && mouseX < rightX + rightW - 8 && mouseY >= rightY + 16 && mouseY < rightY + 28) {
+			HelpText.show(graphics, this.font, List.of(), "> " + info.description(), mouseX, mouseY);
+		}
 
-		if (workingStack.getComponentsPatch().split().removed().contains(selectedType)) {
+		if (!startsUnset(selectedType) && workingStack.getComponentsPatch().split().removed().contains(selectedType)) {
 			graphics.text(this.font, Component.translatable("ici.editor.removed_title"), rightX + 8, rightY + 66, COL_ERROR);
 			graphics.text(this.font, Component.translatable("ici.editor.removed_hint"), rightX + 8, rightY + 80, COL_MUTED);
 		}
@@ -1714,6 +1728,7 @@ public class ItemComponentInspectorScreen extends Screen {
 				for (int i = 0; i < Math.min(2, lines.size()); i++) {
 					graphics.text(this.font, lines.get(i), pickerListX + 4, y + 16 + i * 10, COL_MUTED);
 				}
+				if (hovered && lines.size() > 2) HelpText.show(graphics, this.font, List.of(), "> " + entry.description(), mouseX, mouseY);
 			}
 			y += PICKER_ROW_H;
 		}
@@ -1825,7 +1840,10 @@ public class ItemComponentInspectorScreen extends Screen {
 			}
 		}
 
-		return super.mouseClicked(event, doubleClick);
+		focusAfterClick = null;
+		boolean handled = super.mouseClicked(event, doubleClick);
+		if (focusAfterClick != null) this.setFocused(focusAfterClick);
+		return handled;
 	}
 
 	@Override
