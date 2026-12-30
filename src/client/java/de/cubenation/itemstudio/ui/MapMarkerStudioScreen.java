@@ -78,6 +78,11 @@ public class MapMarkerStudioScreen extends StudioScreen {
 	}
 
 	@Override
+	protected MapDecorations result() {
+		return new MapDecorations(new LinkedHashMap<>(markers));
+	}
+
+	@Override
 	protected void init() {
 		this.clearWidgets();
 		pendingInit = false;
@@ -85,8 +90,8 @@ public class MapMarkerStudioScreen extends StudioScreen {
 		layoutPanel();
 		splitColumns(share(0.32, 170, 230));
 		addSaveAndCancel("Write the markers back to the item", () -> {
-			onSave.accept(new MapDecorations(new LinkedHashMap<>(markers)));
-			onClose();
+			onSave.accept(result());
+			close();
 		});
 
 		// the canvas first: the left side's buttons act through it

@@ -90,11 +90,20 @@ public class FireworksStudioScreen extends StudioScreen {
 
 	private void save() {
 		if (rocketMode && onSaveRocket != null) {
-			onSaveRocket.accept(new Fireworks(flight, List.copyOf(explosions)));
+			onSaveRocket.accept(rocket());
 		} else if (onSaveStar != null && !explosions.isEmpty()) {
 			onSaveStar.accept(explosions.getFirst());
 		}
-		onClose();
+		close();
+	}
+
+	private Fireworks rocket() {
+		return new Fireworks(flight, List.copyOf(explosions));
+	}
+
+	@Override
+	protected Object result() {
+		return rocketMode ? rocket() : List.copyOf(explosions);
 	}
 
 	// ---------------------------------------------------------------- left pane (rocket only)

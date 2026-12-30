@@ -148,13 +148,18 @@ public class EntityDataStudioScreen extends EntityPreviewStudio {
 	}
 
 	@Override
+	protected Object result() {
+		return List.of(type, EntityFields.clean(typePath, data));
+	}
+
+	@Override
 	protected void init() {
 		this.clearWidgets();
 		previewDirty = true;
 		layoutPanel();
 		addSaveAndCancel("Write the entity data back to the item", () -> {
 			onSave.accept(type, EntityFields.clean(typePath, data));
-			onClose();
+			close();
 		});
 		int nbtW = 56;
 		int nbtX = panelX + panelW - 70 - 98 - nbtW - 4;

@@ -279,6 +279,7 @@ public class TextStudioScreen extends Screen {
 	private int swatchStartX = -1, swatchStartY = -1, swatchSize = 11, swatchStep = 12;
 	private final List<Integer> row1Dividers = new ArrayList<>();
 
+	private final Unsaved unsaved = new Unsaved(() -> null);
 	private String toastMessage = null;
 	private long toastUntilMs = 0;
 
@@ -316,7 +317,8 @@ public class TextStudioScreen extends Screen {
 
 	/** Set while editing a book: pages can be turned here, and Apply writes every changed one. */
 	private BookPages pages;
-	private long discardUntilMs;
+	/** The text as it was opened or last copied, null before it is shown. */
+	private String savedText;
 
 	/** Opens a page of a book. */
 	static TextStudioScreen forBook(Screen parent, TextCapabilities capabilities, BookPages pages) {
@@ -768,8 +770,8 @@ public class TextStudioScreen extends Screen {
 		this.addRenderableWidget(redoBtn);
 
 		this.addRenderableWidget(
-			new StyledButton(closeX, y, closeW, h, closeLbl, this::onClose)
-				.withTooltipText(onApplyToItem != null ? (pages != null ? "Discard the changes of all pages and go back (Esc)" : "Discard and go back (Esc)") : "Close Text Studio (Esc)")
+			new Unsaved.CancelButton(closeX, y, closeW, h, closeLbl,
+				onApplyToItem != null ? (pages != null ? "Discard the changes of all pages and go back (Esc)" : "Discard and go back (Esc)") : "Close Text Studio (Esc)", this::onClose, unsaved)
 		);
 		if (onApplyExport != null) {
 			this.addRenderableWidget(
@@ -1092,6 +1094,7 @@ public class TextStudioScreen extends Screen {
 				String out = computeCurrentExportString();
 				if (this.minecraft != null) {
 					this.minecraft.keyboardHandler.setClipboard(out);
+					savedText = doc.toMiniMessage();
 					showToast("Copied " + formatName(exportFormatIdx) + " (" + out.length() + " chars)!");
 				}
 			}, COL_OK).withTooltipText("Copy the " + formatName(exportFormatIdx) + " output to the clipboard")
@@ -2452,6 +2455,7 @@ public class TextStudioScreen extends Screen {
 			? ComponentCodecHelper.encodeToCompactJson(DataComponents.CUSTOM_NAME, comp, registries)
 			: ComponentCodecHelper.encodeToSnbt(DataComponents.CUSTOM_NAME, comp, registries);
 		this.minecraft.keyboardHandler.setClipboard(prefix + encoded);
+		savedText = doc.toMiniMessage();
 		showToast(prefix.isEmpty() ? "Copied to clipboard!" : "Copied " + prefix.trim() + " to clipboard!");
 	}
 
@@ -3586,6 +3590,12 @@ public class TextStudioScreen extends Screen {
 	}
 
 	@Override
+	public void added() {
+		super.added();
+		if (savedText == null) savedText = doc.toMiniMessage();
+	}
+
+	@Override
 	public void removed() {
 		this.minecraft.textInputManager().stopTextInput(this);
 		super.removed();
@@ -3625,14 +3635,10 @@ public class TextStudioScreen extends Screen {
 
 	@Override
 	public void onClose() {
-		// one slip should not throw away the work on several pages
-		int others = pages == null ? 0 : pages.changedElsewhere();
-		if (others > 0 && System.currentTimeMillis() > discardUntilMs) {
-			discardUntilMs = System.currentTimeMillis() + 3000;
-			showToast("Again to discard changes on " + others + (others == 1 ? " other page" : " other pages"));
-			return;
-		}
-		this.minecraft.gui.setScreen(this.parent);
+		int changedPages = pages == null ? 0 : pages.changed();
+		boolean changed = pages == null ? savedText != null && !doc.toMiniMessage().equals(savedText) : changedPages > 0;
+		if (unsaved.mayClose(changed, changedPages > 1 ? "Your changes on " + changedPages + " pages are not saved yet."
+			: onApplyToItem != null ? "Your changes here are not saved yet." : "The text was not copied since the last change.")) this.minecraft.gui.setScreen(this.parent);
 	}
 
 	@Override

@@ -1046,7 +1046,17 @@ public class ScreenshotTest implements FabricClientGameTest {
 		context.runOnClient(mc -> mc.gui.toastManager().clear()); // e.g. "New Recipe(s) Unlocked"
 		context.takeScreenshot(TestScreenshotOptions.of(name).disableCounterPrefix()
 			.withSize(p.width(), p.height()).withDestinationDir(dir));
-		context.runOnClient(mc -> mc.gui.setScreen(null));
+		context.runOnClient(mc -> {
+			// only looked at: Cancel must not ask about changes
+			if (mc.gui.screen() instanceof de.cubenation.itemstudio.ui.StudioScreen || mc.gui.screen() instanceof de.cubenation.itemstudio.ui.SlotScreen) {
+				Screen open = mc.gui.screen();
+				open.onClose();
+				if (mc.gui.screen() == open && !name.equals("egg_transform")) { // that one types a value itself
+					System.out.println("[discard-test] PROBLEM: " + name + " asks without a change");
+				}
+			}
+			mc.gui.setScreen(null);
+		});
 		context.waitTick();
 	}
 

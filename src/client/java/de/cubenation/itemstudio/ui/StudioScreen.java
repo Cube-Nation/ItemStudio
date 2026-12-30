@@ -83,8 +83,7 @@ public abstract class StudioScreen extends Screen {
 
 	/** Same with other texts, e.g. "Apply". */
 	protected StyledButton addSaveAndCancel(String label, String saveTooltip, String cancelTooltip, Runnable save) {
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose)
-			.withTooltipText(cancelTooltip));
+		this.addRenderableWidget(new Unsaved.CancelButton(panelX + panelW - 70, panelY + 8, 62, 18, Component.literal("Cancel"), cancelTooltip, this::onClose, unsaved));
 		return this.addRenderableWidget(new StyledButton(panelX + panelW - 70 - 98, panelY + 8, 92, 18, Component.literal(label),
 			save, COL_GREEN).withTooltipText(saveTooltip));
 	}
@@ -261,8 +260,27 @@ public abstract class StudioScreen extends Screen {
 		return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
 	}
 
+	protected final Unsaved unsaved = new Unsaved(this::result);
+
+	/** What Save would write, as a copy; Cancel and Escape ask if it changed since the studio was opened. Null: they never ask. */
+	protected Object result() {
+		return null;
+	}
+
+	@Override
+	public void added() {
+		super.added();
+		unsaved.opened();
+	}
+
+	/** Cancel and Escape; after saving call {@link #close}. */
 	@Override
 	public void onClose() {
+		if (unsaved.mayClose()) close();
+	}
+
+	/** Back to the parent without a question. */
+	protected void close() {
 		Minecraft.getInstance().gui.setScreen(parent);
 	}
 }

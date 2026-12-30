@@ -82,6 +82,11 @@ public class ItemSlotScreen extends SlotScreen {
 	}
 
 	@Override
+	protected Object result() {
+		return stack.copy();
+	}
+
+	@Override
 	protected void save() {
 		if (stack.isEmpty() && !allowEmpty) return;
 		onSave.accept(stack.copy());

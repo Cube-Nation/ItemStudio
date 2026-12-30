@@ -70,6 +70,11 @@ public class EquipmentScreen extends SlotScreen {
 	}
 
 	@Override
+	protected Object result() {
+		return edit.data().copy();
+	}
+
+	@Override
 	protected void save() {
 		onDone.accept(edit.data());
 	}

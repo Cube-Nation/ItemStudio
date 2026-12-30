@@ -137,11 +137,20 @@ public class ConsumableStudioScreen extends StudioScreen {
 
 	private void save() {
 		if (consumableMode && onSaveConsumable != null) {
-			onSaveConsumable.accept(new Consumable(seconds, animation, sound, particles, List.copyOf(effects)));
+			onSaveConsumable.accept(consumable());
 		} else if (onSaveEffects != null) {
 			onSaveEffects.accept(List.copyOf(effects));
 		}
-		onClose();
+		close();
+	}
+
+	private Consumable consumable() {
+		return new Consumable(seconds, animation, sound, particles, List.copyOf(effects));
+	}
+
+	@Override
+	protected Object result() {
+		return consumableMode ? consumable() : List.copyOf(effects);
 	}
 
 	// ---------------------------------------------------------------- left pane

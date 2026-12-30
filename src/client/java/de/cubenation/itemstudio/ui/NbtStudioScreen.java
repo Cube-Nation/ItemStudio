@@ -270,6 +270,11 @@ public class NbtStudioScreen extends StudioScreen {
 	// ---------------------------------------------------------------- layout
 
 	@Override
+	protected CompoundTag result() {
+		return rootTag.copy();
+	}
+
+	@Override
 	protected void init() {
 		this.clearWidgets();
 		rebuildTree();
@@ -277,8 +282,8 @@ public class NbtStudioScreen extends StudioScreen {
 		layoutPanel();
 		splitColumns(share(0.36, 150, 280));
 		addSaveAndCancel("Write the NBT back to the item", () -> {
-			if (onSave != null) onSave.accept(rootTag.copy());
-			this.onClose();
+			if (onSave != null) onSave.accept(result());
+			close();
 		});
 
 		EditBox searchBox = new EditBox(this.font, leftX + 6, leftY + 6, leftW - 12, 17, Component.literal("Search"));

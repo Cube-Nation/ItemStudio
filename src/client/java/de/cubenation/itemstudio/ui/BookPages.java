@@ -71,10 +71,10 @@ final class BookPages {
 		return page.doc;
 	}
 
-	/** Changed pages other than the open one. */
-	int changedElsewhere() {
+	/** Number of changed pages. */
+	int changed() {
 		int n = 0;
-		for (int i = 0; i < pages.size(); i++) if (i != index && pages.get(i).changed()) n++;
+		for (int i = 0; i < pages.size(); i++) if (pages.get(i).changed()) n++;
 		return n;
 	}
 

@@ -174,8 +174,8 @@ public abstract class SlotScreen extends Screen {
 
 		int right = panelX + panelW - 8;
 		if (hasCancel()) {
-			this.addRenderableWidget(new StyledButton(right - 58, panelY + 7, 58, 18, Component.literal("Cancel"), this::onClose)
-				.withTooltipText("Discard the changes made here"));
+			this.addRenderableWidget(new Unsaved.CancelButton(right - 58, panelY + 7, 58, 18, Component.literal("Cancel"), "Discard the changes made here",
+				this::onClose, unsaved));
 			right -= 58 + 4;
 		}
 		int saveW = Math.max(54, this.font.width(saveLabel()) + 16);
@@ -183,7 +183,7 @@ public abstract class SlotScreen extends Screen {
 			// an item still on the cursor goes back first, so Save never loses it
 			if (!board.returnCarried()) return;
 			save();
-			onClose();
+			close();
 		}, 0xFF22C55E).withTooltipText(hasCancel() ? "Keep the changes" : "Close"));
 		helpButton = this.addRenderableWidget(new StyledButton(right - saveW - 22, panelY + 7, 18, 18, Component.literal("Controls"), () -> { }).asControlsIcon());
 
@@ -324,8 +324,27 @@ public abstract class SlotScreen extends Screen {
 		}
 	}
 
+	protected final Unsaved unsaved = new Unsaved(this::result);
+
+	/** What Save would write, as a copy; Cancel and Escape ask if it changed since the studio was opened. Null: they never ask. */
+	protected Object result() {
+		return null;
+	}
+
+	@Override
+	public void added() {
+		super.added();
+		unsaved.opened();
+	}
+
+	/** Cancel and Escape; after saving call {@link #close}. */
 	@Override
 	public void onClose() {
+		if (unsaved.mayClose()) close();
+	}
+
+	/** Back to the parent without a question. */
+	protected void close() {
 		Minecraft.getInstance().gui.setScreen(parent);
 	}
 

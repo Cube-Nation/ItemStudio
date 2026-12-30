@@ -105,6 +105,7 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 - Klick auf die Item-ID im Kopf des Inspectors wechselt das Item (`ItemComponentInspectorScreen.withItem`: geänderte Komponenten bleiben, der Rest kommt vom neuen Item; in Survival mit OP über `set_item`).
 - Der Item-Inspector hat einen verschachtelten Modus („Save to parent“), um Items in Containern, Bundles usw. komplett zu bearbeiten.
 - Neue gemeinsame Bausteine: `FormBuilder` (Beschriftung + Tooltip + Validierung je Feld), `PickerScreen`/Dropdown mit Suche, `Choices` (Enums, Registries, Tags).
+- Cancel und Escape fragen in jedem Studio, im Inspektor und in Text Studio nach, wenn etwas geändert wurde (`Unsaved`: der Knopf wird 4 Sekunden zu „Discard?“, noch einmal drücken verwirft): Studios liefern dafür `result()`, nach dem Speichern `close()` statt `onClose()`.
 
 ## Quick Setup (Startseite im Inspector, Tab „✦ Quick Setup“ oben links neben „+ Add Component“)
 

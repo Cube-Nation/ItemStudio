@@ -70,15 +70,20 @@ public class EquippableStudioScreen extends StudioScreen {
 	}
 
 	@Override
+	protected Equippable result() {
+		return new Equippable(slot, equipSound, assetId, cameraOverlay, allowedEntities, dispensable, swappable,
+			damageOnHurt, equipOnInteract, canBeSheared, shearingSound);
+	}
+
+	@Override
 	protected void init() {
 		this.clearWidgets();
 		layoutPanel();
 		splitColumns((panelW - 24) / 2);
 		rightW = leftW;
 		addSaveAndCancel("Write the changes back to the item", () -> {
-			onSave.accept(new Equippable(slot, equipSound, assetId, cameraOverlay, allowedEntities, dispensable, swappable,
-				damageOnHurt, equipOnInteract, canBeSheared, shearingSound));
-			onClose();
+			onSave.accept(result());
+			close();
 		});
 
 		looks.build(leftX, leftY, leftW, leftH, null, this::buildLooks);

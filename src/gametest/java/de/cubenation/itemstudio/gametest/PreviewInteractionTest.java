@@ -33,13 +33,14 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		boolean refused = ScreenshotTest.wantedCheck("refused");
 		boolean book = ScreenshotTest.wantedCheck("book_pages");
 		boolean rename = ScreenshotTest.wantedCheck("rename");
+		boolean discard = ScreenshotTest.wantedCheck("discard");
 		boolean setups = ScreenshotTest.wantedCheck("setups");
 		boolean defaults = ScreenshotTest.wantedCheck("defaults");
 		boolean inspectKey = ScreenshotTest.wantedCheck("inspect_key");
 		boolean links = ScreenshotTest.wantedCheck("link_tooltip");
 		boolean trims = ScreenshotTest.wantedCheck("trim_");
 		boolean mobPicker = ScreenshotTest.wantedCheck("mob_picker");
-		if (!mobPicker && !trims && !links && !inspectKey && !defaults && !setups && !rename && !book && !preview && !slots && !search && !library && !refused && !pose && !color) return;
+		if (!discard && !mobPicker && !trims && !links && !inspectKey && !defaults && !setups && !rename && !book && !preview && !slots && !search && !library && !refused && !pose && !color) return;
 		try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(ui -> ui.setAllowCommands(true)).create()) {
 			world.getServer().runCommand("gamemode creative @a");
 			context.waitFor(mc -> mc.player != null);
@@ -69,6 +70,7 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 				checkColorPicker(context, 0, 0x400000, 0xFF0000);
 				checkColorPicker(context, 1, 0x004000, 0xFF4000);
 			}
+			if (discard) checkDiscard(context);
 			if (book) checkBookPages(context);
 			if (setups) context.runOnClient(mc -> SetupsTest.run(mc.level.registryAccess()));
 			if (defaults) DefaultsTest.run(context);
@@ -320,6 +322,52 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		if (picked[0] != want) throw new AssertionError("The color popup gave " + Integer.toHexString(picked[0]) + " instead of " + Integer.toHexString(want));
 	}
 
+	private static boolean asks(ClientGameTestContext context) {
+		return context.computeOnClient(mc -> mc.gui.screen() != null && mc.gui.screen().children().stream().anyMatch(w ->
+			w instanceof net.minecraft.client.gui.components.AbstractWidget b && java.util.List.of("Discard?", "Sure?").contains(b.getMessage().getString())));
+	}
+
+	/** Escape and Cancel in a studio: without a change it closes, with one it asks; Save never asks. */
+	static void checkDiscard(ClientGameTestContext context) {
+		int[] saved = {0};
+		for (String step : java.util.List.of("unchanged", "keep", "discard", "save")) {
+			context.runOnClient(mc -> mc.gui.setScreen(new de.cubenation.itemstudio.ui.ToolStudioScreen(null, mc.level.registryAccess(),
+				Items.IRON_PICKAXE.getDefaultInstance().get(net.minecraft.core.component.DataComponents.TOOL), t -> saved[0]++)));
+			context.waitTicks(2);
+			if (!step.equals("unchanged")) context.runOnClient(mc -> {
+				try {
+					var f = mc.gui.screen().getClass().getDeclaredField("damagePerBlock");
+					f.setAccessible(true);
+					f.setInt(mc.gui.screen(), 7);
+				} catch (ReflectiveOperationException e) {
+					throw new AssertionError(e);
+				}
+			});
+			if (step.equals("save")) {
+				clickButton(context, "Save");
+			} else {
+				if (step.equals("discard")) clickButton(context, "Cancel");
+				else context.getInput().pressKey(InputConstants.KEY_ESCAPE);
+				context.waitTicks(2);
+				if (asks(context) == step.equals("unchanged")) throw new AssertionError(step + ": question " + asks(context));
+			}
+			if (step.equals("keep")) {
+				context.takeScreenshot("discard_question");
+				context.waitTicks(90);
+				if (asks(context) || !context.computeOnClient(mc -> mc.gui.screen() instanceof de.cubenation.itemstudio.ui.ToolStudioScreen s && (int) get(s, "damagePerBlock") == 7)) {
+					throw new AssertionError("The question did not go away by itself");
+				}
+				continue;
+			}
+			// the same place again
+			if (step.equals("discard")) context.getInput().pressMouse(LEFT);
+			context.waitTicks(2);
+			if (context.computeOnClient(mc -> mc.gui.screen() != null)) throw new AssertionError(step + ": the studio is still open");
+		}
+		if (saved[0] != 1) throw new AssertionError("saved " + saved[0] + " times");
+		System.out.println("[discard-test] passed");
+	}
+
 	/** Text Studio on a book: turn the page, type, add a page, turn back, Apply; unchanged pages stay the same objects. */
 	private static void checkBookPages(ClientGameTestContext context) {
 		var pages = java.util.List.of(page("\n\nOne"), page("Two"), page("Three"));
@@ -347,9 +395,7 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		context.waitTick();
 		context.getInput().pressKey(InputConstants.KEY_ESCAPE);
 		context.waitTick();
-		if (!context.computeOnClient(mc -> mc.gui.screen() instanceof de.cubenation.itemstudio.ui.TextStudioScreen)) {
-			throw new AssertionError("Escape threw away the changes of several pages at once");
-		}
+		if (!asks(context)) throw new AssertionError("Escape threw away the changes of several pages at once");
 		clickButton(context, "◀");
 		clickButton(context, "Apply");
 		context.runOnClient(mc -> {

@@ -81,6 +81,7 @@ public class ItemComponentInspectorScreen extends Screen {
 	private double listScroll = 0;
 	private double pickerScroll = 0;
 
+	private final Unsaved unsaved = new Unsaved(() -> null);
 	private String toastMessage = null;
 	private boolean toastIsError = false;
 	private long toastUntilMs = 0;
@@ -1189,7 +1190,6 @@ public class ItemComponentInspectorScreen extends Screen {
 				if (res.success()) {
 					// The applied state is the new baseline: Apply/Reset turn inactive and closing no longer warns.
 					originalStack = workingStack.copy();
-					confirmCloseUntilMs = 0L;
 					updateDirtyButtons();
 					if (ModConfig.get().closeAfterApply) {
 						this.onClose();
@@ -1319,8 +1319,8 @@ public class ItemComponentInspectorScreen extends Screen {
 		).withTooltipText("Save this item in a folder of the library"));
 
 		this.addRenderableWidget(
-			new StyledButton(panelX + panelW - 8 - CLOSE_W, panelY + 13, CLOSE_W, 18, Component.translatable("ici.button.close"), this::onClose)
-				.withTooltipComponent(Component.translatable("ici.button.close.tooltip"))
+			new Unsaved.CancelButton(panelX + panelW - 8 - CLOSE_W, panelY + 13, CLOSE_W, 18, Component.translatable("ici.button.close"),
+				Component.translatable("ici.button.close.tooltip").getString(), this::onClose, unsaved)
 		);
 	}
 
@@ -1999,16 +1999,9 @@ public class ItemComponentInspectorScreen extends Screen {
 		ScrollPane.drawBar(graphics, x, y, y + h, scroll, maxScroll);
 	}
 
-	private long confirmCloseUntilMs = 0L;
-
 	@Override
 	public void onClose() {
-		if (hasUnsavedChanges() && System.currentTimeMillis() > confirmCloseUntilMs) {
-			confirmCloseUntilMs = System.currentTimeMillis() + 4000L;
-			showToast("Unsaved changes: press Esc or Close again to discard them.", true);
-			return;
-		}
-		this.minecraft.gui.setScreen(this.parent);
+		if (unsaved.mayClose(hasUnsavedChanges(), "The item has changes that are not applied yet.")) this.minecraft.gui.setScreen(this.parent);
 	}
 
 	@Override

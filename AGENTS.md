@@ -31,6 +31,7 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
   lists with selection and "×"; popups over another screen extend `PopupScreen`. Colors come from `StudioColors` (static
   import); only define a color in a screen if nothing else uses it.
 - **Consistent buttons:** primary action and Cancel/Close top right in every screen.
+- **Cancel and Escape ask before changes are lost** (`Unsaved`: the button turns into "Discard?", a second press closes): a studio returns in `result()` what Save writes and calls `close()` after saving, not `onClose()`.
 - **Item stacks always go through slots:** `SlotScreen`/`SlotBoard` (inventory-style controls, inventory and search
   palette) for several stacks, `FormBuilder.item(...)` for a single one. No item dropdowns for stacks.
 - **Tooltips:** no "Click: …" line on something that only reacts to a click, just say what it does. Only list the click together with
@@ -57,6 +58,7 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 ./gradlew.bat runClientGameTest -Pshots=pose      # Pose Studio: dragging body parts and rings on the 3D model (PoseTest)
 ./gradlew.bat runClientGameTest -Pshots=book_pages # book pages in Text Studio: turning, adding, Escape, Apply
 ./gradlew.bat runClientGameTest -Pshots=rename  # Rename as custom name or item name, inline name field keeps formatting
+./gradlew.bat runClientGameTest -Pshots=discard  # Cancel and Escape ask before changes are lost; every studio in a screenshot is also checked not to ask without a change
 ./gradlew.bat runClientGameTest -Pshots=inspect_key  # the inspect key in the world: a tap opens, a shortcut such as I + R does not
 ./gradlew.bat runClientGameTest -Pshots=link_tooltip  # tooltips of the links between components and setups, a long editor scrolls inside its area
 ./gradlew.bat runClientGameTest -Pshots=setups  # Quick Setups (SetupsTest): applied without a change they must leave every item as it is

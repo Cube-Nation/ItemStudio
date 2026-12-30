@@ -85,6 +85,11 @@ public class PotionStudioScreen extends StudioScreen {
 	}
 
 	@Override
+	protected PotionContents result() {
+		return current();
+	}
+
+	@Override
 	protected void init() {
 		this.clearWidgets();
 		layoutPanel();
@@ -96,9 +101,9 @@ public class PotionStudioScreen extends StudioScreen {
 
 		addSaveAndCancel("Write the potion contents back to the item", () -> {
 			if (onSave != null) {
-				onSave.accept(current());
+				onSave.accept(result());
 			}
-			onClose();
+			close();
 		});
 
 		buildLeftPane();

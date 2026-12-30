@@ -77,14 +77,19 @@ public class KineticWeaponStudioScreen extends StudioScreen {
 	}
 
 	@Override
+	protected KineticWeapon result() {
+		return build();
+	}
+
+	@Override
 	protected void init() {
 		this.clearWidgets();
 		layoutPanel();
 		splitColumns((panelW - 24) / 2);
 		rightW = leftW;
 		addSaveAndCancel("Write the changes back to the item", () -> {
-			onSave.accept(build());
-			onClose();
+			onSave.accept(result());
+			close();
 		});
 		general.build(leftX, leftY, leftW, leftH, null, this::buildGeneral);
 		condition.build(rightX, rightY, rightW, rightH, condTab, this::buildCondition);

@@ -226,6 +226,11 @@ public class AttributeStudioScreen extends StudioScreen {
 	// ---------------------------------------------------------------- layout
 
 	@Override
+	protected ItemAttributeModifiers result() {
+		return new ItemAttributeModifiers(List.copyOf(entries));
+	}
+
+	@Override
 	protected void init() {
 		this.clearWidgets();
 		if (idDraftFor != selected) {
@@ -236,9 +241,9 @@ public class AttributeStudioScreen extends StudioScreen {
 		splitColumns(share(0.38, 170, 270));
 		addSaveAndCancel("Write all modifiers back to the item", () -> {
 			if (onSave != null) {
-				onSave.accept(new ItemAttributeModifiers(List.copyOf(entries)));
+				onSave.accept(result());
 			}
-			onClose();
+			close();
 		});
 
 		buildLeftPane();

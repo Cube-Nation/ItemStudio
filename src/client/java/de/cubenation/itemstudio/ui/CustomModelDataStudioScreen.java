@@ -80,14 +80,19 @@ public class CustomModelDataStudioScreen extends StudioScreen {
 	}
 
 	@Override
+	protected CustomModelData result() {
+		return new CustomModelData(List.copyOf(floats), List.copyOf(flags), List.copyOf(strings), List.copyOf(colors));
+	}
+
+	@Override
 	protected void init() {
 		this.clearWidgets();
 		layoutPanel();
 		paneX = panelX + 8;
 		paneW = panelW - 16;
 		addSaveAndCancel("Write the changes back to the item", () -> {
-			onSave.accept(new CustomModelData(List.copyOf(floats), List.copyOf(flags), List.copyOf(strings), List.copyOf(colors)));
-			onClose();
+			onSave.accept(result());
+			close();
 		});
 
 		// tab bar

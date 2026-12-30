@@ -81,13 +81,18 @@ public class BlocksAttacksStudioScreen extends StudioScreen {
 	}
 
 	@Override
+	protected BlocksAttacks result() {
+		return build();
+	}
+
+	@Override
 	protected void init() {
 		this.clearWidgets();
 		layoutPanel();
 		splitColumns(share(0.46, 200, 320));
 		addSaveAndCancel("Write the changes back to the item", () -> {
-			onSave.accept(build());
-			onClose();
+			onSave.accept(result());
+			close();
 		});
 
 		addTabs();

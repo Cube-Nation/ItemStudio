@@ -66,6 +66,13 @@ public class ItemSetupScreen extends StudioScreen {
 	}
 
 	@Override
+	protected Object result() {
+		ItemStack result = base.copy();
+		setup.apply(result, registries);
+		return result;
+	}
+
+	@Override
 	protected void init() {
 		this.clearWidgets();
 		layoutPanel();

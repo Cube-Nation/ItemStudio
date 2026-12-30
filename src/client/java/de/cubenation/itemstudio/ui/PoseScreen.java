@@ -81,19 +81,24 @@ public class PoseScreen extends EntityPreviewStudio {
 	}
 
 	@Override
+	protected Object result() {
+		return List.of(EntityFields.poseTag(pose), showArms);
+	}
+
+	@Override
 	protected void init() {
 		this.clearWidgets();
 		previewDirty = true;
 		layoutPanel();
 		int right = panelX + panelW - 8;
-		this.addRenderableWidget(new StyledButton(right - 62, panelY + 8, 62, 18, Component.literal("Cancel"), this::onClose)
-			.withTooltipText("Discard the pose changes"));
+		this.addRenderableWidget(new Unsaved.CancelButton(right - 62, panelY + 8, 62, 18, Component.literal("Cancel"), "Discard the pose changes",
+			this::onClose, unsaved));
 		this.addRenderableWidget(new StyledButton(right - 62 - 68, panelY + 8, 62, 18, Component.literal("Done"), () -> {
 			if (isDefault()) edit.remove("Pose");
 			else edit.put("Pose", EntityFields.poseTag(pose));
 			if (showArms != hadArms) edit.set("ShowArms", ByteTag.valueOf(showArms));
 			onDone.run();
-			onClose();
+			close();
 		}, 0xFF22C55E).withTooltipText("Keep this pose"));
 
 		previewW = Math.max(90, Math.min(300, (panelW - 16) * (panelW < 500 ? 8 : 9) / 20));

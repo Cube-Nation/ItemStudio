@@ -174,13 +174,18 @@ public class EnchantmentStudioScreen extends StudioScreen {
 	// ---------------------------------------------------------------- layout
 
 	@Override
+	protected ItemEnchantments result() {
+		return buildResult();
+	}
+
+	@Override
 	protected void init() {
 		this.clearWidgets();
 		layoutPanel();
 		splitColumns(share(0.38, 170, 260));
 		addSaveAndCancel("Write the enchantments back to the item", () -> {
-			if (onSave != null) onSave.accept(buildResult());
-			onClose();
+			if (onSave != null) onSave.accept(result());
+			close();
 		});
 
 		buildLeftPane();

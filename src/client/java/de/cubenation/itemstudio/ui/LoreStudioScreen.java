@@ -71,16 +71,21 @@ public class LoreStudioScreen extends StudioScreen {
 	}
 
 	@Override
+	protected ItemLore result() {
+		return new ItemLore(List.copyOf(lines));
+	}
+
+	@Override
 	protected void init() {
 		this.clearWidgets();
 		layoutPanel();
 		if (selectedIdx >= lines.size()) selectedIdx = lines.size() - 1;
 
-		this.addRenderableWidget(new StyledButton(panelX + panelW - 70, panelY + 6, 62, 18, Component.literal("Cancel"), this::onClose)
-			.withTooltipText("Discard all changes made in this studio"));
+		this.addRenderableWidget(new Unsaved.CancelButton(panelX + panelW - 70, panelY + 6, 62, 18, Component.literal("Cancel"),
+			"Discard all changes made in this studio", this::onClose, unsaved));
 		this.addRenderableWidget(new StyledButton(panelX + panelW - 70 - 98, panelY + 6, 92, 18, Component.literal("Save & Close"), () -> {
-			if (onSave != null) onSave.accept(new ItemLore(List.copyOf(lines)));
-			this.onClose();
+			if (onSave != null) onSave.accept(result());
+			close();
 		}, COL_GREEN).withTooltipText("Write the lore lines back to the item"));
 
 		boolean hasSel = selectedIdx >= 0 && selectedIdx < lines.size();

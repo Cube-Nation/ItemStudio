@@ -55,13 +55,18 @@ public class ToolStudioScreen extends StudioScreen {
 	}
 
 	@Override
+	protected Tool result() {
+		return new Tool(List.copyOf(rules), defaultMiningSpeed, damagePerBlock, canDestroyInCreative);
+	}
+
+	@Override
 	protected void init() {
 		this.clearWidgets();
 		layoutPanel();
 		splitColumns(share(0.44, 190, 300));
 		addSaveAndCancel("Write the changes back to the item", () -> {
-			onSave.accept(new Tool(List.copyOf(rules), defaultMiningSpeed, damagePerBlock, canDestroyInCreative));
-			onClose();
+			onSave.accept(result());
+			close();
 		});
 
 		general.build(leftX, leftY, leftW, leftH, 0, this::buildLeftPane);

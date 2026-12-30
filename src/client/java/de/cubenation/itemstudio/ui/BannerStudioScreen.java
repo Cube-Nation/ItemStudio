@@ -66,6 +66,11 @@ public class BannerStudioScreen extends StudioScreen {
 	}
 
 	@Override
+	protected BannerPatternLayers result() {
+		return new BannerPatternLayers(List.copyOf(layers));
+	}
+
+	@Override
 	protected void init() {
 		this.clearWidgets();
 		if (flag == null) {
@@ -83,8 +88,8 @@ public class BannerStudioScreen extends StudioScreen {
 		previewY = rightY + 22;
 
 		addSaveAndCancel("Write the changes back to the item", () -> {
-			onSave.accept(new BannerPatternLayers(List.copyOf(layers)));
-			onClose();
+			onSave.accept(result());
+			close();
 		});
 
 		buildLeftPane();

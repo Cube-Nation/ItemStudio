@@ -148,7 +148,7 @@ public class ItemListStudioScreen extends SlotScreen {
 		else if (gridRows > 0 && row >= scrollRows + gridRows) scrollRows = row - gridRows + 1;
 	}
 
-	private List<ItemStack> result() {
+	private List<ItemStack> stacksToSave() {
 		if (mode == Mode.CONTAINER) {
 			List<ItemStack> out = new ArrayList<>(stacks.subList(0, Math.min(containerSize, stacks.size())));
 			while (!out.isEmpty() && out.getLast().isEmpty()) {
@@ -160,8 +160,13 @@ public class ItemListStudioScreen extends SlotScreen {
 	}
 
 	@Override
+	protected Object result() {
+		return stacksToSave().stream().map(ItemStack::copy).toList();
+	}
+
+	@Override
 	protected void save() {
-		onSave.accept(result());
+		onSave.accept(stacksToSave());
 	}
 
 	@Override

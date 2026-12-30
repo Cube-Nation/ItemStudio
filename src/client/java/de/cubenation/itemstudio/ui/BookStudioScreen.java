@@ -155,11 +155,24 @@ public class BookStudioScreen extends StudioScreen {
 			return;
 		}
 		if (written && onSaveWritten != null) {
-			onSaveWritten.accept(new WrittenBookContent(Filterable.passThrough(bookTitle), author, generation, List.copyOf(writtenPages), resolved));
+			onSaveWritten.accept(writtenResult());
 		} else if (!written && onSaveWritable != null) {
-			onSaveWritable.accept(new WritableBookContent(List.copyOf(writablePages)));
+			onSaveWritable.accept(writableResult());
 		}
-		onClose();
+		close();
+	}
+
+	private WrittenBookContent writtenResult() {
+		return new WrittenBookContent(Filterable.passThrough(bookTitle), author, generation, List.copyOf(writtenPages), resolved);
+	}
+
+	private WritableBookContent writableResult() {
+		return new WritableBookContent(List.copyOf(writablePages));
+	}
+
+	@Override
+	protected Object result() {
+		return written ? writtenResult() : writableResult();
 	}
 
 	// ---------------------------------------------------------------- left pane: page list
