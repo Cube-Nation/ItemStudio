@@ -24,7 +24,7 @@ A client-side Fabric mod for Minecraft 26.3 that lets you inspect and edit items
 | **Sound** | Search and listen to every sound, including those from resource packs |
 | **Map Marker** | Drag icons onto the real map picture |
 | **Gear** | Enchantments, Attributes, Equippable, Tool, Blocks attacks, Kinetic weapon |
-| **Effects and looks** | Consumable, Potion, Fireworks, Banner, Custom model data |
+| **Effects and looks** | Armor trims in 3D on your own item, Consumable, Potion, Fireworks, Banner, Custom model data |
 
 ### 📚 Keep and find items
 
@@ -42,6 +42,8 @@ A client-side Fabric mod for Minecraft 26.3 that lets you inspect and edit items
 | ![Book Studio](docs/screenshots/book_studio.png) | ![Banner Studio](docs/screenshots/banner_studio.png) |
 | **Entity Studio** | **Poses on the 3D model** |
 | ![Entity Studio](docs/screenshots/entity_studio.png) | ![Pose Studio](docs/screenshots/entity_pose.png) |
+| **Armor trim with 3D preview** | **Every trim pattern to compare** |
+| ![Armor trim editor](docs/screenshots/trim_editor.png) | ![Trim patterns on a chestplate](docs/screenshots/trim_patterns.png) |
 | **Sound Studio** | **Map Marker Studio** |
 | ![Sound Studio](docs/screenshots/sound_studio.png) | ![Map Marker Studio](docs/screenshots/map_studio.png) |
 | **Item library** | **Container with the library below** |

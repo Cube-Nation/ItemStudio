@@ -7,6 +7,11 @@ import de.cubenation.itemstudio.ui.EquippableStudioScreen;
 import de.cubenation.itemstudio.ui.FormBuilder;
 import de.cubenation.itemstudio.ui.StyledButton;
 import de.cubenation.itemstudio.ui.TextLabel;
+import de.cubenation.itemstudio.ui.EntityPreview;
+import de.cubenation.itemstudio.ui.TrimPickerScreen;
+import de.cubenation.itemstudio.ui.WornArmor;
+import de.cubenation.itemstudio.ui.WornArmorWidget;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.core.Holder;
@@ -293,6 +298,9 @@ public final class StudioModules {
 	// ------------------------------------------------------------------ trim
 
 	private static final class TrimModule implements ComponentEditorModule {
+		/** Keeps how the preview is turned. */
+		private static final EntityPreview view = new EntityPreview();
+
 		@Override
 		public boolean supports(DataComponentType<?> type, Object currentValue) {
 			return type == DataComponents.TRIM;
@@ -315,19 +323,40 @@ public final class StudioModules {
 			}
 			Holder<TrimMaterial> fMat = mat;
 			Holder<TrimPattern> fPat = pat;
-			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
-			form.heading("Armor trim");
-			form.dropdown("Pattern", "Smithing template pattern (e.g. sentry, coast, silence).",
-				Choices.registry(ctx.registries(), Registries.TRIM_PATTERN), Choices.id(pat), Choices.pretty(Choices.id(pat)), false, e -> {
+			ItemStack item = ctx.stack().get();
+			boolean worn = WornArmor.slotOf(item) != null;
+			// an item without a look on the body gets a sample, so the pickers still show the options
+			ItemStack base = worn ? item : new ItemStack(net.minecraft.world.item.Items.IRON_CHESTPLATE);
+			var patterns = new TrimPickerScreen.TrimList(Choices.registry(ctx.registries(), Registries.TRIM_PATTERN), "patterns",
+				id -> trimmed(base, fMat, patLookup.get(ResourceKey.create(Registries.TRIM_PATTERN, Identifier.parse(id))).orElse(null)));
+			var materials = new TrimPickerScreen.TrimList(Choices.registry(ctx.registries(), Registries.TRIM_MATERIAL), "materials",
+				id -> trimmed(base, matLookup.get(ResourceKey.create(Registries.TRIM_MATERIAL, Identifier.parse(id))).orElse(null), fPat));
+
+			WornArmor armor = worn ? WornArmor.of(trimmed(item, mat, pat)) : null;
+			// the item beside the fields, as high as the editor
+			int previewW = armor == null ? 0 : width * 2 / 5;
+			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, armor == null ? width : width - previewW - 6);
+			form.dropdown("Pattern", "Shape of the trim, from the smithing template.",
+				patterns, Choices.id(pat), Choices.pretty(Choices.id(pat)), false, e -> {
 					patLookup.get(ResourceKey.create(Registries.TRIM_PATTERN, Identifier.parse(e.id())))
 						.ifPresent(p -> ctx.onValueChanged().accept(new ArmorTrim(fMat, p)));
 				});
-			form.dropdown("Material", "Trim colour material (e.g. gold, amethyst, netherite).",
-				Choices.registry(ctx.registries(), Registries.TRIM_MATERIAL), Choices.id(mat), Choices.pretty(Choices.id(mat)), false, e -> {
+			form.dropdown("Material", "Color of the trim.",
+				materials, Choices.id(mat), Choices.pretty(Choices.id(mat)), false, e -> {
 					matLookup.get(ResourceKey.create(Registries.TRIM_MATERIAL, Identifier.parse(e.id())))
 						.ifPresent(m -> ctx.onValueChanged().accept(new ArmorTrim(m, fPat)));
 				});
-			form.note("Only visible on armor that has an equippable model (asset).");
+			if (armor != null) {
+				ctx.addWidget().accept(new WornArmorWidget(x + width - previewW, y, previewW, Math.max(70, height), armor, view));
+			} else if (!worn) {
+				form.note("Not visible on this item: only armor that is worn shows its trim. The pictures in the lists use an iron chestplate.");
+			}
+		}
+
+		private static ItemStack trimmed(ItemStack base, Holder<TrimMaterial> material, Holder<TrimPattern> pattern) {
+			ItemStack stack = base.copy();
+			if (material != null && pattern != null) stack.set(DataComponents.TRIM, new ArmorTrim(material, pattern));
+			return stack;
 		}
 	}
 

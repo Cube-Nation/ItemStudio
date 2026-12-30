@@ -22,7 +22,7 @@ Die Spalte „Vorher“ beschreibt den Stand vor diesem Umbau.
 | `item_model`, `tooltip_style` | Identifier | ✅ Suchliste (`item_model`: alle Items; `tooltip_style`: Stile der geladenen Resource Packs mit Hinweis, wenn es keine gibt oder eine Textur fehlt) | ✅ |
 | `tooltip_display` | `hide_tooltip` + Liste ausgeblendeter Komponenten | 🟡 nur 8 fest verdrahtete Komponenten | ✅ alle Komponenten mit eigener Tooltip-Zeile (feste Liste aus dem Spielcode, `TOOLTIP_LINES`; nach einem Minecraft-Update prüfen), die des Items zuerst |
 | `dyed_color` | RGB | ✅ | ✅ |
-| `trim` | Pattern + Material (Registries) | 🟡 Cycle-Buttons, Weiterschalten funktionierte nur einmal | ✅ Dropdowns |
+| `trim` | Pattern + Material (Registries) | 🟡 Cycle-Buttons, Weiterschalten funktionierte nur einmal | ✅ Dropdowns mit Bildern (`TrimPickerScreen`: jede Möglichkeit am getragenen Rüstungsteil), drehbare Vorschau des Items; ohne sichtbare Rüstung ein Hinweis |
 | `custom_model_data` | floats / flags / strings / colors | 🔶 | 📘 Studio mit 4 Tabs, Index pro Eintrag, Farb-Swatches |
 | `attack_animation`, `interact_animation` | Typ (Enum) + Dauer | 🔶 (neu in 26.x) | ✅ |
 | `provides_trim_material`, `provides_pottery_pattern`, `instrument`, `jukebox_playable`, `break_sound`, `damage_type`, `note_block_sound` | ein Registry-Eintrag | 🔶 (außer `note_block_sound`) | ✅ generisches Registry-Dropdown; Sounds öffnen das Sound Studio (siehe unten) |

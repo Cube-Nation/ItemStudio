@@ -51,6 +51,7 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 ./gradlew.bat runClientGameTest -Pshots=entity,pose   # only shots whose name contains a word, in 480×270; other GUI widths with -Psizes=800,427 (800/480/427)
 ./gradlew.bat runClientGameTest -Pshots=fields    # regression check after a Minecraft update (see below)
 ./gradlew.bat runClientGameTest -Pshots=preview   # entity preview: drag to turn, mannequin skin (needs internet)
+./gradlew.bat runClientGameTest -Pshots=trim_     # trim pictures: dragging turns them, a click picks
 ./gradlew.bat runClientGameTest -Pshots=pose      # Pose Studio: dragging body parts and rings on the 3D model (PoseTest)
 ./gradlew.bat runClientGameTest -Pshots=book_pages # book pages in Text Studio: turning, adding, Escape, Apply
 ./gradlew.bat runClientGameTest -Pshots=rename  # Rename as custom name or item name, inline name field keeps formatting

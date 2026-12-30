@@ -36,12 +36,14 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		boolean setups = ScreenshotTest.wantedCheck("setups");
 		boolean inspectKey = ScreenshotTest.wantedCheck("inspect_key");
 		boolean links = ScreenshotTest.wantedCheck("link_tooltip");
-		if (!links && !inspectKey && !setups && !rename && !book && !preview && !slots && !search && !library && !refused && !pose && !color) return;
+		boolean trims = ScreenshotTest.wantedCheck("trim_");
+		if (!trims && !links && !inspectKey && !setups && !rename && !book && !preview && !slots && !search && !library && !refused && !pose && !color) return;
 		try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(ui -> ui.setAllowCommands(true)).create()) {
 			world.getServer().runCommand("gamemode creative @a");
 			context.waitFor(mc -> mc.player != null);
 			context.waitTicks(20);
 			if (links) linkTooltips(context);
+			if (trims) checkTrimPicker(context);
 			if (inspectKey) checkInspectKey(context);
 			if (search) checkCreativeSearch(context);
 			if (library) LibraryTest.run(context, world);
@@ -73,6 +75,43 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 				checkMannequinSkin(context);
 			}
 		}
+	}
+
+	/** Trim patterns: dragging over the pictures turns all of them and picks nothing, a click picks and closes. */
+	private static void checkTrimPicker(ClientGameTestContext context) {
+		String[] picked = {null};
+		context.runOnClient(mc -> mc.gui.setScreen(ScreenshotTest.trimPicker(Items.DIAMOND_CHESTPLATE, e -> picked[0] = e.id())));
+		context.waitTicks(3);
+		double[] at = context.computeOnClient(mc -> {
+			for (var w : mc.gui.screen().children()) {
+				if (w instanceof net.minecraft.client.gui.components.AbstractWidget b && b.getMessage().getString().equals("Dune")) {
+					return gui(mc, b.getX() + b.getWidth() / 2.0, b.getY() + b.getHeight() / 2.0);
+				}
+			}
+			throw new AssertionError("No picture of Dune");
+		});
+		var input = context.getInput();
+		float before = context.computeOnClient(mc -> (float) get(get(mc.gui.screen(), "view"), "yaw"));
+		input.setCursorPos(at[0], at[1]);
+		context.waitTicks(2);
+		input.holdMouse(LEFT);
+		context.waitTicks(2);
+		input.setCursorPos(at[0] + 60, at[1]);
+		context.waitTicks(2);
+		input.releaseMouse(LEFT);
+		context.waitTicks(2);
+		if (picked[0] != null || !context.computeOnClient(mc -> mc.gui.screen() instanceof de.cubenation.itemstudio.ui.TrimPickerScreen)) {
+			throw new AssertionError("Dragging over the trim patterns picked " + picked[0]);
+		}
+		float after = context.computeOnClient(mc -> (float) get(get(mc.gui.screen(), "view"), "yaw"));
+		if (before == after) throw new AssertionError("Dragging does not turn the trim patterns");
+		context.takeScreenshot("trim_patterns_turned");
+		input.setCursorPos(at[0], at[1]);
+		context.waitTicks(2);
+		input.pressMouse(LEFT);
+		context.waitTicks(2);
+		if (!"minecraft:dune".equals(picked[0])) throw new AssertionError("A click on Dune picked " + picked[0]);
+		System.out.println("[trim-test] passed: turned from " + before + " to " + after + ", picked " + picked[0]);
 	}
 
 	/** Pictures of the tooltips of the links to other components and setups. */

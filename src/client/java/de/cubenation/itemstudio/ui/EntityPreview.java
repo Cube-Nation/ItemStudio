@@ -25,6 +25,11 @@ public final class EntityPreview {
 
 	/** Draws the entity into the box; scale in pixels per block. Throws if the renderer fails (caller drops it). */
 	public void render(GuiGraphicsExtractor graphics, int x0, int y0, int x1, int y1, int scale, LivingEntity entity) {
+		render(graphics, x0, y0, x1, y1, scale, entity, Float.NaN);
+	}
+
+	/** @param middle height in blocks that is shown in the middle of the box and turned around, NaN = half the entity */
+	void render(GuiGraphicsExtractor graphics, int x0, int y0, int x1, int y1, float scale, LivingEntity entity, float middle) {
 		this.x0 = x0;
 		this.y0 = y0;
 		this.x1 = x1;
@@ -46,8 +51,8 @@ public final class EntityPreview {
 		Quaternionf camera = new Quaternionf().rotateX(pitch * ((float) Math.PI / 180f));
 		Quaternionf rotation = new Quaternionf().rotateZ((float) Math.PI).mul(camera);
 		// the renderer turns around the feet: shift by the rotated half height so the model turns around its middle
-		Vector3f offset = rotation.transform(new Vector3f(0.0f, -state.boundingBoxHeight / 2.0f, 0.0f));
-		offset.y += 0.0625f;
+		Vector3f offset = rotation.transform(new Vector3f(0.0f, Float.isNaN(middle) ? -state.boundingBoxHeight / 2.0f : -middle, 0.0f));
+		if (Float.isNaN(middle)) offset.y += 0.0625f;
 		toScreen.translation((x0 + x1) / 2f, (y0 + y1) / 2f, 0).scale(scale).translate(offset).rotate(rotation).rotateY(-yaw * ((float) Math.PI / 180f));
 		graphics.entity(state, scale, offset, rotation, camera, x0, y0, x1, y1);
 	}
@@ -76,6 +81,12 @@ public final class EntityPreview {
 		graphics.centeredText(font, text, centerX, y, active ? 0xFFE2E8F0 : 0xFF94A3B8);
 	}
 
+	/** Turns the model by this many pixels of mouse movement. */
+	void turn(double dx, double dy) {
+		yaw = (yaw - (float) dx * 1.5f) % 360f;
+		pitch = Math.max(-60f, Math.min(60f, pitch - (float) dy));
+	}
+
 	private boolean wasDown;
 	private boolean polling;
 	private int lastX, lastY;
@@ -90,8 +101,7 @@ public final class EntityPreview {
 		if (down && !wasDown) polling = !taken && contains(mouseX, mouseY);
 		else if (!down) polling = false;
 		if (polling && wasDown) {
-			yaw = (yaw - (mouseX - lastX) * 1.5f) % 360f;
-			pitch = Math.max(-60f, Math.min(60f, pitch - (mouseY - lastY)));
+			turn(mouseX - lastX, mouseY - lastY);
 		}
 		wasDown = down;
 		lastX = mouseX;
@@ -124,8 +134,7 @@ public final class EntityPreview {
 	public boolean mouseDragged(double dx, double dy) {
 		if (!dragging) return false;
 		if (polling) return true;
-		yaw = (yaw - (float) dx * 1.5f) % 360f;
-		pitch = Math.max(-60f, Math.min(60f, pitch - (float) dy * 1.0f));
+		turn(dx, dy);
 		return true;
 	}
 

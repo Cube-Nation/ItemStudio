@@ -635,6 +635,13 @@ public class ScreenshotTest implements FabricClientGameTest {
 		show.take("studio_paintings", () -> new de.cubenation.itemstudio.ui.PaintingPickerScreen(null, "Select Painting Variant",
 			(de.cubenation.itemstudio.ui.PaintingPickerScreen.PaintingList) de.cubenation.itemstudio.ui.Choices.registry(registries(),
 				net.minecraft.core.registries.Registries.PAINTING_VARIANT), "minecraft:sunflowers", true, e -> { }));
+		// the four pieces have different middles and sizes
+		for (var piece : java.util.List.of(Items.DIAMOND_HELMET, Items.DIAMOND_CHESTPLATE, Items.DIAMOND_LEGGINGS, Items.DIAMOND_BOOTS)) {
+			String name = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(piece).getPath().replace("diamond_", "");
+			boolean readme = piece == Items.DIAMOND_CHESTPLATE;
+			show.take(readme ? "trim_editor" : "studio_trim_" + name, () -> inspector(trimmed(piece, "minecraft:sentry"), DataComponents.TRIM));
+			show.take(readme ? "trim_patterns" : "studio_trims_" + name, () -> trimPicker(piece, e -> { }));
+		}
 		show.take("studio_lore", () -> new LoreStudioScreen(null, sword.getOrDefault(DataComponents.LORE, ItemLore.EMPTY), v -> { }).withPreviewBase(sword));
 	}
 
@@ -685,6 +692,22 @@ public class ScreenshotTest implements FabricClientGameTest {
 	private static ItemStack worn(int damage) {
 		ItemStack stack = new ItemStack(Items.DIAMOND_PICKAXE);
 		stack.set(DataComponents.DAMAGE, damage);
+		return stack;
+	}
+
+	static Screen trimPicker(net.minecraft.world.item.Item piece, java.util.function.Consumer<de.cubenation.itemstudio.editor.RegistrySearchList.Entry> onPick) {
+		return new de.cubenation.itemstudio.ui.TrimPickerScreen(null, "Select Pattern", new de.cubenation.itemstudio.ui.TrimPickerScreen.TrimList(
+			de.cubenation.itemstudio.ui.Choices.registry(registries(), net.minecraft.core.registries.Registries.TRIM_PATTERN), "patterns",
+			id -> trimmed(piece, id)), "minecraft:sentry", false, onPick);
+	}
+
+	private static ItemStack trimmed(net.minecraft.world.item.Item item, String pattern) {
+		ItemStack stack = new ItemStack(item);
+		stack.set(DataComponents.TRIM, new net.minecraft.world.item.equipment.trim.ArmorTrim(
+			registries().lookupOrThrow(net.minecraft.core.registries.Registries.TRIM_MATERIAL).listElements()
+				.filter(m -> m.key().identifier().getPath().equals("gold")).findFirst().orElseThrow(),
+			registries().lookupOrThrow(net.minecraft.core.registries.Registries.TRIM_PATTERN).listElements()
+				.filter(p -> p.key().identifier().toString().equals(pattern)).findFirst().orElseThrow()));
 		return stack;
 	}
 
