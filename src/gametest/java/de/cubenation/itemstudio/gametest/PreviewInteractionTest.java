@@ -40,7 +40,10 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 		boolean links = ScreenshotTest.wantedCheck("link_tooltip");
 		boolean trims = ScreenshotTest.wantedCheck("trim_");
 		boolean mobPicker = ScreenshotTest.wantedCheck("mob_picker");
-		if (!discard && !mobPicker && !trims && !links && !inspectKey && !defaults && !setups && !rename && !book && !preview && !slots && !search && !library && !refused && !pose && !color) return;
+		boolean rowDrag = ScreenshotTest.wantedCheck("row_drag");
+		boolean textFormats = ScreenshotTest.wantedCheck("text_formats");
+		boolean symbols = ScreenshotTest.wantedCheck("symbols");
+		if (!symbols && !textFormats && !rowDrag && !discard && !mobPicker && !trims && !links && !inspectKey && !defaults && !setups && !rename && !book && !preview && !slots && !search && !library && !refused && !pose && !color) return;
 		try (TestSingleplayerContext world = context.worldBuilder().adjustSettings(ui -> ui.setAllowCommands(true)).create()) {
 			world.getServer().runCommand("gamemode creative @a");
 			context.waitFor(mc -> mc.player != null);
@@ -76,6 +79,9 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 			if (defaults) DefaultsTest.run(context);
 			if (rename) checkRename(context);
 			if (pose) PoseTest.run(context);
+			if (rowDrag) RowDragTest.run(context);
+			if (textFormats) TextFormatsTest.run(context, world);
+			if (symbols) SymbolsTest.run(context);
 			if (preview) {
 				checkDrag(context);
 				checkMannequinSkin(context);
@@ -442,7 +448,7 @@ public class PreviewInteractionTest implements FabricClientGameTest {
 			throw new AssertionError("No name field");
 		});
 		System.out.println("[rename-test] " + text[0] + " -> " + text[1]);
-		if (!text[0].contains("#FF5555") || !text[1].contains("#FF5555") || !text[1].contains("<!i>")) throw new AssertionError("The name field loses formatting");
+		if (!text[0].contains("<red>Hot <b>Wand") || !text[1].contains("<red>Hot <b>Wand!") || !text[1].contains("<!i>")) throw new AssertionError("The name field loses formatting");
 		checkItalicButton(context);
 		checkGlintChoice(context);
 		openRename(context, new ItemStack(Items.POTION));

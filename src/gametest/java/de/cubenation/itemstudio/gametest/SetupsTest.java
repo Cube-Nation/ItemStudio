@@ -82,6 +82,10 @@ final class SetupsTest {
 		ItemStack partly = new ItemStack(Items.SHIELD);
 		set(partly, DataComponents.BLOCKS_ATTACKS, "{block_delay_seconds:0.5f,damage_reductions:[{base:1f,factor:0.33333f}]}", r);
 		check(setup("Shield"), partly, r, problems);
+		ItemStack sign = new ItemStack(Items.OAK_SIGN);
+		set(sign, DataComponents.SIGN_TEXT_BACK, "{messages:[\"\",{text:\"Hi\",color:\"red\"},\"\",\"\"],filtered_messages:[\"\",\"*\",\"\",\"\"],color:\"blue\"}", r);
+		set(sign, DataComponents.WAXED, "{}", r);
+		check(setup("Sign"), sign, r, problems);
 		checkSearchAndNames();
 		checkBeeEggs(r);
 

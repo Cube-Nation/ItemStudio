@@ -49,7 +49,8 @@ public final class ProfileForm {
 			statusFor = null;
 			detected[0] = describe(owner);
 		}
-		int pickW = 20;
+		String pickLabel = width >= 230 ? "Online players" : "Online";
+		int pickW = font.width(pickLabel) + 26;
 		int fy = form.y();
 		EditBox box = new EditBox(font, x, fy, width - pickW - 2, 18, Component.literal("Owner"));
 		box.setMaxLength(40);
@@ -69,7 +70,7 @@ public final class ProfileForm {
 				}));
 		});
 		add.accept(box);
-		add.accept(FormBuilder.actionDropdown(font, x + width - pickW, fy, pickW, "player", Choices.onlinePlayers(), "", false, e -> {
+		add.accept(FormBuilder.actionDropdown(font, x + width - pickW, fy, pickW, "player", Choices.onlinePlayers(), pickLabel, false, e -> {
 			String[] p = e.id().split("\\|", 2);
 			resolveOwner(registries, commit, tag, p[0], p.length > 1 ? RichTextDocument.parseFlexibleUuid(p[1]) : null, ++fetchGen, true);
 		}).withTooltipText("Pick yourself or an online player"));
@@ -193,17 +194,28 @@ public final class ProfileForm {
 		return "";
 	}
 
+	/** The base64 value of a skin; its URL is wrapped into the JSON the game expects. */
+	static String textureOf(String v) {
+		if (!v.startsWith("http://") && !v.startsWith("https://")) return v;
+		return Base64.getEncoder().encodeToString(("{\"textures\":{\"SKIN\":{\"url\":\"" + v.replace("https://", "http://") + "\"}}}").getBytes(StandardCharsets.UTF_8));
+	}
+
+	/** Whether the game can read a skin out of this base64 value. */
+	static boolean isTexture(String value) {
+		try {
+			return new String(Base64.getDecoder().decode(value), StandardCharsets.UTF_8).contains("textures.minecraft.net/texture/");
+		} catch (IllegalArgumentException e) {
+			return false;
+		}
+	}
+
 	/** Stores the base64 textures property; a skin URL is wrapped into the JSON the game expects. */
 	private static void setTexture(CompoundTag tag, String v) {
 		if (v.isEmpty()) {
 			tag.remove("properties");
 			return;
 		}
-		String value = v;
-		if (v.startsWith("http://") || v.startsWith("https://")) {
-			String url = v.replace("https://", "http://");
-			value = Base64.getEncoder().encodeToString(("{\"textures\":{\"SKIN\":{\"url\":\"" + url + "\"}}}").getBytes(StandardCharsets.UTF_8));
-		}
+		String value = textureOf(v);
 		CompoundTag prop = new CompoundTag();
 		prop.putString("name", "textures");
 		prop.putString("value", value);

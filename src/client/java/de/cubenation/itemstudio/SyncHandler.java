@@ -277,8 +277,31 @@ public final class SyncHandler {
 			ItemStack.OPTIONAL_STREAM_CODEC.encode(new net.minecraft.network.RegistryFriendlyByteBuf(raw, mc.player.connection.registryAccess()), stack);
 			return null;
 		} catch (RuntimeException e) {
-			return "Can't send this item: it holds a value this server doesn't know ("
-				+ ComponentCodecHelper.shortError(e.getMessage()) + "). Remove or re-add that component.";
+			String component = unsendableComponent(mc, stack);
+			return "Can't send this item, " + (component != null ? component + " has" : "it holds") + " a value the game or this server doesn't accept: "
+				+ ComponentCodecHelper.shortError(e.getMessage());
+		} finally {
+			raw.release();
+		}
+	}
+
+	/** The component that makes the item impossible to send, or null if none does on its own. */
+	private static String unsendableComponent(Minecraft mc, ItemStack stack) {
+		var added = stack.getComponentsPatch().split().added();
+		for (DataComponentType<?> type : added.keySet()) {
+			if (!canSend(mc, type, added.get(type))) return ComponentCodecHelper.getShortComponentId(type);
+		}
+		return null;
+	}
+
+	@SuppressWarnings("unchecked")
+	private static <T> boolean canSend(Minecraft mc, DataComponentType<T> type, Object value) {
+		io.netty.buffer.ByteBuf raw = io.netty.buffer.Unpooled.buffer();
+		try {
+			type.streamCodec().encode(new net.minecraft.network.RegistryFriendlyByteBuf(raw, mc.player.connection.registryAccess()), (T) value);
+			return true;
+		} catch (RuntimeException e) {
+			return false;
 		} finally {
 			raw.release();
 		}

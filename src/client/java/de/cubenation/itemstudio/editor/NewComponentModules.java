@@ -212,7 +212,7 @@ public final class NewComponentModules {
 			if (parsed.result().isPresent()) {
 				ctx.commitAndRebuild(parsed.result().get());
 			} else {
-				ctx.setStatusMessage().accept("Not accepted by the game: " + parsed.error().map(e -> e.message()).orElse("?"));
+				ctx.setStatusMessage().accept("Not accepted by the game: " + ComponentCodecHelper.shortError(parsed.error().map(e -> e.message()).orElse(null)));
 			}
 		}
 	}

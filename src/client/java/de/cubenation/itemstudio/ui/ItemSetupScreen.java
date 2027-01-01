@@ -38,6 +38,10 @@ public class ItemSetupScreen extends StudioScreen {
 
 	private final Column form = new Column();
 	private final Column fields = new Column();
+	/** The second section if both are {@link ItemSetup#sideBySide side by side}. */
+	private final Column fields2 = new Column();
+	/** Height of the row above two sections. */
+	private static final int TOP_ROW = 24;
 	private final RowList sections = new SectionList();
 	private int tabH = SectionList.MIN_H;
 	/** The preview's column; its width is 0 while the preview is in the title bar. */
@@ -77,6 +81,10 @@ public class ItemSetupScreen extends StudioScreen {
 		this.clearWidgets();
 		layoutPanel();
 		boolean split = !setup.sections().isEmpty();
+		if (setup.sideBySide()) {
+			initSideBySide();
+			return;
+		}
 		if (split) {
 			splitColumns(share(0.28, 140, 200));
 			previewW = panelW >= 620 ? share(0.28, 170, 240) : 0;
@@ -112,6 +120,38 @@ public class ItemSetupScreen extends StudioScreen {
 	@Override
 	public boolean mouseReleased(MouseButtonEvent event) {
 		return tooltip.mouseReleased() || super.mouseReleased(event);
+	}
+
+	private void initSideBySide() {
+		previewW = panelW >= 620 ? share(0.28, 170, 240) : 0;
+		int w = panelW - 16 - (previewW > 0 ? previewW + 8 : 0);
+		leftX = panelX + 8;
+		leftW = (w - 8) / 2;
+		rightX = leftX + leftW + 8;
+		rightW = w - leftW - 8;
+		leftY = rightY = contentY + TOP_ROW;
+		leftH = rightH = contentH - TOP_ROW;
+		previewX = rightX + rightW + 8;
+		addSaveAndCancel("Save & Close", previewW > 0 ? "Change the item as listed below the preview" : "Change the item",
+			"Back without changes", this::applyAndClose);
+		form.build(leftX - 1, contentY - 2, w + 2, TOP_ROW, null, (add, scroll) -> {
+			setup.build(new FormBuilder(this.font, add, leftX + 8, contentY, w - 8, 40), new SetupContext(this.font, add, registries, this, this::init));
+			return contentY;
+		});
+		fields.build(leftX, leftY, leftW, leftH, null, (add, scroll) -> buildSide(0, add, leftX, leftW, scroll));
+		fields2.build(rightX, rightY, rightW, rightH, null, (add, scroll) -> buildSide(1, add, rightX, rightW, scroll));
+		lastPreview = 0;
+	}
+
+	private int buildSide(int index, Consumer<AbstractWidget> add, int x, int w, int scroll) {
+		ItemSetup.Section section = setup.sections().get(index);
+		FormBuilder form = new FormBuilder(this.font, add, x + 8, leftY + 6 - scroll, w - 16);
+		TextLabel heading = new TextLabel(form.x(), form.y(), this.font.width(section.name), 12, Component.literal(section.name), COL_HEADING);
+		heading.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(section.help)));
+		add.accept(heading);
+		form.gap(15);
+		section.build(form, new SetupContext(this.font, add, registries, this, this::init));
+		return form.y() - 8;
 	}
 
 	private int buildForm(Consumer<AbstractWidget> add, int scroll) {
@@ -296,7 +336,7 @@ public class ItemSetupScreen extends StudioScreen {
 	protected void drawColumns(GuiGraphicsExtractor g) {
 		super.drawColumns(g);
 		// the fields belong to the selected tab
-		if (!setup.sections().isEmpty()) g.outline(rightX, rightY, rightW, rightH, COL_ACCENT);
+		if (!setup.sections().isEmpty() && !setup.sideBySide()) g.outline(rightX, rightY, rightW, rightH, COL_ACCENT);
 		if (previewW > 0 && previewX != rightX) drawPanel(g, previewX, rightY, previewW, rightH, COL_BG_PANE);
 	}
 

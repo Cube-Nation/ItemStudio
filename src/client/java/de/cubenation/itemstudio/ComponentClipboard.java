@@ -79,7 +79,7 @@ public final class ComponentClipboard {
 				builder.set((DataComponentType) type, decoded.result().get());
 			} else {
 				failed.add(ComponentCodecHelper.getShortComponentId(type) + ": "
-					+ decoded.error().map(err -> err.message()).orElse("not accepted"));
+					+ ComponentCodecHelper.shortError(decoded.error().map(err -> err.message()).orElse(null)));
 			}
 		}
 		for (Identifier id : REMOVED) {

@@ -104,9 +104,12 @@ def checkKeys = tasks.register("checkKeys") {
 tasks.named("check") { dependsOn checkKeys }
 
 tasks.register("updateScreenshots", Copy) {
-	description = "Copies the screenshots of the last runClientGameTest into docs/screenshots."
+	description = "Copies the README images of the last runClientGameTest into docs/screenshots."
+	def readme = file("README.md").text
+	def known = (layout.projectDirectory.dir("docs/screenshots").asFile.list() ?: []) as Set
 	from(layout.buildDirectory.dir("run/clientGameTest/screenshots")) {
-		include "*.png"
+		// not the pictures the tests take for checking the layout
+		include { known.contains(it.name) || readme.contains("docs/screenshots/" + it.name) }
 	}
 	into(layout.projectDirectory.dir("docs/screenshots"))
 }

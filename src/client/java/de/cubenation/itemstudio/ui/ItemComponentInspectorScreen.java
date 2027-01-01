@@ -282,7 +282,7 @@ public class ItemComponentInspectorScreen extends Screen {
 			.withTooltipText("Rename the item in Text Studio, as custom name or item name — also: click the item name"));
 		this.addRenderableWidget(new StyledButton(renameX + renameW + 4, panelY + 13, loreW, 18,
 			Component.literal(compact ? "≡" : "✎ Lore"), this::openLore, COL_ACCENT)
-			.withTooltipText("Edit lore: all lines in one Text Studio (Enter starts a new line) — also: right-click the item name"));
+			.withTooltipText("Edit lore: all lines in one Text Studio (Enter starts a new line, Alt+↑/↓ moves it) — also: right-click the item name"));
 		headerCountBox = countBox;
 
 		headerMinusBtn = new StyledButton(countMinusX, panelY + 13, stepBtnW, 18, Component.literal("-"), () -> {
@@ -392,10 +392,12 @@ public class ItemComponentInspectorScreen extends Screen {
 		List<ItemSetup> own = new ArrayList<>();
 		for (ItemSetup st : ItemShortcuts.forItem(workingStack)) if (st.group.equals(ItemShortcuts.OWN_GROUP)) own.add(st);
 		for (ItemSetup st : ItemSetups.all()) if (st.isKindOf(workingStack)) own.add(st);
+		// what the item is about comes before how its block is placed
+		own.sort(java.util.Comparator.comparing(st -> st.opensComponent() == DataComponents.BLOCK_STATE));
 		if (!own.isEmpty()) groups.put(ItemShortcuts.OWN_GROUP, own);
 		for (ItemSetup st : ItemShortcuts.forItem(workingStack)) if (!st.group.equals(ItemShortcuts.OWN_GROUP)) groups.computeIfAbsent(st.group, k -> new ArrayList<>()).add(st);
 		for (ItemSetup st : ItemSetups.all()) {
-			if (!st.isKindOf(workingStack)) groups.computeIfAbsent(st.group, k -> new ArrayList<>()).add(st);
+			if (!st.isKindOf(workingStack) && st.appliesTo(workingStack)) groups.computeIfAbsent(st.group, k -> new ArrayList<>()).add(st);
 		}
 		for (var g : groups.entrySet()) {
 			startHeadings.add(new int[]{innerX, y});
@@ -1533,7 +1535,8 @@ public class ItemComponentInspectorScreen extends Screen {
 	private void showToast(String msg, boolean isError) {
 		this.toastMessage = msg;
 		this.toastIsError = isError;
-		this.toastUntilMs = System.currentTimeMillis() + 4500L;
+		// a long message needs more time to read
+		this.toastUntilMs = System.currentTimeMillis() + Math.clamp(msg.length() * 60L, 4500L, 10000L);
 	}
 
 	@Override
@@ -1571,13 +1574,7 @@ public class ItemComponentInspectorScreen extends Screen {
 		if (!addPickerOpen && activeModule != null && editorPane != null) editorPane.renderScrollbar(graphics, editorScroll);
 
 		if (toastMessage != null && System.currentTimeMillis() < toastUntilMs) {
-			int tw = Math.min(panelW - 40, this.font.width(toastMessage) + 20);
-			int tx = panelX + (panelW - tw) / 2;
-			int ty = panelY + panelH - footerH - 24;
-			int bg = toastIsError ? 0xEE7F1D1D : 0xEE14532D;
-			int border = toastIsError ? COL_ERROR : COL_OK;
-			StudioScreen.drawPanel(graphics, tx, ty, tw, 18, bg, border);
-			graphics.centeredText(this.font, toastMessage, tx + tw / 2, ty + 5, COL_TEXT_PRIMARY);
+			StudioScreen.drawToast(graphics, this.font, toastMessage, panelX + panelW / 2, panelY + panelH - footerH - 6, panelW - 40, toastIsError);
 		}
 	}
 

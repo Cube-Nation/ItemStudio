@@ -253,6 +253,16 @@ public class ToolStudioScreen extends StudioScreen {
 		}
 
 		@Override
+		protected int firstMovable() {
+			return 0;
+		}
+
+		@Override
+		protected void moveSelected(int by) {
+			move(by);
+		}
+
+		@Override
 		protected void select(int index) {
 			selected = index;
 		}

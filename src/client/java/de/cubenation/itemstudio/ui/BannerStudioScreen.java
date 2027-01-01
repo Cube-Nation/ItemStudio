@@ -26,7 +26,9 @@ import static de.cubenation.itemstudio.ui.StudioColors.*;
  * pattern and colour of the selected layer on the right.
  */
 public class BannerStudioScreen extends StudioScreen {
-	private static final int ROW_H = 20;
+	private static final int ROW_H = 24;
+	/** Width of the pictures in the list; banners are twice as high. */
+	private static final int PICTURE_W = 10;
 	/** Layers a vanilla loom accepts; more still render. */
 	public static final int LOOM_LIMIT = 6;
 
@@ -147,9 +149,9 @@ public class BannerStudioScreen extends StudioScreen {
 		int by2 = by + 22;
 		int half = (w - 4) / 2;
 		StyledButton up = new StyledButton(x, by2, half, 18, Component.literal("▲ Up (earlier)"), () -> move(-1))
-			.withTooltipText("Move the selected layer down in the stack (drawn earlier, i.e. further below)");
+			.withTooltipText("Move the selected layer down in the stack (drawn earlier, i.e. further below)" + RowDrag.HINT);
 		StyledButton down = new StyledButton(x + half + 4, by2, w - half - 4, 18, Component.literal("▼ Down (later)"), () -> move(1))
-			.withTooltipText("Move the selected layer up in the stack (drawn later, i.e. on top)");
+			.withTooltipText("Move the selected layer up in the stack (drawn later, i.e. on top)" + RowDrag.HINT);
 		up.active = has && selected > 0;
 		down.active = has && selected < layers.size() - 1;
 		this.addRenderableWidget(up);
@@ -188,7 +190,7 @@ public class BannerStudioScreen extends StudioScreen {
 			});
 		form.gap(4);
 		form.note("Shown in the tooltip as: " + layer.description().getString());
-		form.note("Layers are drawn in list order: #1 first (bottom), the last one on top.");
+		form.note("Layers are drawn in list order: #1 first (bottom), the last one on top. In the list, the left picture shows the pattern alone, the right one the banner up to this layer.");
 		return form.y();
 	}
 
@@ -251,6 +253,11 @@ public class BannerStudioScreen extends StudioScreen {
 		}
 	}
 
+	private static boolean isLight(DyeColor color) {
+		int c = color.getTextureDiffuseColor();
+		return (c >> 16 & 255) * 0.3 + (c >> 8 & 255) * 0.59 + (c & 255) * 0.11 > 110;
+	}
+
 	private final class LayerList extends RowList {
 		LayerList() {
 			super(ROW_H);
@@ -267,6 +274,16 @@ public class BannerStudioScreen extends StudioScreen {
 		}
 
 		@Override
+		protected int firstMovable() {
+			return 0;
+		}
+
+		@Override
+		protected void moveSelected(int by) {
+			move(by);
+		}
+
+		@Override
 		protected void select(int index) {
 			selected = index;
 		}
@@ -279,10 +296,20 @@ public class BannerStudioScreen extends StudioScreen {
 		@Override
 		protected void drawRow(GuiGraphicsExtractor g, Font font, int index, int x, int y, int w, boolean hovered) {
 			BannerPatternLayers.Layer l = layers.get(index);
-			g.fill(x + 4, y + 5, x + 12, y + 13, 0xFF0F172A);
-			g.fill(x + 5, y + 6, x + 11, y + 12, 0xFF000000 | (l.color().getTextureDiffuseColor() & 0xFFFFFF));
-			String text = (index + 1) + ". " + summary(l);
-			g.text(font, font.plainSubstrByWidth(text, w - 20), x + 15, y + 6, index >= LOOM_LIMIT ? COL_WARN : COL_TEXT);
+			int py = y + (ROW_H - PICTURE_W * 2) / 2;
+			// the pattern alone, on a banner it stands out from
+			BannerPreviewRenderer.draw(g, flag, isLight(l.color()) ? DyeColor.BLACK : DyeColor.WHITE, new BannerPatternLayers(List.of(l)), x + 5, py, PICTURE_W);
+			// what the banner looks like after this step
+			BannerPreviewRenderer.draw(g, flag, baseColor, new BannerPatternLayers(List.copyOf(layers.subList(0, index + 1))), x + w - PICTURE_W - 5, py, PICTURE_W);
+			// a dark pattern at the edge would vanish in the dark list
+			g.outline(x + 4, py - 1, PICTURE_W + 2, PICTURE_W * 2 + 2, 0xFF64748B);
+			g.outline(x + w - PICTURE_W - 6, py - 1, PICTURE_W + 2, PICTURE_W * 2 + 2, 0xFF64748B);
+			int textW = w - 2 * PICTURE_W - 22;
+			var lines = font.split(Component.literal((index + 1) + ". " + summary(l)), textW);
+			int shown = Math.min(2, lines.size());
+			for (int i = 0; i < shown; i++) {
+				g.text(font, lines.get(i), x + PICTURE_W + 11, y + ROW_H / 2 - 5 * shown + 1 + i * 10, index >= LOOM_LIMIT ? COL_WARN : COL_TEXT);
+			}
 		}
 	}
 }

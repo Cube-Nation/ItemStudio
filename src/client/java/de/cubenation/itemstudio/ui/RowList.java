@@ -7,7 +7,7 @@ import static de.cubenation.itemstudio.ui.StudioColors.*;
 
 /**
  * A list with rows of one height: click selects a row, the wheel scrolls, "×" at the end of a row removes it (if
- * {@link #removable}). The screen says what the rows are and how they look; {@link StudioScreen#addList} does the rest.
+ * {@link #removable}), dragging moves it (from {@link #firstMovable} on). The screen says what the rows are and how they look; {@link StudioScreen#addList} does the rest.
  */
 public abstract class RowList {
 	/** Size of the "×" button. */
@@ -18,6 +18,7 @@ public abstract class RowList {
 	/** The visible part when the list is in a scrolling column. */
 	private int clipTop = Integer.MIN_VALUE, clipBottom = Integer.MAX_VALUE;
 	private double scroll;
+	private final RowDrag drag = new RowDrag();
 
 	protected RowList(int rowH) {
 		this.rowH = rowH;
@@ -62,6 +63,15 @@ public abstract class RowList {
 	protected void remove(int index) {
 	}
 
+	/** Rows from here on can be dragged to another place; by default none, because the order doesn't matter. */
+	protected int firstMovable() {
+		return Integer.MAX_VALUE;
+	}
+
+	/** Moves the selected row by that many places and rebuilds the screen. */
+	protected void moveSelected(int by) {
+	}
+
 	/** The selection after row {@code removed} is gone: the same entry, else the one before, else the first (-1 = none). */
 	public static int selectionAfterRemove(int selected, int removed, int newSize) {
 		if (selected >= newSize || selected > removed) selected--;
@@ -71,6 +81,13 @@ public abstract class RowList {
 	/** Shows the last rows, e.g. after adding one. */
 	public void scrollToEnd() {
 		scroll = Double.MAX_VALUE;
+	}
+
+	/** Scrolls as little as needed to show this row. */
+	public void showRow(int index) {
+		int top = index * rowH;
+		if (top < scroll) scroll = top;
+		if (h > 0 && top + rowH > scroll + h - 2) scroll = top + rowH - (h - 2);
 	}
 
 	public int x() {
@@ -121,6 +138,7 @@ public abstract class RowList {
 			if (emptyText() != null) g.text(font, font.plainSubstrByWidth(emptyText(), w - 12), x + 6, y + 6, COL_MUTED);
 			return;
 		}
+		scroll += drag.scrollStep(mouseY, Math.max(y, clipTop), Math.min(y + h, clipBottom)) * rowH;
 		scroll = Math.max(0, Math.min(scroll, maxScroll()));
 		g.enableScissor(x + 1, y + 1, x + w - 1, y + h - 1);
 		boolean inside = contains(mouseX, mouseY);
@@ -131,12 +149,14 @@ public abstract class RowList {
 			int bg = i == selected() ? 0x772563EB : hovered ? 0x44334155 : 0;
 			if (bg != 0) g.fill(x + 1, ry, x + w - 1, ry + rowH, bg);
 			drawRow(g, font, i, x, ry, removable() ? w - X_W - 4 : w, hovered);
+			if (hovered && i >= firstMovable() && size() > firstMovable() + 1) RowDrag.dots(g, x + 2, ry, rowH, 0xFFCBD5E1);
 			if (removable()) {
 				int bx = x + w - X_W - 4, by = ry + (rowH - X_W) / 2;
 				g.fill(bx, by, bx + X_W, by + X_W, hovered && overX(ry, mouseX, mouseY) ? 0xCCEF4444 : 0x66EF4444);
 				g.centeredText(font, "×", bx + X_W / 2, by + 3, COL_TEXT);
 			}
 		}
+		drag.render(g, x + 1, w - 2, mouseY, rowY(0), rowH, firstMovable(), size());
 		g.disableScissor();
 	}
 
@@ -145,9 +165,30 @@ public abstract class RowList {
 		if (!contains(mouseX, mouseY)) return false;
 		int index = (int) ((mouseY - y - 1 + scroll) / rowH);
 		if (index < 0 || index >= size()) return false;
-		if (removable() && overX(rowY(index), mouseX, mouseY)) remove(index);
-		else select(index);
+		drag.stop();
+		if (removable() && overX(rowY(index), mouseX, mouseY)) {
+			remove(index);
+		} else {
+			select(index);
+			if (index >= firstMovable()) drag.start(index, mouseY);
+		}
 		return true;
+	}
+
+	/** @return true while a row is dragged */
+	public boolean mouseDragged(double mouseY) {
+		return drag.drag(mouseY);
+	}
+
+	/** Puts a dragged row where the mouse is. */
+	public void mouseReleased(double mouseY) {
+		int by = drag.release(mouseY, rowY(0), rowH, firstMovable(), size());
+		if (by != 0) moveSelected(by);
+	}
+
+	/** Forgets a drag whose end this screen didn't see. */
+	void stopDrag() {
+		drag.stop();
 	}
 
 	public boolean mouseScrolled(double mouseX, double mouseY, double amount) {

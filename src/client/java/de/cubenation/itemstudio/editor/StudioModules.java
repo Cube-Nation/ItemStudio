@@ -746,7 +746,7 @@ public final class StudioModules {
 			if (parsed.result().isPresent()) {
 				ctx.commitAndRebuild(parsed.result().get());
 			} else {
-				ctx.setStatusMessage().accept("Could not apply: " + parsed.error().map(er -> er.message()).orElse("?"));
+				ctx.setStatusMessage().accept("Could not apply: " + ComponentCodecHelper.shortError(parsed.error().map(er -> er.message()).orElse(null)));
 			}
 		}
 

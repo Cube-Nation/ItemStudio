@@ -33,6 +33,10 @@ public abstract class PopupScreen extends Screen {
 		py = (this.height - h) / 2;
 	}
 
+	protected boolean dimsParent() {
+		return true;
+	}
+
 	/** Draws on the panel, below the widgets. */
 	protected void renderPanel(GuiGraphicsExtractor graphics) {
 	}
@@ -46,7 +50,7 @@ public abstract class PopupScreen extends Screen {
 				// the parent behind the popup is only decoration
 			}
 		}
-		graphics.fill(0, 0, this.width, this.height, COL_DIM);
+		if (dimsParent()) graphics.fill(0, 0, this.width, this.height, COL_DIM);
 		StudioScreen.drawPanel(graphics, px, py, pw, ph, COL_PANEL, COL_BLUE);
 		graphics.text(this.font, this.title, px + 8, py + titleOffset, COL_TEXT);
 		renderPanel(graphics);

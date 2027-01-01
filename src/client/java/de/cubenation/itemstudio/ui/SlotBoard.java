@@ -212,6 +212,7 @@ public final class SlotBoard {
 	private Kind originKind;
 	private int originKey = -1;
 	private int selectedKey = -1;
+	private boolean selectFirst;
 	private Runnable onChange = () -> { };
 	private Consumer<ItemStack> quickAdd;
 	private Function<ItemStack, Integer> quickKey = s -> -1;
@@ -236,6 +237,15 @@ public final class SlotBoard {
 	/** Key of the edited slot Shift+click tries first for a stack (e.g. the head for a helmet), -1 for none. */
 	public SlotBoard quickKey(Function<ItemStack, Integer> key) {
 		this.quickKey = key;
+		return this;
+	}
+
+	/**
+	 * The first click on a filled edited slot only selects it, the next one picks the stack up: for screens where every
+	 * slot has settings of its own beside the stack, so looking at them doesn't take the item out.
+	 */
+	public SlotBoard selectFirst() {
+		this.selectFirst = true;
 		return this;
 	}
 
@@ -411,8 +421,14 @@ public final class SlotBoard {
 			onChange.run();
 			return true;
 		}
-		if (s.kind == Kind.EDIT) selectedKey = s.key;
 		int button = event.button();
+		boolean onlySelect = selectFirst && s.kind == Kind.EDIT && s.key != selectedKey && carried.isEmpty() && !event.hasShiftDown()
+			&& (button == InputConstants.MOUSE_BUTTON_LEFT || button == InputConstants.MOUSE_BUTTON_RIGHT);
+		if (s.kind == Kind.EDIT) selectedKey = s.key;
+		if (onlySelect) {
+			onChange.run();
+			return true;
+		}
 		if (button == InputConstants.MOUSE_BUTTON_MIDDLE) {
 			ItemStack in = s.get.get();
 			if (!in.isEmpty() && carried.isEmpty()) {
@@ -741,8 +757,7 @@ public final class SlotBoard {
 				renderTrash(g, s, hover);
 				continue;
 			}
-			g.fill(s.x, s.y, s.x + s.size, s.y + s.size, COL_SLOT_EDGE);
-			g.fill(s.x + 1, s.y + 1, s.x + s.size - 1, s.y + s.size - 1, hover ? COL_SLOT_HOVER : COL_SLOT);
+			drawSlot(g, s.x, s.y, s.size, hover);
 			if (s.kind == Kind.EDIT && s.key == selectedKey) {
 				g.outline(s.x, s.y, s.size, s.size, COL_SELECTED);
 			}
@@ -766,6 +781,12 @@ public final class SlotBoard {
 			}
 		}
 		}
+	}
+
+	/** The empty square of a slot, also for overviews that only show stacks. */
+	public static void drawSlot(GuiGraphicsExtractor g, int x, int y, int size, boolean hover) {
+		g.fill(x, y, x + size, y + size, COL_SLOT_EDGE);
+		g.fill(x + 1, y + 1, x + size - 1, y + size - 1, hover ? COL_SLOT_HOVER : COL_SLOT);
 	}
 
 	/** The hotbar of your inventory (x, y, w, h), or null if it isn't shown. */

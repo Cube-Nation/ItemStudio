@@ -1,10 +1,12 @@
 package de.cubenation.itemstudio.ui;
 
 import de.cubenation.itemstudio.editor.RegistrySearchList;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.item.component.CustomModelData;
@@ -22,6 +24,8 @@ import static de.cubenation.itemstudio.ui.StudioColors.*;
  */
 public class CustomModelDataStudioScreen extends StudioScreen {
 	private static final int ROW_H = 22;
+	/** The part with the number, which can be dragged. */
+	private static final int INDEX_W = 40;
 
 	private enum Tab {
 		FLOATS("Floats", "Numbers, read by the \"custom_model_data\" range_dispatch property (index = entry number)."),
@@ -60,6 +64,9 @@ public class CustomModelDataStudioScreen extends StudioScreen {
 		this.strings = new ArrayList<>(c.strings());
 		this.colors = new ArrayList<>(c.colors());
 	}
+
+	private final RowDrag drag = new RowDrag();
+	private int dragged;
 
 	private List<?> list() {
 		return switch (tab) {
@@ -169,13 +176,13 @@ public class CustomModelDataStudioScreen extends StudioScreen {
 	private void buildRow(int i, int y) {
 		int x = rowsX;
 		int w = rowsW;
-		int idxW = 34;
+		int idxW = INDEX_W;
 		int btnW = 18;
 		int btnsW = btnW * 3 + 4;
 		int cx = x + idxW;
 		int cw = w - idxW - btnsW - 6;
-		TextLabel idx = new TextLabel(x, y, idxW - 4, 18, Component.literal("#" + i), COL_HEADING);
-		idx.setTooltip(Tooltip.create(Component.literal("Index " + i + " — use \"index\": " + i + " in the item model definition")));
+		TextLabel idx = new TextLabel(x, y, idxW - 4, 18, Component.literal(RowDrag.GRIP_SPACE + "#" + i), COL_HEADING);
+		idx.withHelp("> Index " + i + " — use \"index\": " + i + " in the item model definition.\nDrag: Move the entry");
 		this.addRenderableWidget(idx);
 
 		switch (tab) {
@@ -244,9 +251,9 @@ public class CustomModelDataStudioScreen extends StudioScreen {
 
 		int bx = x + w - btnsW;
 		int n = list().size();
-		StyledButton up = new StyledButton(bx, y, btnW, 18, Component.literal("▲"), () -> swap(i, i - 1))
+		StyledButton up = new StyledButton(bx, y, btnW, 18, Component.literal("▲"), () -> moveRow(i, i - 1))
 			.withTooltipText("Move up (entry becomes index " + (i - 1) + ")");
-		StyledButton down = new StyledButton(bx + btnW + 2, y, btnW, 18, Component.literal("▼"), () -> swap(i, i + 1))
+		StyledButton down = new StyledButton(bx + btnW + 2, y, btnW, 18, Component.literal("▼"), () -> moveRow(i, i + 1))
 			.withTooltipText("Move down (entry becomes index " + (i + 1) + ")");
 		StyledButton rm = new StyledButton(bx + (btnW + 2) * 2, y, btnW, 18, Component.literal("×"), () -> {
 			list().remove(i);
@@ -259,15 +266,10 @@ public class CustomModelDataStudioScreen extends StudioScreen {
 		this.addRenderableWidget(rm);
 	}
 
-	@SuppressWarnings({"unchecked", "rawtypes"})
-	private void swap(int a, int b) {
-		List l = list();
-		if (a < 0 || b < 0 || a >= l.size() || b >= l.size()) return;
-		Object tmp = l.get(a);
-		l.set(a, l.get(b));
-		l.set(b, tmp);
-		if (b < firstRow) firstRow = b;
-		if (b >= firstRow + visibleRows) firstRow = b - visibleRows + 1;
+	private void moveRow(int from, int to) {
+		int row = moveEntry(list(), from, to - from);
+		if (row < firstRow) firstRow = row;
+		if (row >= firstRow + visibleRows) firstRow = row - visibleRows + 1;
 		this.init();
 	}
 
@@ -315,6 +317,60 @@ public class CustomModelDataStudioScreen extends StudioScreen {
 		if (list().isEmpty()) {
 			graphics.text(this.font, "No " + tab.label.toLowerCase(Locale.ROOT) + " yet — add one below.", rowsX + 4, rowsY + 6, COL_MUTED);
 		}
+	}
+
+	@Override
+	protected void renderAbove(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+		int step = drag.scrollStep(mouseY, rowsY, rowsY + visibleRows * ROW_H);
+		if (step != 0 && firstRow + step >= 0 && firstRow + step + visibleRows <= list().size()) {
+			firstRow += step;
+			this.init();
+		}
+		for (int i = firstRow; i < Math.min(list().size(), firstRow + visibleRows); i++) {
+			int y = rowsY + (i - firstRow) * ROW_H;
+			RowDrag.grip(graphics, rowsX, y, 18, mouseX >= rowsX && mouseX < rowsX + INDEX_W - 4 && mouseY >= y && mouseY < y + 18);
+		}
+		graphics.enableScissor(rowsX, rowsY - 2, rowsX + rowsW, rowsY + visibleRows * ROW_H);
+		drag.render(graphics, rowsX, rowsW, mouseY, firstRowY(), ROW_H, 0, list().size());
+		graphics.disableScissor();
+	}
+
+	/** Where entry 0 is, or would be if it wasn't scrolled away; rows have a gap below them. */
+	private int firstRowY() {
+		return rowsY - 1 - firstRow * ROW_H;
+	}
+
+	@Override
+	public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
+		int row = (int) Math.floor((event.y() - firstRowY()) / ROW_H);
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && event.x() >= rowsX && event.x() < rowsX + INDEX_W - 4
+			&& event.y() >= rowsY && row < Math.min(list().size(), firstRow + visibleRows)) {
+			this.setFocused(null);
+			dragged = row;
+			drag.start(row, event.y());
+			return true;
+		}
+		return super.mouseClicked(event, doubleClick);
+	}
+
+	@Override
+	public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+		return drag.drag(event.y()) || super.mouseDragged(event, dx, dy);
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent event) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+			int by = drag.release(event.y(), firstRowY(), ROW_H, 0, list().size());
+			if (by != 0) moveRow(dragged, dragged + by);
+		}
+		return super.mouseReleased(event);
+	}
+
+	@Override
+	public void added() {
+		super.added();
+		drag.stop();
 	}
 
 	@Override

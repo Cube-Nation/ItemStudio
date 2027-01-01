@@ -77,6 +77,11 @@ public abstract class ItemSetup {
 		return List.of();
 	}
 
+	/** The two sections are shown beside each other instead of one at a time; {@link #build} adds one row above them. */
+	public boolean sideBySide() {
+		return false;
+	}
+
 	public int selectedSection() {
 		return 0;
 	}
@@ -114,7 +119,7 @@ public abstract class ItemSetup {
 		public abstract void build(FormBuilder form, SetupContext ctx);
 	}
 
-	/** Item-specific tiles ("For this item") show only for items this returns true for. */
+	/** The tile shows only for items this returns true for. */
 	public boolean appliesTo(ItemStack stack) {
 		return true;
 	}

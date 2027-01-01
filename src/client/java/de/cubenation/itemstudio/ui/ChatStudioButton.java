@@ -18,6 +18,7 @@ import net.minecraft.network.chat.Component;
 /**
  * Small, unobtrusive ✎ button at the right end of the open chat (just above the input line) that opens
  * Text Studio with the current chat input. "Insert into Chat" writes the result back into the input line.
+ * Right of it is a smiley of the same look for emojis, symbols and emoticons ({@link SymbolPickerScreen}).
  * Starts prominent so people notice it. Right-click opens a small menu to pick the look or hide the button.
  * The look (prominent / grey frame / icon only / off) can also be chosen in the mod settings
  * ({@link ModConfig#chatTextStudioButton}, {@link ModConfig#chatTextStudioButtonStyle}).
@@ -26,9 +27,13 @@ public class ChatStudioButton extends AbstractWidget {
 	private static final Component LABEL = Component.literal("✎ Text Studio");
 	private static final Component LABEL_SUBTLE = Component.literal("✎");
 	private static final int HEIGHT = 13;
+	private static final int SMILEY = 0xFFFACC15;
 	private static final String[] STYLE_NAMES = {"Prominent", "Grey frame", "Icon only"};
 	private static final int ITEM_H = 12;
+	private static final Component LABEL_SYMBOLS = Component.literal("☺");
 	private final ChatScreen chat;
+	/** Whether this is the button for symbols and not the one for Text Studio. */
+	private final boolean symbols;
 	/** Right-click options menu (drawn above the button; clicks are taken before the chat sees them). */
 	private boolean menuOpen = false;
 
@@ -40,12 +45,13 @@ public class ChatStudioButton extends AbstractWidget {
 		return style() == 2;
 	}
 
-	private static int width(net.minecraft.client.gui.Font font) {
-		return subtle() ? font.width(LABEL_SUBTLE) + 8 : font.width(LABEL) + 10;
+	private static int width(net.minecraft.client.gui.Font font, boolean symbols) {
+		return symbols ? HEIGHT + 2 : subtle() ? font.width(LABEL_SUBTLE) + 8 : font.width(LABEL) + 10;
 	}
 
-	private ChatStudioButton(ChatScreen chat, int x, int y, int w) {
-		super(x, y, w, HEIGHT, subtle() ? LABEL_SUBTLE : LABEL);
+	private ChatStudioButton(ChatScreen chat, int x, int y, int w, boolean symbols) {
+		super(x, y, w, HEIGHT, symbols ? LABEL_SYMBOLS : subtle() ? LABEL_SUBTLE : LABEL);
+		this.symbols = symbols;
 		this.chat = chat;
 	}
 
@@ -59,7 +65,8 @@ public class ChatStudioButton extends AbstractWidget {
 		for (boolean moved = true; moved; ) {
 			moved = false;
 			for (AbstractWidget o : Screens.getWidgets(chat)) {
-				if (o == this || !o.visible || o instanceof EditBox || o.getWidth() > chat.width / 2) continue;
+				// the smiley is the one in the corner; the other moves beside it
+				if (o == this || symbols && o instanceof ChatStudioButton || !o.visible || o instanceof EditBox || o.getWidth() > chat.width / 2) continue;
 				if (o.getY() >= getY() + HEIGHT || o.getY() + o.getHeight() <= getY()) continue;
 				if (o.getX() < right && o.getX() + o.getWidth() > right - getWidth()) {
 					right = o.getX() - 2;
@@ -118,11 +125,12 @@ public class ChatStudioButton extends AbstractWidget {
 		Minecraft mc = Minecraft.getInstance();
 		setMenuOpen(false);
 		if (item == 3) {
-			ModConfig.get().chatTextStudioButton = false;
+			if (symbols) ModConfig.get().chatSymbolButton = false;
+			else ModConfig.get().chatTextStudioButton = false;
 			ModConfig.save();
 			this.visible = false;
 			this.active = false;
-			if (mc.player != null) mc.player.sendSystemMessage(Component.literal("[Item Studio] Text Studio chat button hidden. Turn it back on in the mod settings.")
+			if (mc.player != null) mc.player.sendSystemMessage(Component.literal("[Item Studio] " + (symbols ? "Symbol" : "Text Studio") + " chat button hidden. Turn it back on in the mod settings.")
 				.withColor(0x94A3B8));
 			return;
 		}
@@ -181,22 +189,26 @@ public class ChatStudioButton extends AbstractWidget {
 	/** Registers the screen hook once from the client entrypoint. */
 	public static void register() {
 		ScreenEvents.AFTER_INIT.register((client, screen, w, h) -> {
-			if (screen instanceof ChatScreen chat && ModConfig.get().enabled && ModConfig.get().chatTextStudioButton) {
-				// Right end, directly above the input line: the left side is used by chat messages and command suggestions
-				int bw = width(Screens.getFont(chat));
-				ChatStudioButton button = new ChatStudioButton(chat, w - bw - 2, h - 14 - HEIGHT - 2, bw);
-				Screens.getWidgets(chat).add(button);
-				button.avoidOthers();
-				// Screen events are per init: take menu clicks and Esc before the chat handles them
-				net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.allowMouseClick(chat).register((s, event) -> button.allowClick(event));
-				net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents.allowKeyPress(chat).register((s, event) -> {
-					if (button.menuOpen && event.key() == InputConstants.KEY_ESCAPE) {
-						button.setMenuOpen(false);
-						return false;
-					}
-					return true;
-				});
+			if (!(screen instanceof ChatScreen chat) || !ModConfig.get().enabled) return;
+			if (ModConfig.get().chatSymbolButton) add(chat, w, h, true);
+			if (ModConfig.get().chatTextStudioButton) add(chat, w, h, false);
+		});
+	}
+
+	private static void add(ChatScreen chat, int w, int h, boolean symbols) {
+		// Right end, directly above the input line: the left side is used by chat messages and command suggestions
+		int bw = width(Screens.getFont(chat), symbols);
+		ChatStudioButton button = new ChatStudioButton(chat, w - bw - 2, h - 14 - HEIGHT - 2, bw, symbols);
+		Screens.getWidgets(chat).add(button);
+		button.avoidOthers();
+		// Screen events are per init: take menu clicks and Esc before the chat handles them
+		net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents.allowMouseClick(chat).register((s, event) -> button.allowClick(event));
+		net.fabricmc.fabric.api.client.screen.v1.ScreenKeyboardEvents.allowKeyPress(chat).register((s, event) -> {
+			if (button.menuOpen && event.key() == InputConstants.KEY_ESCAPE) {
+				button.setMenuOpen(false);
+				return false;
 			}
+			return true;
 		});
 	}
 
@@ -221,6 +233,10 @@ public class ChatStudioButton extends AbstractWidget {
 			setMenuOpen(!menuOpen);
 			return;
 		}
+		if (symbols) {
+			SymbolPickerScreen.openForChat(chat);
+			return;
+		}
 		EditBox input = ((ChatScreenAccessor) chat).itemstudio$getInput();
 		String current = input != null ? input.getValue() : "";
 		mc.gui.setScreen(TextStudioScreen.forChat(new ChatScreen(current, false), current, text -> {
@@ -237,7 +253,7 @@ public class ChatStudioButton extends AbstractWidget {
 			renderMenu(graphics, mouseX, mouseY);
 		} else if (this.isHovered()) {
 			HelpText.show(graphics, Minecraft.getInstance().font, java.util.List.of(),
-				"## Text Studio\nClick: Format the chat line (colors, & codes, /tellraw …)\nRight-click: Options", mouseX, mouseY);
+				symbols ? "## Symbols\nClick: Insert emojis, symbols and emoticons\nRight-click: Options" : "## Text Studio\nClick: Format the chat line (colors, & codes, /tellraw …)\nRight-click: Options", mouseX, mouseY);
 		}
 	}
 
@@ -246,6 +262,7 @@ public class ChatStudioButton extends AbstractWidget {
 		int x = getX();
 		int y = getY();
 		int w = getWidth();
+		Component label = symbols ? LABEL_SYMBOLS : subtle() ? LABEL_SUBTLE : LABEL;
 		if (subtle()) {
 			// Quiet variant: faint frame, grey pencil; lights up on hover
 			int frame = hover ? 0xFFA855F7 : 0x55FFFFFF;
@@ -254,7 +271,7 @@ public class ChatStudioButton extends AbstractWidget {
 			graphics.fill(x, y + HEIGHT - 1, x + w, y + HEIGHT, frame);
 			graphics.fill(x, y, x + 1, y + HEIGHT, frame);
 			graphics.fill(x + w - 1, y, x + w, y + HEIGHT, frame);
-			graphics.centeredText(Minecraft.getInstance().font, LABEL_SUBTLE, x + w / 2, y + 3, hover ? 0xFFFFFFFF : 0xFF9CA3AF);
+			graphics.centeredText(Minecraft.getInstance().font, label, x + w / 2, y + 3, hover ? symbols ? SMILEY : 0xFFFFFFFF : 0xFF9CA3AF);
 			return;
 		}
 		boolean grey = style() == 1;
@@ -264,7 +281,7 @@ public class ChatStudioButton extends AbstractWidget {
 		graphics.fill(x, y + HEIGHT - 1, x + w, y + HEIGHT, border);
 		graphics.fill(x, y, x + 1, y + HEIGHT, border);
 		graphics.fill(x + w - 1, y, x + w, y + HEIGHT, border);
-		graphics.centeredText(Minecraft.getInstance().font, LABEL, x + w / 2, y + 3, hover ? 0xFFFFFFFF : grey ? 0xFFD1D5DB : 0xFFE9D5FF);
+		graphics.centeredText(Minecraft.getInstance().font, label, x + w / 2, y + 3, symbols && (hover || !grey) ? hover ? 0xFFFEF08A : SMILEY : hover ? 0xFFFFFFFF : grey ? 0xFFD1D5DB : 0xFFE9D5FF);
 	}
 
 	@Override

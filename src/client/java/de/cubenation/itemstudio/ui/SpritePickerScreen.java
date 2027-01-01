@@ -334,11 +334,7 @@ public class SpritePickerScreen extends Screen {
 		}
 
 		if (toastMessage != null && System.currentTimeMillis() < toastUntilMs) {
-			int tw = Math.min(panelW - 40, this.font.width(toastMessage) + 20);
-			int tx = panelX + (panelW - tw) / 2;
-			int ty = panelY + panelH - 52;
-			StudioScreen.drawPanel(graphics, tx, ty, tw, 18, 0xEE14532D, 0xFF4ADE80);
-			graphics.centeredText(this.font, toastMessage, tx + tw / 2, ty + 5, COL_TEXT_PRIMARY);
+			StudioScreen.drawToast(graphics, this.font, toastMessage, panelX + panelW / 2, panelY + panelH - 34, panelW - 40, false);
 		}
 	}
 

@@ -38,13 +38,18 @@ public class FormBuilder {
 	}
 
 	public FormBuilder(Font font, Consumer<AbstractWidget> adder, int x, int y, int width, int labelW) {
+		// a short label leaves enough room beside it in a narrow form, too
+		this(font, adder, x, y, width, labelW, width < 230 && width - labelW < 138);
+	}
+
+	/** @param stacked labels above the fields instead of beside them */
+	FormBuilder(Font font, Consumer<AbstractWidget> adder, int x, int y, int width, int labelW, boolean stacked) {
 		this.font = font;
 		this.adder = adder;
 		this.x = x;
 		this.y = y;
 		this.width = width;
-		// a short label leaves enough room beside it in a narrow form, too
-		this.stacked = width < 230 && width - labelW < 138;
+		this.stacked = stacked;
 		this.labelW = stacked ? width : labelW;
 	}
 

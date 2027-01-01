@@ -15,8 +15,6 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.contents.objects.AtlasSprite;
-import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -140,7 +138,14 @@ public class TextStudioScreen extends Screen {
 		TEMPLATES
 	}
 
-	private record ContextAction(String label, int color, Runnable action) {
+	private record ContextAction(String label, int color, Runnable action, String keys) {
+		ContextAction(String label, int color, Runnable action) {
+			this(label, color, action, null);
+		}
+
+		int width(net.minecraft.client.gui.Font font) {
+			return font.width(label) + (keys == null ? 0 : 10 + HelpText.keysWidth(font, keys));
+		}
 	}
 
 	private record TokenLayout(int idx, int x, int y, int w, int h, int lineIdx) {
@@ -179,8 +184,6 @@ public class TextStudioScreen extends Screen {
 	private List<int[]> exportLines = new ArrayList<>();
 	private boolean draggingSplitter = false;
 	private boolean popoverForShadow = false;
-	private int shadowSwatchStartX = -1, shadowSwatchStartY = -1;
-	private int hoveredShadowSwatchIdx = -1;
 
 	// Popover state
 	private PopoverKind activePopover = PopoverKind.NONE;
@@ -189,17 +192,20 @@ public class TextStudioScreen extends Screen {
 	private String draftHex = "#5BCEFA";
 	private String draftGradStart = "#FF5555";
 	private String draftGradEnd = "#5555FF";
-	private String draftShadowMode = "default";
-	private String draftShadowHex = "#FF000000";
 	private String draftKeybind = "key.jump";
 	private String draftScoreTarget = "@s";
 	private String draftScoreObj = "kills";
 	private String draftSelector = "@p";
+	private String draftSeparator = "";
 	private String draftTransKey = "item.minecraft.diamond_sword";
 	private String draftHoverText = "";
 	private String draftClickAction = "run_command";
 	private String draftClickValue = "";
 	private int insertRowY = -1;
+	/** Row of shadow, hover and click, or -1 if they stand behind the colors. */
+	private int extrasRowY = -1;
+	/** Line between the colors and the extras behind them. */
+	private int row2DividerX;
 	/** Left edge of Import / templates in the document header (the legend sits left of it). */
 	private int docHeaderButtonsX;
 
@@ -212,15 +218,18 @@ public class TextStudioScreen extends Screen {
 	private String draftInsertion = "";
 	// Translation arguments / fallback, player head
 	private String draftTransFallback = "";
-	private String draftTransArgs = "";
+	private List<String> draftTransArgs = new ArrayList<>();
 	private String draftHeadPlayer = "";
 	private boolean draftHeadHat = true;
+	private String draftHeadSkin = "";
 	/** Token being edited by the Head/Translation popover ("Update" instead of "Insert"), or -1. */
 	private int editTokenIdx = -1;
 
 	// Color picker (HEX popover)
 	private final ColorField picker = new ColorField(0x5BCEFA, () -> pickerChanged(true));
 	private boolean pickerDrag;
+	/** Opacity of a picked shadow color, 0 to 255. */
+	private int pickerAlpha = 0xFF;
 	private EditBox pickerHexBox;
 	private boolean suppressPickerHex = false;
 	/** When >= 0 the picker edits gradient stop i and returns to the gradient popover. */
@@ -280,6 +289,8 @@ public class TextStudioScreen extends Screen {
 	private final List<Integer> row1Dividers = new ArrayList<>();
 
 	private final Unsaved unsaved = new Unsaved(() -> null);
+	/** The same for what is typed in the popover of an event or of something to insert. */
+	private Unsaved popoverUnsaved = new Unsaved(() -> null);
 	private String toastMessage = null;
 	private long toastUntilMs = 0;
 
@@ -293,7 +304,7 @@ public class TextStudioScreen extends Screen {
 		this.onApplyToItem = onApplyToItem;
 		ensureInitialized();
 		if (initialMiniMessage != null && !initialMiniMessage.isEmpty()) {
-			this.doc.importFromClipboard(initialMiniMessage);
+			this.doc.openText(initialMiniMessage);
 		} else if (onApplyToItem != null) {
 			// editing a field (name, lore line, sign, …): start empty; the welcome text is only for the free studio
 			this.doc.importLegacyString("");
@@ -433,8 +444,6 @@ public class TextStudioScreen extends Screen {
 		if (draftHex == null) draftHex = "#5BCEFA";
 		if (draftGradStart == null) draftGradStart = "#FF5555";
 		if (draftGradEnd == null) draftGradEnd = "#5555FF";
-		if (draftShadowMode == null) draftShadowMode = "default";
-		if (draftShadowHex == null) draftShadowHex = "#FF000000";
 		if (draftKeybind == null) draftKeybind = "key.jump";
 		if (draftHoverText == null) draftHoverText = "";
 		if (draftClickAction == null) draftClickAction = "run_command";
@@ -477,14 +486,15 @@ public class TextStudioScreen extends Screen {
 				if (pickerTargetStop >= 0 && pickerTargetStop < gradStops.size()) {
 					start = RichTextDocument.parseHexRgb(gradStops.get(pickerTargetStop));
 				}
+				if (start == null && popoverForShadow) {
+					int shadow = shadowArgb(st);
+					pickerAlpha = shadow >>> 24;
+					start = shadow & 0xFFFFFF;
+				}
 				if (start == null) start = st.colorRgb();
 				if (start == null) start = RichTextDocument.parseHexRgb(draftHex);
 				picker.setRgb(start == null ? 0x5BCEFA : start);
 				pickerChanged(false);
-			}
-			case SHADOW -> {
-				draftShadowMode = st.shadowMode();
-				draftShadowHex = st.shadowHex();
 			}
 			case HOVER -> {
 				draftHoverMode = st.hasHover() ? st.hoverMode() : "text";
@@ -506,7 +516,59 @@ public class TextStudioScreen extends Screen {
 			}
 			default -> {}
 		}
+		popoverUnsaved = new Unsaved(switch (kind) {
+			// only looking at another tab or action is no change
+			case HOVER -> () -> List.of(st.hasHover() ? draftHoverMode : "", draftHoverText, draftHoverItem, draftEntType, draftEntUuid, draftEntName);
+			case CLICK -> () -> List.of(st.hasClick() || !draftClickValue.isBlank() ? draftClickAction : "", draftClickValue, draftInsertion);
+			case KEYBIND -> () -> draftKeybind;
+			case SCORE -> () -> List.of(draftScoreTarget, draftScoreObj);
+			case SELECTOR -> () -> List.of(draftSelector, draftSeparator);
+			case TRANSLATABLE -> () -> List.of(draftTransKey, draftTransFallback, translationArgs());
+			case HEAD -> () -> List.of(draftHeadPlayer, draftHeadHat, draftHeadSkin);
+			default -> () -> null;
+		});
+		popoverUnsaved.opened();
 		this.init();
+	}
+
+	/** Cancel, Escape or a click beside the popover: asks first if something typed would be lost. */
+	private boolean mayClosePopover() {
+		return popoverUnsaved.mayClose(popoverUnsaved.changed(), "Your changes here are not applied yet.");
+	}
+
+	private void cancelPopover() {
+		if (mayClosePopover()) closePopover();
+	}
+
+	/** Opens or closes a color popover for the text or its shadow; one that is open for the other of the two is switched. */
+	private void toggleColorPopover(PopoverKind kind, boolean shadow) {
+		if (popoverForShadow != shadow || pickerTargetStop >= 0) activePopover = PopoverKind.NONE;
+		popoverForShadow = shadow;
+		pickerTargetStop = -1;
+		togglePopover(kind, -1);
+	}
+
+	/** True while the color picker is open for the shadow itself, not for a stop of its gradient. */
+	private boolean pickingShadow() {
+		return popoverForShadow && pickerTargetStop < 0;
+	}
+
+	/** The custom shadow color, or the one the game gives this text color. */
+	private static int shadowArgb(TokenStyle st) {
+		Integer custom = "custom".equals(st.shadowMode()) ? RichTextDocument.parseHexArgb(st.shadowHex()) : null;
+		if (custom != null) return custom;
+		int rgb = st.colorRgb() != null ? st.colorRgb() : 0xFFFFFF;
+		return 0xFF000000 | rgb >> 2 & 0x3F3F3F;
+	}
+
+	/** The color that shows sprites and heads as they are: white, which needs no color where text is white anyway. */
+	private Integer pictureColor() {
+		return caps.whiteText() ? null : Integer.valueOf(0xFFFFFF);
+	}
+
+	/** Whether a picture has its own colors, and not those of a tint or of the text at its place. */
+	private boolean originalColors(TokenStyle st) {
+		return st.colorRgb() == null ? caps.whiteText() : st.colorRgb() == 0xFFFFFF;
 	}
 
 	private void applyTargetStyle(UnaryOperator<TokenStyle> mutator) {
@@ -538,18 +600,10 @@ public class TextStudioScreen extends Screen {
 
 		// Responsive breakpoints:
 		// - wideRow1 (>= 900px): Insert tools + Import fit cleanly in Row 1 with balanced spacing
-		// - ultraWideColors (>= 920px): Text & Shadow color bars sit side-by-side on Row 2 (2 rows total!)
 		boolean wideRow1 = innerW >= 900; // formatting + font + hover/click + insert group + undo/apply/close need ~890 px
-		boolean ultraWideColors = innerW >= 920;
 
 		toolbarY = panelY + 4;
-		if (wideRow1 && ultraWideColors) {
-			toolbarH = 45; // 2 rows
-		} else if (wideRow1) {
-			toolbarH = 65; // 3 rows
-		} else {
-			toolbarH = 85; // 4 rows
-		}
+		toolbarH = wideRow1 ? 45 : 85; // wide: formatting + inserts, colors + extras; otherwise a row each
 
 		int maxExportH = maxExportHeight();
 		exportPreviewHeight = Math.max(24, Math.min(exportPreviewHeight, maxExportH));
@@ -612,13 +666,13 @@ public class TextStudioScreen extends Screen {
 		canvasH = Math.max(48, footerY - canvasY - 5);
 
 		buildToolbarRow1(st, innerX, toolbarY + 4, innerW, wideRow1);
-		if (ultraWideColors) {
-			int halfW = (innerW - 12) / 2;
-			buildToolbarRow2(st, innerX, toolbarY + 24, halfW);
-			buildToolbarRow3Shadow(st, innerX + halfW + 12, toolbarY + 24, innerW - halfW - 12);
+		int colorsEnd = buildToolbarRow2(st, innerX, toolbarY + 24, innerW);
+		extrasRowY = wideRow1 ? -1 : toolbarY + 44;
+		if (wideRow1) {
+			row2DividerX = colorsEnd + 1;
+			buildExtras(st, colorsEnd + 6, toolbarY + 24, innerX + innerW);
 		} else {
-			buildToolbarRow2(st, innerX, toolbarY + 24, innerW);
-			buildToolbarRow3Shadow(st, innerX, toolbarY + 44, innerW);
+			buildExtras(st, innerX + 38, extrasRowY, innerX + innerW);
 		}
 		if (!wideRow1) {
 			insertRowY = toolbarY + 64;
@@ -743,7 +797,7 @@ public class TextStudioScreen extends Screen {
 		if (wideRow1) {
 			int availLeft = cx + 10;
 			int availRight = undoX - 10;
-			int groupW = insertGroupWidth();
+			int groupW = namesWidth(fitNames(INSERT_NAMES, availRight - availLeft));
 			int ix = availLeft + Math.max(0, (availRight - availLeft - groupW) / 2);
 			if (ix > cx + 4) {
 				row1Dividers.add(ix - 5);
@@ -797,72 +851,78 @@ public class TextStudioScreen extends Screen {
 	}
 
 	private void buildToolbarRow4Insert(TokenStyle st, int x, int y, int width) {
-		buildInsertGroup(st, x + 38, y, x + width); // leave space for the "Ins:" label
+		buildInsertGroup(st, x + 38, y, x + width); // leave space for the "Insert" label
 	}
 
-	private int hoverBtnW() {
-		return Math.max(46, this.font.width("Hover…") + 10);
+	/** Names of the insert buttons: the full one, and a short one if there is no room. */
+	private static final String[][] INSERT_NAMES = {{"☺ Symbol…", "☺"}, {"Sprite…"}, {"Player head…", "Head…"}, {"Keybind…", "Key…"}, {"Scoreboard…", "Score…"}, {"Selector…"},
+		{"Translation…", "Trans…"}};
+	private static final String[][] COLOR_NAMES = {{"More colors…", "More…"}, {"Gradient…", "Grad…"}, {"Pride flag…", "Pride…"}, {"Rainbow"}};
+
+	/** The full names, shortened one by one (those that save the most first) until the buttons fit into {@code avail}. */
+	private String[] fitNames(String[][] names, int avail) {
+		String[] out = new String[names.length];
+		for (int i = 0; i < out.length; i++) out[i] = names[i][0];
+		while (namesWidth(out) > avail) {
+			int best = -1, saved = 0;
+			for (int i = 0; i < out.length; i++) {
+				int s = this.font.width(out[i]) - this.font.width(names[i][names[i].length - 1]);
+				if (s > saved) {
+					saved = s;
+					best = i;
+				}
+			}
+			if (best < 0) break;
+			out[best] = names[best][names[best].length - 1];
+		}
+		return out;
 	}
 
-	private int clickBtnW() {
-		return Math.max(44, this.font.width("Click…") + 10);
+	private int nameW(String name) {
+		return this.font.width(name) + (panelW < 500 ? 7 : 9);
 	}
 
-	private Component spriteLabel() {
-		return Component.empty()
-			.append(Component.object(new AtlasSprite(Identifier.withDefaultNamespace("items"), Identifier.withDefaultNamespace("item/diamond"))))
-			.append(Component.literal(" Sprite"));
-	}
-
-	/** Width of hover, click and the insert buttons incl. gaps. */
-	private int insertGroupWidth() {
-		return hoverBtnW() + 2 + clickBtnW() + 8 + Math.max(50, this.font.width(spriteLabel()) + 10) + 2
-			+ Math.max(38, this.font.width("Key…") + 9) + 2 + Math.max(44, this.font.width("Score…") + 9) + 2
-			+ Math.max(54, this.font.width("Selector…") + 9) + 2 + Math.max(44, this.font.width("Trans…") + 9) + 2
-			+ Math.max(42, this.font.width("Head…") + 9);
+	private int namesWidth(String[] names) {
+		int w = -2;
+		for (String name : names) w += nameW(name) + 2;
+		return w;
 	}
 
 	/**
-	 * Hover and click (they attach to the selected text), then the inline inserts. Buttons that do not fit before
-	 * {@code maxRight} are left out (the narrowest windows only).
+	 * The inline inserts. Those that do not fit before {@code maxRight} are left out (the narrowest windows only).
 	 */
 	private void buildInsertGroup(TokenStyle st, int x, int y, int maxRight) {
-		int h = 17;
-		int cx = x;
-		cx = addToolBtn(TextCapabilities.Feature.HOVER_CLICK, cx, y, hoverBtnW(), h, Component.literal("Hover…"),
-			st.hasHover() || activePopover == PopoverKind.HOVER, st.hasHover() ? COL_LEGEND_HOVER : 0,
-			"Add or edit Hover tooltip (MiniMessage) for selection or typing", () -> togglePopover(PopoverKind.HOVER, -1));
-		cx = addToolBtn(TextCapabilities.Feature.HOVER_CLICK, cx, y, clickBtnW(), h, Component.literal("Click…"),
-			st.hasClick() || activePopover == PopoverKind.CLICK, st.hasClick() ? COL_LEGEND_CLICK : 0,
-			"Add or edit Click action (Run, Suggest, URL, Copy, Page, Dialog, Custom) and shift-click insertion",
-			() -> togglePopover(PopoverKind.CLICK, -1));
-		cx += 6;
-
-		Component spriteLbl = spriteLabel();
-		int spriteW = Math.max(50, this.font.width(spriteLbl) + 10);
-		if (cx + spriteW <= maxRight) cx = addToolBtn(TextCapabilities.Feature.SPRITE, cx, y, spriteW, h, spriteLbl, false, COL_ACCENT,
+		String[] n = fitNames(INSERT_NAMES, maxRight - x);
+		int cx = x, right = maxRight;
+		if (cx + nameW(n[0]) <= right) {
+			cx = addToolBtn(cx, y, nameW(n[0]), 17, Component.literal(n[0]), false, 0, "Insert emojis, symbols and emoticons", () -> {
+				activePopover = PopoverKind.NONE;
+				SymbolPickerScreen.open(this, doc::insertPlainText);
+			});
+		}
+		cx = addInsertBtn(TextCapabilities.Feature.SPRITE, cx, y, right, n[1], PopoverKind.NONE,
 			"Insert an inline Atlas Sprite at the cursor", () -> {
 				activePopover = PopoverKind.NONE;
 				this.minecraft.gui.setScreen(new SpritePickerScreen(this, tag -> {
-					doc.insertSprite(tag);
+					doc.insertSprite(tag, pictureColor());
 					showToast("Inserted " + tag);
 				}));
 			});
-		int keyW = Math.max(38, this.font.width("Key…") + 9);
-		if (cx + keyW <= maxRight) cx = addToolBtn(TextCapabilities.Feature.KEYBIND, cx, y, keyW, h, Component.literal("Key…"),
-			activePopover == PopoverKind.KEYBIND, 0, "Insert an inline Keybind (e.g. key.jump)", () -> togglePopover(PopoverKind.KEYBIND, -1));
-		int scoreW = Math.max(44, this.font.width("Score…") + 9);
-		if (cx + scoreW <= maxRight) cx = addToolBtn(TextCapabilities.Feature.RESOLVED, cx, y, scoreW, h, Component.literal("Score…"),
-			activePopover == PopoverKind.SCORE, 0, "Insert a live Scoreboard value (e.g. @s : kills)", () -> togglePopover(PopoverKind.SCORE, -1));
-		int selW = Math.max(54, this.font.width("Selector…") + 9);
-		if (cx + selW <= maxRight) cx = addToolBtn(TextCapabilities.Feature.RESOLVED, cx, y, selW, h, Component.literal("Selector…"),
-			activePopover == PopoverKind.SELECTOR, 0, "Insert an Entity Selector (e.g. @p, @s, @e[type=pig])", () -> togglePopover(PopoverKind.SELECTOR, -1));
-		int transW = Math.max(44, this.font.width("Trans\u2026") + 9);
-		if (cx + transW <= maxRight) cx = addToolBtn(TextCapabilities.Feature.TRANSLATE, cx, y, transW, h, Component.literal("Trans\u2026"),
-			activePopover == PopoverKind.TRANSLATABLE, 0, "Insert a Translatable language key (e.g. item.minecraft.diamond)", () -> openTranslationPopover(-1));
-		int headW = Math.max(42, this.font.width("Head\u2026") + 9);
-		if (cx + headW <= maxRight) addToolBtn(TextCapabilities.Feature.SPRITE, cx, y, headW, h, Component.literal("Head\u2026"),
-			activePopover == PopoverKind.HEAD, 0, "Insert a player head (shows the skin's face inline)", () -> openHeadPopover(-1));
+		cx = addInsertBtn(TextCapabilities.Feature.SPRITE, cx, y, right, n[2], PopoverKind.HEAD,
+			"Insert a player head (shows the skin's face inline)", () -> openHeadPopover(-1));
+		cx = addInsertBtn(TextCapabilities.Feature.KEYBIND, cx, y, right, n[3], PopoverKind.KEYBIND,
+			"Insert an inline Keybind (e.g. key.jump)", () -> togglePopover(PopoverKind.KEYBIND, -1));
+		cx = addInsertBtn(TextCapabilities.Feature.RESOLVED, cx, y, right, n[4], PopoverKind.SCORE,
+			"Insert a live Scoreboard value (e.g. @s : kills)", () -> openScorePopover(-1));
+		cx = addInsertBtn(TextCapabilities.Feature.RESOLVED, cx, y, right, n[5], PopoverKind.SELECTOR,
+			"Insert an Entity Selector (e.g. @p, @s, @e[type=pig])", () -> openSelectorPopover(-1));
+		addInsertBtn(TextCapabilities.Feature.TRANSLATE, cx, y, right, n[6], PopoverKind.TRANSLATABLE,
+			"Insert a Translatable language key (e.g. item.minecraft.diamond)", () -> openTranslationPopover(-1));
+	}
+
+	private int addInsertBtn(TextCapabilities.Feature feature, int x, int y, int maxRight, String name, PopoverKind kind, String tooltip, Runnable action) {
+		if (x + nameW(name) > maxRight) return x;
+		return addToolBtn(feature, x, y, nameW(name), 17, Component.literal(name), kind != PopoverKind.NONE && activePopover == kind, 0, tooltip, action);
 	}
 
 	/** Import and templates fill or replace the whole document: they sit in the document header, right of the legend. */
@@ -870,10 +930,12 @@ public class TextStudioScreen extends Screen {
 		int h = 13;
 		int y = canvasY + 3;
 		int tmplW = 16;
-		int tmplX = canvasX + canvasW - 6 - tmplW;
+		int helpX = canvasX + canvasW - 5 - 16;
+		int tmplX = helpX - 3 - tmplW;
 		int importW = Math.max(40, this.font.width("Import…") + 8);
 		int importX = tmplX - 3 - importW;
 		docHeaderButtonsX = importX;
+		this.addRenderableWidget(new StyledButton(helpX, canvasY + 1, 16, 16, Component.literal("Controls"), () -> { }).asControlsIcon().withHelp(controls(), 320));
 		this.addRenderableWidget(
 			new StyledButton(importX, y, importW, h, Component.literal("Import…"), this::importFromClipboard, 0xFFA855F7)
 				.withTooltipText(IMPORT_TOOLTIP)
@@ -894,116 +956,161 @@ public class TextStudioScreen extends Screen {
 		}
 	}
 
+	/** The keys that no button shows, in the format of {@link HelpText}. */
+	private String controls() {
+		return "## Text\n"
+			+ "Enter: New line\n"
+			+ "Alt + ↑ / ↓: Move the line, or all selected lines\n"
+			+ "Ctrl + D: Duplicate the line or the selection\n"
+			+ "Ctrl + C / X: Copy, cut (nothing selected: the line)\n"
+			+ "Ctrl + Backspace: Delete a word\n"
+			+ "Drag: Select text\n"
+			+ "Ctrl + W: Select the word, the line, all\n"
+			+ "Shift + ← / →: Select text with the keyboard\n"
+			+ "Ctrl + ← / →: Jump a word\n"
+			+ "Right-click: Edit hover and click, copy, paste\n"
+			+ "Double-click: Select the word, edit what was inserted\n"
+			+ "Ctrl + click: Edit the click or hover, or what was inserted\n"
+			+ "Ctrl + Z / Y: Undo, redo"
+			+ (pages != null ? "\nPage Up / Page Down: Turn the page" : "");
+	}
+
 	private String pageLabel() {
 		return "Page " + (pages.index() + 1) + " of " + pages.count();
 	}
 
-	private void buildToolbarRow2(TokenStyle st, int x, int y, int width) {
+	/** @return where the next button could start */
+	private int buildToolbarRow2(TokenStyle st, int x, int y, int width) {
 		int h = 17;
 		int maxRight = x + width;
 
-		// 16 clickable Vanilla color swatches (with "Text" label space on left)
+		// 16 clickable Vanilla color swatches (with label space on the left if there is room)
 		boolean compact = width < 500;
-		int lblW = 38;
 		swatchSize = compact ? 10 : 11;
 		swatchStep = compact ? 11 : 12;
-		swatchStartX = x + lblW;
+		int left = x + (compact ? 0 : 38);
+		swatchStartX = left + swatchStep;
 		swatchStartY = y + (h - swatchSize) / 2;
+		this.addRenderableWidget(new NoColorSwatch(left, swatchStartY, swatchSize));
 
 		int cx = swatchStartX + RichTextDocument.VANILLA_COLORS.length * swatchStep + 4;
+		String[] n = fitNames(COLOR_NAMES, maxRight - cx);
+		return buildColorButtons(TextCapabilities.Feature.HEX_COLOR, n, st.colorRgb(), cx, y, h, maxRight, false);
+	}
 
-		String defLabel = compact ? "Def" : "Default";
-		int defW = Math.max(26, this.font.width(defLabel) + 8);
-		cx = addToolBtn(cx, y, defW, h, Component.literal(defLabel), st.colorRgb() == null, 0,
-			"Reset text color to default (white/uncolored)", () -> {
-				doc.applyStyle(s -> s.withColorRgb(null));
+	private static final String[][] EXTRA_NAMES = {{"Shadow…"}, {"Hover text…", "Hover…"}, {"Click action…", "Click…"}};
+
+	/** What the selected text gets besides its color. The shadow is only a button: a row like the one of the colors was easily mixed up with it. */
+	private void buildExtras(TokenStyle st, int x, int y, int maxRight) {
+		int h = 17, cx = x;
+		String[] n = fitNames(EXTRA_NAMES, maxRight - x);
+		Component label = "default".equals(st.shadowMode()) ? Component.literal("Shadow…")
+			: Component.literal("Shadow…").withStyle(s -> s.withShadowColor("none".equals(st.shadowMode()) ? 0 : shadowArgb(st)));
+		boolean open = activePopover == PopoverKind.SHADOW || popoverForShadow
+			&& (activePopover == PopoverKind.HEX || activePopover == PopoverKind.GRADIENT || activePopover == PopoverKind.PRIDE);
+		cx = addToolBtn(TextCapabilities.Feature.SHADOW, cx, y, nameW(n[0]), h, label, open || !"default".equals(st.shadowMode()), 0,
+			"Shadow of the text: color, gradient, none, or the colors of the text", () -> togglePopover(PopoverKind.SHADOW, -1));
+		cx = addToolBtn(TextCapabilities.Feature.HOVER_CLICK, cx, y, nameW(n[1]), 17, Component.literal(n[1]),
+			st.hasHover() || activePopover == PopoverKind.HOVER, st.hasHover() ? COL_LEGEND_HOVER : 0,
+			"Add or edit Hover tooltip (MiniMessage) for selection or typing", () -> editEventAtCursor(PopoverKind.HOVER));
+		addToolBtn(TextCapabilities.Feature.HOVER_CLICK, cx, y, nameW(n[2]), 17, Component.literal(n[2]),
+			st.hasClick() || activePopover == PopoverKind.CLICK, st.hasClick() ? COL_LEGEND_CLICK : 0,
+			"Add or edit Click action (Run, Suggest, URL, Copy, Page, Dialog, Custom) and shift-click insertion",
+			() -> editEventAtCursor(PopoverKind.CLICK));
+	}
+
+	private void editEventAtCursor(PopoverKind kind) {
+		if (activePopover != kind) doc.selectEventAtCursor(kind == PopoverKind.HOVER);
+		togglePopover(kind, -1);
+	}
+
+	/** Opens the hover or click event of a token: of all the text that shares it, or of the selection if the player made one there. */
+	private void editEvent(PopoverKind kind, int tokenIdx, boolean keepSelection) {
+		int[] range = keepSelection ? null : doc.eventRange(tokenIdx, kind == PopoverKind.HOVER);
+		if (range != null) doc.selectRange(range[0], range[1]);
+		boolean single = range == null && !keepSelection && doc.tokens().get(tokenIdx).kind != DocToken.Kind.CHAR;
+		togglePopover(kind, single ? tokenIdx : -1);
+	}
+
+	/** More colors, Gradient, Pride and Rainbow, for the text or its shadow; the last ones are left out if there is no room. */
+	private int buildColorButtons(TextCapabilities.Feature feature, String[] n, Integer current, int cx, int y, int h, int maxRight, boolean shadow) {
+		String what = shadow ? "shadow " : "";
+		int pickRgb = current != null ? current : 0x5BCEFA;
+		// dark colors, usual for shadows, would not be readable on the button
+		float[] lch = ColorMath.rgbToOklch(pickRgb);
+		if (lch[0] < 0.6f) pickRgb = ColorMath.oklchToRgb(0.6f, lch[1], lch[2]) & 0xFFFFFF;
+		int pickW = nameW(n[0]);
+		cx = addToolBtn(feature, cx, y, pickW, h, Component.literal(n[0]).withColor(pickRgb), activePopover == PopoverKind.HEX && popoverForShadow == shadow, 0,
+			"Color picker: HSV, RGB or OKLCH, hex input" + (shadow ? ", opacity" : "") + " and recently used colors", () -> toggleColorPopover(PopoverKind.HEX, shadow));
+
+		Component gradLbl = MiniMessageParser.parse("<gradient:#FF5555:#5555FF>" + n[1] + "</gradient>");
+		int gradW = nameW(n[1]);
+		if (cx + gradW > maxRight) return cx;
+		cx = addToolBtn(feature, cx, y, gradW, h, gradLbl, activePopover == PopoverKind.GRADIENT && popoverForShadow == shadow, 0,
+			"Apply a multi-color " + what + "gradient to selected text (2-8 stops, RGB or OKLab blending)", () -> toggleColorPopover(PopoverKind.GRADIENT, shadow));
+
+		Component prideLbl = MiniMessageParser.parse("<pride:trans>" + n[2] + "</pride>");
+		int prideW = nameW(n[2]);
+		if (cx + prideW > maxRight) return cx;
+		cx = addToolBtn(feature, cx, y, prideW, h, prideLbl, activePopover == PopoverKind.PRIDE && popoverForShadow == shadow, 0,
+			"Apply a Pride flag " + what + "gradient to selected text", () -> toggleColorPopover(PopoverKind.PRIDE, shadow));
+
+		Component rainbowLbl = MiniMessageParser.parse("<rainbow>" + n[3] + "</rainbow>");
+		int rainbowW = nameW(n[3]);
+		if (cx + rainbowW > maxRight) return cx;
+		return addToolBtn(feature, cx, y, rainbowW, h, rainbowLbl, false, 0,
+			"Apply a Rainbow " + (shadow ? "shadow " : "") + "spectrum to selected text", () -> {
+				boolean ok = shadow ? doc.applyShadowGradientToSelection(null, true) : doc.applyGradientToSelection(null, true);
+				String name = shadow ? "Rainbow shadow" : "Rainbow gradient";
+				showToast(ok ? "Applied " + name + " to selection!" : "Select text first to apply " + name + "!");
 				this.init();
 			});
+	}
 
-		int hexRgb = st.colorRgb() != null ? st.colorRgb() : 0x5BCEFA;
-		int hexW = Math.max(32, this.font.width("Pick\u2026") + 8);
-		cx = addToolBtn(TextCapabilities.Feature.HEX_COLOR, cx, y, hexW, h, Component.literal("Pick\u2026").withColor(hexRgb), activePopover == PopoverKind.HEX && !popoverForShadow, 0,
-			"Color picker: HSV, RGB or OKLCH, hex input and recently used colors", () -> { popoverForShadow = false; togglePopover(PopoverKind.HEX, -1); });
+	/** The crossed out square before the colors: text without a color of its own. */
+	private final class NoColorSwatch extends net.minecraft.client.gui.components.AbstractWidget {
+		private Boolean pictures;
 
-		Component gradLbl = MiniMessageParser.parse("<gradient:#FF5555:#5555FF>Grad…</gradient>");
-		int gradW = Math.max(34, this.font.width(gradLbl) + 8);
-		cx = addToolBtn(TextCapabilities.Feature.HEX_COLOR, cx, y, gradW, h, gradLbl, activePopover == PopoverKind.GRADIENT && !popoverForShadow, 0,
-			"Apply a multi-color gradient to selected text (2-8 stops, RGB or OKLab blending)", () -> { popoverForShadow = false; togglePopover(PopoverKind.GRADIENT, -1); });
+		NoColorSwatch(int x, int y, int size) {
+			super(x, y, size, size, Component.literal("Default color"));
+		}
 
-		Component prideLbl = MiniMessageParser.parse("<pride:trans>Pride…</pride>");
-		int prideW = Math.max(36, this.font.width(prideLbl) + 8);
-		cx = addToolBtn(TextCapabilities.Feature.HEX_COLOR, cx, y, prideW, h, prideLbl, activePopover == PopoverKind.PRIDE && !popoverForShadow, 0,
-			"Apply a Pride flag gradient to selected text", () -> { popoverForShadow = false; togglePopover(PopoverKind.PRIDE, -1); });
+		/** Other words for a picture. The selection changes while the button is there. */
+		private void updateTooltip() {
+			boolean now = doc.onlyPicturesSelected();
+			if (pictures != null && pictures == now) return;
+			pictures = now;
+			setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(now
+				? "Like the text: tints the picture with the default color of the text (" + caps.defaultColor() + " here)"
+				: "Default color: removes the color, so the text looks as usual at its place (" + (caps.whiteText() ? "white in chat, black in books" : caps.defaultColor() + " here") + ")")));
+		}
 
-		Component rainbowLbl = MiniMessageParser.parse("<rainbow>Rainbow</rainbow>");
-		int rainbowW = Math.max(44, this.font.width(rainbowLbl) + 8);
-		if (cx + rainbowW <= maxRight) {
-			addToolBtn(TextCapabilities.Feature.HEX_COLOR, cx, y, rainbowW, h, rainbowLbl, false, 0,
-				"Apply a Rainbow spectrum to selected text", () -> {
-					if (doc.applyGradientToSelection(null, true)) {
-						showToast("Applied Rainbow gradient to selection!");
-					} else {
-						showToast("Select text first to apply Rainbow gradient!");
-					}
-					this.init();
-				});
+		@Override
+		public void onClick(MouseButtonEvent event, boolean doubleClick) {
+			doc.applyColor(null);
+			TextStudioScreen.this.init();
+		}
+
+		@Override
+		protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+			updateTooltip();
+			TokenStyle st = doc.getToolbarStyle();
+			boolean selected = st.colorRgb() == null && !(pictures && originalColors(st));
+			int x = getX(), y = getY(), size = getWidth();
+			g.fill(x, y, x + size, y + size, 0xFF0B1120);
+			for (int i = 1; i < size - 1; i++) g.fill(x + i, y + size - 1 - i, x + Math.min(size - 1, i + 2), y + size - i, COL_RED);
+			g.outline(x, y, size, size, selected ? 0xFFFFFFFF : isHovered() ? COL_ACCENT : 0xFF64748B);
+		}
+
+		@Override
+		protected void updateWidgetNarration(net.minecraft.client.gui.narration.NarrationElementOutput output) {
+			defaultButtonNarrationText(output);
 		}
 	}
 
-	private void buildToolbarRow3Shadow(TokenStyle st, int x, int y, int width) {
-		int h = 17;
-		int maxRight = x + width;
-		int lblW = 38;
-		shadowSwatchStartX = x + lblW;
-		shadowSwatchStartY = y + (h - swatchSize) / 2;
-
-		int cx = shadowSwatchStartX + RichTextDocument.VANILLA_COLORS.length * swatchStep + 4;
-
-		int autoW = Math.max(28, this.font.width("Auto") + 8);
-		cx = addToolBtn(TextCapabilities.Feature.SHADOW, cx, y, autoW, h, Component.literal("Auto"), "default".equals(st.shadowMode()), 0,
-			"Use Vanilla automatic drop shadow", () -> {
-				doc.applyStyle(s -> s.withShadow("default", s.shadowHex()));
-				this.init();
-			});
-
-		int noneW = Math.max(30, this.font.width("None") + 8);
-		cx = addToolBtn(TextCapabilities.Feature.SHADOW, cx, y, noneW, h, Component.literal("None"), "none".equals(st.shadowMode()), 0,
-			"Disable drop shadow completely (transparent)", () -> {
-				doc.applyStyle(s -> s.withShadow("none", s.shadowHex()));
-				this.init();
-			});
-
-		int hexW = Math.max(32, this.font.width("Hex…") + 8);
-		cx = addToolBtn(TextCapabilities.Feature.SHADOW, cx, y, hexW, h, Component.literal("Hex…"), activePopover == PopoverKind.SHADOW, 0,
-			"Pick a custom #AARRGGBB shadow color (including alpha)", () -> { popoverForShadow = true; togglePopover(PopoverKind.SHADOW, -1); });
-
-		Component gradLbl = MiniMessageParser.parse("<gradient:#FF5555:#5555FF>Grad…</gradient>");
-		int gradW = Math.max(34, this.font.width(gradLbl) + 8);
-		if (cx + gradW <= maxRight) {
-			cx = addToolBtn(TextCapabilities.Feature.SHADOW, cx, y, gradW, h, gradLbl, activePopover == PopoverKind.GRADIENT && popoverForShadow, 0,
-				"Apply a 2-color shadow gradient across selected text", () -> { popoverForShadow = true; togglePopover(PopoverKind.GRADIENT, -1); });
-		}
-
-		Component prideLbl = MiniMessageParser.parse("<pride:trans>Pride…</pride>");
-		int prideW = Math.max(36, this.font.width(prideLbl) + 8);
-		if (cx + prideW <= maxRight) {
-			cx = addToolBtn(TextCapabilities.Feature.SHADOW, cx, y, prideW, h, prideLbl, activePopover == PopoverKind.PRIDE && popoverForShadow, 0,
-				"Apply a Pride flag shadow gradient across selected text", () -> { popoverForShadow = true; togglePopover(PopoverKind.PRIDE, -1); });
-		}
-
-		Component rainbowLbl = MiniMessageParser.parse("<rainbow>Rainbow</rainbow>");
-		int rainbowW = Math.max(44, this.font.width(rainbowLbl) + 8);
-		if (cx + rainbowW <= maxRight) {
-			addToolBtn(TextCapabilities.Feature.SHADOW, cx, y, rainbowW, h, rainbowLbl, false, 0,
-				"Apply a Rainbow shadow spectrum across selected text", () -> {
-					if (doc.applyShadowGradientToSelection(null, true)) {
-						showToast("Applied Rainbow shadow to selection!");
-					} else {
-						showToast("Select text first to apply Rainbow shadow!");
-					}
-					this.init();
-				});
-		}
+	private void setShadow(String mode) {
+		doc.applyStyle(s -> s.withShadow(mode, s.shadowHex()));
+		this.init();
 	}
 
 	private void buildExportFooter(int x, int y, int width) {
@@ -1028,7 +1135,19 @@ public class TextStudioScreen extends Screen {
 		scopeBtn.active = !previewTab && (exportFormatIdx == 0 || exportFormatIdx == 1);
 		scopeBtn.withTooltipText(scopeBtn.active ? "Target selector for /tellraw and /title (" + scopeDescription(scope) + ")"
 			: "Target selector \u2014 only used by /tellraw and /title");
-		this.addRenderableWidget(scopeBtn);
+		if (!previewTab && exportFormatIdx == 4) {
+			boolean small = de.cubenation.itemstudio.ModConfig.get().shortGradients;
+			this.addRenderableWidget(new StyledButton(cx, y, scopeW, h, Component.literal(small ? "Short" : "Exact"), () -> {
+				de.cubenation.itemstudio.ModConfig.get().shortGradients = !small;
+				de.cubenation.itemstudio.ModConfig.save();
+				this.init();
+			}).setHighlighted(small).withTooltipAbove(Component.empty().append(Component.literal("Gradients\n").withStyle(st -> st.withBold(true)))
+				.append(blendRow("Exact", "every color as it is here", !small)).append("\n")
+				.append(blendRow("Short", "only the colors you chose: <gradient:red:blue>", small)).append("\n")
+				.append(Component.literal("Servers blend them in RGB. A gradient made with \"Blend: OKLab\"\nlooks slightly different there, one made with RGB stays the same.").withColor(0x64748B))));
+		} else {
+			this.addRenderableWidget(scopeBtn);
+		}
 		cx += scopeW + 4;
 
 		int copyW = 54;
@@ -1095,7 +1214,9 @@ public class TextStudioScreen extends Screen {
 				if (this.minecraft != null) {
 					this.minecraft.keyboardHandler.setClipboard(out);
 					savedText = doc.toMiniMessage();
-					showToast("Copied " + formatName(exportFormatIdx) + " (" + out.length() + " chars)!");
+					boolean dialog = exportFormatIdx == 4 && doc.tokens().stream().anyMatch(t -> t.style.clickAction().equals("show_dialog"));
+					boolean skin = exportFormatIdx == 4 && doc.tokens().stream().anyMatch(t -> !t.skin.isEmpty() && !RichTextDocument.isSkinPath(t.skin));
+					showToast(skin ? "\u26a0 Copied without the own skins of heads: MiniMessage has none" : dialog ? "\u26a0 Copied without the \"show dialog\" clicks: MiniMessage has none" : "Copied " + formatName(exportFormatIdx) + " (" + out.length() + " chars)!");
 				}
 			}, COL_OK).withTooltipText("Copy the " + formatName(exportFormatIdx) + " output to the clipboard")
 		);
@@ -1124,6 +1245,10 @@ public class TextStudioScreen extends Screen {
 		return caps.itemText() ? "Apply to Item" : "Apply";
 	}
 
+	private Component previewComponent() {
+		return RichTextDocument.withPlaceholders(resultComponent());
+	}
+
 	/** The text exactly as Apply would hand it to the item (item text gets one root italic:false). */
 	private Component resultComponent() {
 		// Item custom_name/lore render italic by default; one root-level italic:false keeps them upright
@@ -1134,11 +1259,27 @@ public class TextStudioScreen extends Screen {
 		return doc.toComponent();
 	}
 
+	/** The output below, kept until the text, the format or the target changes: looking for the shortest one takes a moment. */
+	private record Export(List<DocToken> tokens, int format, int scope, boolean world, boolean small, String text) {
+	}
+
+	private Export lastExport;
+
 	private String computeCurrentExportString() {
+		boolean world = this.minecraft != null && this.minecraft.level != null;
+		boolean small = de.cubenation.itemstudio.ModConfig.get().shortGradients;
+		Export last = lastExport;
+		if (last != null && last.format == exportFormatIdx && last.scope == targetScopeIdx && last.world == world && last.small == small && doc.sameTokens(last.tokens)) return last.text;
+		String text = writeExport();
+		lastExport = new Export(doc.tokens().stream().map(DocToken::copy).toList(), exportFormatIdx, targetScopeIdx, world, small, text);
+		return text;
+	}
+
+	private String writeExport() {
 		String scope = TARGET_SCOPES[targetScopeIdx];
 		switch (exportFormatIdx) {
 			case 4 -> {
-				return doc.toMiniMessage();
+				return TextExport.miniMessage(doc.tokens(), de.cubenation.itemstudio.ModConfig.get().shortGradients ? TextExport.Mode.SERVER_SHORT : TextExport.Mode.SERVER);
 			}
 			case 5 -> {
 				return doc.toLegacyString('&', true);
@@ -1150,16 +1291,15 @@ public class TextStudioScreen extends Screen {
 			}
 		}
 		if (this.minecraft == null || this.minecraft.level == null) {
-			return doc.toMiniMessage();
+			return TextExport.miniMessage(doc.tokens(), de.cubenation.itemstudio.ModConfig.get().shortGradients ? TextExport.Mode.SERVER_SHORT : TextExport.Mode.SERVER);
 		}
 		HolderLookup.Provider registries = this.minecraft.level.registryAccess();
-		Component comp = doc.toComponent();
 		return switch (exportFormatIdx) {
-			case 0 -> ComponentCodecHelper.commandSafe("/tellraw " + scope + " " + ComponentCodecHelper.encodeToCompactJson(DataComponents.CUSTOM_NAME, comp, registries));
-			case 1 -> ComponentCodecHelper.commandSafe("/title " + scope + " title " + ComponentCodecHelper.encodeToCompactJson(DataComponents.CUSTOM_NAME, comp, registries));
-			case 2 -> ComponentCodecHelper.encodeToCompactJson(DataComponents.CUSTOM_NAME, comp, registries);
-			case 3 -> ComponentCodecHelper.encodeToSnbt(DataComponents.CUSTOM_NAME, comp, registries);
-			default -> doc.toMiniMessage();
+			// commands read SNBT, which needs fewer characters than JSON
+			case 0 -> ComponentCodecHelper.commandSafe("/tellraw " + scope + " " + TextExport.snbt(doc.tokens(), registries, true));
+			case 1 -> ComponentCodecHelper.commandSafe("/title " + scope + " title " + TextExport.snbt(doc.tokens(), registries, true));
+			case 2 -> TextExport.json(doc.tokens(), registries);
+			default -> TextExport.snbt(doc.tokens(), registries, false);
 		};
 	}
 
@@ -1175,7 +1315,7 @@ public class TextStudioScreen extends Screen {
 	}
 
 	private List<Component> previewLines() {
-		Component result = resultComponent();
+		Component result = previewComponent();
 		if (preview.frame() != TextPreview.Frame.TOOLTIP) {
 			return List.of(result);
 		}
@@ -1210,7 +1350,7 @@ public class TextStudioScreen extends Screen {
 		int rows = previewRows(boxW).size();
 		return switch (preview.frame()) {
 			case TOOLTIP -> TooltipPane.height(this.font, previewRows(boxW), boxW - 4) + 4;
-			case BOOK -> BookPageView.height(this.font, resultComponent(), 0.75f) + 12;
+			case BOOK -> BookPageView.height(this.font, previewComponent(), 0.75f) + 12;
 			case SIGN -> SignPreview.totalHeight(preview.sign(), 1f) + 12;
 			case CHAT -> rows * 9 + 16;
 		};
@@ -1227,11 +1367,11 @@ public class TextStudioScreen extends Screen {
 			case TOOLTIP -> tooltipPane.render(graphics, this.font, rows, preview.markLine(), outX + 2, outY + 2, outW - 4, outH - 4);
 			case BOOK -> {
 				int px = outX + Math.max(6, (outW - Math.round(BookPageView.W * 0.75f)) / 2);
-				BookPageView.render(graphics, this.font, px, outY + 6 - sy, 0.75f, resultComponent(), preview.page(), preview.pages(),
+				BookPageView.render(graphics, this.font, px, outY + 6 - sy, 0.75f, previewComponent(), preview.page(), preview.pages(),
 					mouseX, mouseY, false);
 			}
 			case SIGN -> SignPreview.render(graphics, this.font, outX + 10, outY + 6 - sy, 1f, preview.sign(),
-				LoreText.split(resultComponent()), mouseX, mouseY);
+				LoreText.split(previewComponent()), mouseX, mouseY);
 			case CHAT -> {
 				int ly = outY + 6 - sy;
 				int w = 0;
@@ -1319,7 +1459,7 @@ public class TextStudioScreen extends Screen {
 	/** The side column: real book page or item tooltip of the edited text, updated live. */
 	private void renderSidePreview(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
 		if (preview.frame() == TextPreview.Frame.BOOK) {
-			BookPageView.render(graphics, this.font, sideX, sideY, bookScale, resultComponent(), preview.page(), preview.pages(),
+			BookPageView.render(graphics, this.font, sideX, sideY, bookScale, previewComponent(), preview.page(), preview.pages(),
 				mouseX, mouseY, pages != null);
 			return;
 		}
@@ -1330,7 +1470,7 @@ public class TextStudioScreen extends Screen {
 			float scale = Math.max(0.5f, Math.min(2f, (sideColW - 12) / (float) SignPreview.width(look)));
 			scale = Math.min(scale, Math.max(0.5f, (sideH - 40) / (float) SignPreview.height(look)));
 			int sx = sideX + (sideColW - Math.round(SignPreview.width(look) * scale)) / 2;
-			List<Component> lines = LoreText.split(resultComponent());
+			List<Component> lines = LoreText.split(previewComponent());
 			SignPreview.render(graphics, this.font, sx, sideY + 20, scale, look, lines, mouseX, mouseY);
 			if (lines.size() > 4) {
 				graphics.text(this.font, "\u26a0 Only 4 lines fit: " + (lines.size() - 4) + " dropped",
@@ -1371,19 +1511,22 @@ public class TextStudioScreen extends Screen {
 				ColorField.modeButtons(popX + 10, popY + 20, this::addRenderableWidget, this::init);
 
 				pickerHexBox = new EditBox(this.font, popX + 10, popY + 112, 74, 16, Component.literal("Hex"));
-				pickerHexBox.setMaxLength(7);
-				FormBuilder.hint(pickerHexBox, "#RRGGBB");
-				pickerHexBox.setValue(ColorListEditor.hex(picker.rgb()));
+				boolean shadow = pickingShadow();
+				pickerHexBox.setMaxLength(shadow ? 9 : 7);
+				FormBuilder.hint(pickerHexBox, shadow ? "#AARRGGBB" : "#RRGGBB");
+				pickerHexBox.setValue(pickedHex());
 				pickerHexBox.setResponder(v -> {
 					if (suppressPickerHex) return;
-					Integer rgb = RichTextDocument.parseHexRgb(v);
-					if (rgb != null) {
-						picker.setRgb(rgb);
+					Integer c = shadow ? RichTextDocument.parseHexArgb(v) : RichTextDocument.parseHexRgb(v);
+					if (c != null) {
+						if (shadow) pickerAlpha = c >>> 24;
+						picker.setRgb(c);
 						pickerChanged(false);
 					}
 				});
 				this.addRenderableWidget(pickerHexBox);
 				this.setFocused(pickerHexBox);
+				if (shadow) this.addRenderableWidget(new OpacityBar(popX + 89, popY + 112, 72, 16));
 
 				boolean forStop = pickerTargetStop >= 0;
 				this.addRenderableWidget(
@@ -1501,60 +1644,37 @@ public class TextStudioScreen extends Screen {
 				addPopoverCloseBtn();
 			}
 			case SHADOW -> {
-				popW = 224;
-				popH = 74;
+				popW = 260;
+				popH = 106;
 				popX = clampPopoverX(panelX + panelW - popW - 12, popW);
 				popY = topY;
-
-				int bx = popX + 10;
-				int by = popY + 22;
-				this.addRenderableWidget(
-					new StyledButton(bx, by, 62, 16, Component.literal("Auto"), () -> {
-						draftShadowMode = "default";
-						applyTargetStyle(s -> s.withShadow("default", draftShadowHex));
-						closePopover();
-					}).setHighlighted("default".equals(draftShadowMode))
-						.withTooltipText("Use Vanilla automatic drop shadow")
-				);
-				this.addRenderableWidget(
-					new StyledButton(bx + 66, by, 62, 16, Component.literal("None"), () -> {
-						draftShadowMode = "none";
-						applyTargetStyle(s -> s.withShadow("none", draftShadowHex));
-						closePopover();
-					}).setHighlighted("none".equals(draftShadowMode))
-						.withTooltipText("Disable text drop shadow completely")
-				);
-				this.addRenderableWidget(
-					new StyledButton(bx + 132, by, 72, 16, Component.literal("Custom"), () -> {
-						draftShadowMode = "custom";
+				TokenStyle st = doc.getToolbarStyle();
+				int x = popX + 10, y = popY + 22, half = (popW - 20 - 4) / 2;
+				this.addRenderableWidget(new StyledButton(x, y, half, 17, Component.literal("Automatic"), () -> setShadow("default"))
+					.setHighlighted("default".equals(st.shadowMode())).withTooltipText("The shadow of the game: a dark version of the text color"));
+				this.addRenderableWidget(new StyledButton(x + half + 4, y, half, 17, Component.literal("No shadow"), () -> setShadow("none"))
+					.setHighlighted("none".equals(st.shadowMode())).withTooltipText("Turn the shadow off"));
+				for (int i = 0; i < RichTextDocument.VANILLA_COLORS.length; i++) {
+					int rgb = RichTextDocument.VANILLA_COLORS[i];
+					ColorButton swatch = new ColorButton(x + i * 15, y + 21, 14, 14, () -> rgb, () -> {
+						doc.applyStyle(s -> s.withShadow("custom", String.format("#FF%06X", rgb)));
 						this.init();
-					}).setHighlighted("custom".equals(draftShadowMode))
-						.withTooltipText("Use a custom #AARRGGBB shadow color")
-				);
-
-				EditBox shBox = new EditBox(this.font, popX + 10, popY + 46, 126, 16, Component.literal("Shadow"));
-				shBox.setMaxLength(10);
-				FormBuilder.hint(shBox, "#AARRGGBB");
-				shBox.setValue(draftShadowHex);
-				shBox.setResponder(v -> {
-					draftShadowHex = v.trim();
-					draftShadowMode = "custom";
-				});
-				this.addRenderableWidget(shBox);
-				if ("custom".equals(draftShadowMode)) {
-					this.setFocused(shBox);
+					});
+					swatch.setTooltip(net.minecraft.client.gui.components.Tooltip.create(
+						Component.literal(RichTextDocument.VANILLA_COLOR_NAMES[i] + String.format(" (#%06X)", rgb))));
+					this.addRenderableWidget(swatch);
 				}
-
-				this.addRenderableWidget(
-					new StyledButton(popX + 142, popY + 46, 72, 16, Component.literal("Apply"), () -> {
-						if ("custom".equals(draftShadowMode) && RichTextDocument.parseHexArgb(draftShadowHex) == null) {
-							showToast("Invalid shadow hex! Use #AARRGGBB or #RRGGBB.");
-							return;
-						}
-						applyTargetStyle(s -> s.withShadow(draftShadowMode, draftShadowHex));
-						closePopover();
-					}, COL_OK).withTooltipText("Apply shadow setting to selection or typing")
-				);
+				String[] names = fitNames(COLOR_NAMES, popW - 20);
+				buildColorButtons(TextCapabilities.Feature.SHADOW, names, "custom".equals(st.shadowMode()) ? shadowArgb(st) & 0xFFFFFF : null,
+					x, y + 38, 17, popX + popW - 6, true);
+				this.addRenderableWidget(new StyledButton(x, y + 59, half, 17, Component.literal("Copy from text"), () -> {
+					doc.applyStyle(s -> s.colorRgb() == null ? s : s.withShadow("custom", String.format("#FF%06X", s.colorRgb())));
+					this.init();
+				}).withTooltipText("Give the shadow the same colors as the text, gradients too"));
+				this.addRenderableWidget(new StyledButton(x + half + 4, y + 59, half, 17, Component.literal("Move to text"), () -> {
+					doc.applyStyle(s -> "custom".equals(s.shadowMode()) ? s.withColorRgb(shadowArgb(s) & 0xFFFFFF).withShadow("default", s.shadowHex()) : s);
+					this.init();
+				}).withTooltipText("Give the text the colors of its shadow, gradients too, and make the shadow automatic again"));
 				addPopoverCloseBtn();
 			}
 			case KEYBIND -> {
@@ -1571,23 +1691,28 @@ public class TextStudioScreen extends Screen {
 				this.addRenderableWidget(keyBox);
 				this.setFocused(keyBox);
 
+				boolean update = editTokenIdx >= 0;
+				Consumer<String> put = key -> {
+					if (editTokenIdx >= 0) doc.replaceToken(editTokenIdx, DocToken.ofKeybind(key, null));
+					else doc.insertKeybind(key);
+					showToast((update ? "Updated to <key:" : "Inserted <key:") + key + ">");
+				};
 				this.addRenderableWidget(
-					new StyledButton(popX + 192, popY + 22, 64, 16, Component.literal("Insert"), () -> {
+					new StyledButton(popX + 192, popY + 22, 64, 16, Component.literal(update ? "Update" : "Insert"), () -> {
 						if (draftKeybind.isBlank()) {
 							showToast("Enter a keybind ID (e.g. key.jump).");
 							return;
 						}
-						doc.insertKeybind(draftKeybind);
-						showToast("Inserted <key:" + draftKeybind + ">");
+						put.accept(draftKeybind);
 						closePopover();
-					}, COL_OK).withTooltipText("Insert keybind token at the cursor")
+					}, COL_OK).withTooltipText(update ? "Update the keybind at this position" : "Insert the keybind at the cursor")
 				);
 
 				this.addRenderableWidget(FormBuilder.actionDropdown(this.font, popX + 10, popY + 42, popW - 20, "key", keyEntries(), "Choose key\u2026", false, e -> {
-					doc.insertKeybind(e.id());
-					showToast("Inserted <key:" + e.id() + ">");
+					put.accept(e.id());
 					activePopover = PopoverKind.NONE;
-				}).withTooltipText("Insert one of the keys of the game. Everyone sees the key they have set for it."));
+					editTokenIdx = -1;
+				}).withTooltipText(update ? "Change it to another key of the game" : "Insert one of the keys of the game. Everyone sees the key they have set for it."));
 				addPopoverCloseBtn();
 			}
 			case HOVER -> {
@@ -1691,24 +1816,13 @@ public class TextStudioScreen extends Screen {
 				}
 
 				this.addRenderableWidget(
-					new StyledButton(popX + popW - 134, popY + 80, 58, 16, Component.literal("Clear"), () -> {
+					new StyledButton(popX + popW - 68, popY + 80, 58, 16, Component.literal("Clear"), () -> {
 						draftHoverText = "";
 						applyTargetStyle(st -> st.withHover("text", ""));
 						closePopover();
 					}, COL_ERROR).withTooltipText("Remove the hover event from the selection")
 				);
-				this.addRenderableWidget(
-					new StyledButton(popX + popW - 72, popY + 80, 62, 16, Component.literal("Apply"), () -> {
-						String value = draftHoverValue();
-						if (!value.isBlank() && RichTextDocument.buildHoverEvent(draftHoverMode, value) == null) {
-							showToast("entity".equals(draftHoverMode) ? "Unknown entity type or invalid UUID." : "Unknown item or invalid components.");
-							return;
-						}
-						applyTargetStyle(st -> st.withHover(draftHoverMode, value));
-						closePopover();
-					}, COL_LEGEND_HOVER).withTooltipText("Apply the hover event to the selection or typing")
-				);
-				addPopoverCloseBtn();
+				addApplyAndCancel(this::applyHover, COL_LEGEND_HOVER, "Apply the hover event to the selection or typing (Enter)");
 			}
 			case CLICK -> {
 				popW = Math.min(390, panelW - 24);
@@ -1761,7 +1875,7 @@ public class TextStudioScreen extends Screen {
 							this.minecraft.keyboardHandler.setClipboard(draftClickValue);
 							showToast("Click Test: Copied '" + draftClickValue + "'!");
 						} else if (RichTextDocument.buildClickEvent(draftClickAction, draftClickValue) == null) {
-							showToast("\u26a0 Invalid value for " + draftClickAction);
+							showToast("\u26a0 " + clickProblem(draftClickAction));
 						} else {
 							showToast("Click Test [" + draftClickAction + "]: " + draftClickValue);
 						}
@@ -1769,7 +1883,7 @@ public class TextStudioScreen extends Screen {
 				);
 
 				this.addRenderableWidget(
-					new StyledButton(popX + popW - 134, popY + 84, 58, 16, Component.literal("Clear"), () -> {
+					new StyledButton(popX + popW - 68, popY + 84, 58, 16, Component.literal("Clear"), () -> {
 						draftClickAction = "none";
 						draftClickValue = "";
 						draftInsertion = "";
@@ -1777,84 +1891,109 @@ public class TextStudioScreen extends Screen {
 						closePopover();
 					}, COL_ERROR).withTooltipText("Remove click event and insertion from the selection")
 				);
-				this.addRenderableWidget(
-					new StyledButton(popX + popW - 72, popY + 84, 62, 16, Component.literal("Apply"), () -> {
-						if (!"none".equals(draftClickAction) && !draftClickValue.isBlank()
-							&& RichTextDocument.buildClickEvent(draftClickAction, draftClickValue) == null) {
-							showToast("show_dialog".equals(draftClickAction)
-								? "\u26a0 Dialog not found in this world: it is kept in MiniMessage but dropped from JSON/SNBT."
-								: "\u26a0 Invalid value: the click event is ignored until it is fixed.");
-						}
-						applyTargetStyle(st -> st.withClick(draftClickAction, draftClickValue).withInsertion(draftInsertion));
-						closePopover();
-					}, COL_LEGEND_CLICK).withTooltipText("Apply click action and insertion to the selection or typing")
-				);
-				addPopoverCloseBtn();
+				addApplyAndCancel(this::applyClick, COL_LEGEND_CLICK, "Apply click action and insertion to the selection or typing (Enter)");
 			}
 			case SCORE -> {
-				popW = 264;
-				popH = 66;
+				popW = Math.min(300, panelW - 24);
+				popH = 82;
 				popX = clampPopoverX(centerX - popW / 2, popW);
 				popY = topY;
+				int boxX = popX + 64, boxW = popW - 64 - 30 - 66;
 
-				EditBox targetBox = new EditBox(this.font, popX + 10, popY + 22, 82, 16, Component.literal("Target"));
-				targetBox.setMaxLength(64);
-				FormBuilder.hint(targetBox, "@s / Player");
+				EditBox targetBox = new EditBox(this.font, boxX, popY + 22, boxW, 16, Component.literal("Target"));
+				targetBox.setMaxLength(256);
+				FormBuilder.hint(targetBox, "@s or name");
 				targetBox.setValue(draftScoreTarget);
 				targetBox.setResponder(v -> draftScoreTarget = v.trim());
 				this.addRenderableWidget(targetBox);
-				this.setFocused(targetBox);
+				this.addRenderableWidget(new StyledButton(boxX + boxW + 4, popY + 22, 22, 16, Component.literal("\u25be"), () ->
+					PickerScreen.open("Whose score", "Search\u2026", ScoreChoices.targets(caps), draftScoreTarget, true, e -> draftScoreTarget = e.id()))
+					.withTooltipText("Whose score is shown"));
 
-				EditBox objBox = new EditBox(this.font, popX + 98, popY + 22, 94, 16, Component.literal("Objective"));
-				objBox.setMaxLength(64);
+				EditBox objBox = new EditBox(this.font, boxX, popY + 42, boxW, 16, Component.literal("Objective"));
+				objBox.setMaxLength(256);
 				FormBuilder.hint(objBox, "kills");
 				objBox.setValue(draftScoreObj);
 				objBox.setResponder(v -> draftScoreObj = v.trim());
 				this.addRenderableWidget(objBox);
+				this.setFocused(objBox);
+				this.addRenderableWidget(new StyledButton(boxX + boxW + 4, popY + 42, 22, 16, Component.literal("\u25be"), this::pickObjective)
+					.withTooltipText(ScoreChoices.knowsAll() ? "All objectives of this server"
+						: "Objectives that are displayed on this server. It only tells the others to players who may use /scoreboard; you can still type them."));
 
+				boolean update = editTokenIdx >= 0;
 				this.addRenderableWidget(
-					new StyledButton(popX + 198, popY + 22, 56, 16, Component.literal("Insert"), () -> {
-						doc.insertScore(draftScoreTarget, draftScoreObj);
-						showToast("Inserted score " + draftScoreTarget + ":" + draftScoreObj);
+					new StyledButton(popX + popW - 66, popY + 22, 56, 16, Component.literal(update ? "Update" : "Insert"), () -> {
+						if (draftScoreTarget.isBlank() || draftScoreObj.isBlank()) {
+							showToast("\u26a0 Enter a target and an objective.");
+							return;
+						}
+						if (editTokenIdx >= 0) doc.replaceToken(editTokenIdx, DocToken.ofScore(draftScoreTarget, draftScoreObj, null));
+						else doc.insertScore(draftScoreTarget, draftScoreObj);
+						showToast((update ? "Updated score " : "Inserted score ") + draftScoreTarget + ":" + draftScoreObj);
 						closePopover();
-					}, COL_OK).withTooltipText("Insert scoreboard token at cursor")
+					}, COL_OK).withTooltipText(update ? "Update the value at this position" : "Insert the value at the cursor")
 				);
 				addPopoverCloseBtn();
 			}
 			case SELECTOR -> {
-				popW = 264;
-				popH = 62;
+				popW = Math.min(300, panelW - 24);
+				popH = 66;
 				popX = clampPopoverX(centerX - popW / 2, popW);
 				popY = topY;
+				int boxW = popW - 10 - 30 - 66;
 
-				EditBox selBox = new EditBox(this.font, popX + 10, popY + 22, 182, 16, Component.literal("Selector"));
-				selBox.setMaxLength(128);
+				EditBox selBox = new EditBox(this.font, popX + 10, popY + 22, boxW, 16, Component.literal("Selector"));
+				selBox.setMaxLength(256);
 				FormBuilder.hint(selBox, "@p / @s / @e[limit=1]");
 				selBox.setValue(draftSelector);
 				selBox.setResponder(v -> draftSelector = v.trim());
 				this.addRenderableWidget(selBox);
 				this.setFocused(selBox);
+				this.addRenderableWidget(new StyledButton(popX + 10 + boxW + 4, popY + 22, 22, 16, Component.literal("\u25be"), () ->
+					PickerScreen.open("Select selector", "Search\u2026", ScoreChoices.selectors(), draftSelector, true, e -> draftSelector = e.id()))
+					.withTooltipText("Common selectors and online players"));
 
+				EditBox sepBox = new EditBox(this.font, popX + 10, popY + 42, popW - 20, 16, Component.literal("Separator"));
+				sepBox.setMaxLength(256);
+				FormBuilder.hint(sepBox, "Separator between several names (optional), e.g. <gold> & ");
+				sepBox.setValue(draftSeparator);
+				sepBox.setResponder(v -> draftSeparator = v);
+				sepBox.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+					"Text in MiniMessage between the names if the selector finds several. Empty: a gray comma.")));
+				this.addRenderableWidget(sepBox);
+
+				boolean update = editTokenIdx >= 0;
 				this.addRenderableWidget(
-					new StyledButton(popX + 198, popY + 22, 56, 16, Component.literal("Insert"), () -> {
-						doc.insertSelector(draftSelector);
-						showToast("Inserted selector " + draftSelector);
+					new StyledButton(popX + popW - 66, popY + 22, 56, 16, Component.literal(update ? "Update" : "Insert"), () -> {
+						if (RichTextDocument.selector(draftSelector) == null) {
+							showToast("\u26a0 Not a valid selector: " + draftSelector);
+							return;
+						}
+						if (editTokenIdx >= 0) doc.replaceToken(editTokenIdx, DocToken.ofSelector(draftSelector, draftSeparator, null));
+						else doc.insertSelector(draftSelector, draftSeparator);
+						showToast((update ? "Updated selector " : "Inserted selector ") + draftSelector);
 						closePopover();
-					}, COL_OK).withTooltipText("Insert entity selector token at cursor")
+					}, COL_OK).withTooltipText(update ? "Update the selector at this position" : "Insert the selector at the cursor")
 				);
 				addPopoverCloseBtn();
 			}
 			case TRANSLATABLE -> {
 				popW = Math.min(320, panelW - 24);
-				popH = 112;
 				popX = clampPopoverX(centerX - popW / 2, popW);
 				popY = topY;
+				int argRows = Math.min(translationRows(), Math.max(1, (this.height - 90) / 18));
+				popH = 78 + argRows * 18;
 
 				EditBox transBox = new EditBox(this.font, popX + 10, popY + 22, popW - 86, 16, Component.literal("Key"));
 				transBox.setMaxLength(256);
 				FormBuilder.hint(transBox, "item.minecraft.diamond");
 				transBox.setValue(draftTransKey);
-				transBox.setResponder(v -> draftTransKey = v.trim());
+				transBox.setResponder(v -> {
+					int before = translationRows();
+					draftTransKey = v.trim();
+					if (translationRows() != before) this.init();
+				});
 				this.addRenderableWidget(transBox);
 				this.setFocused(transBox);
 
@@ -1865,12 +2004,20 @@ public class TextStudioScreen extends Screen {
 				fbBox.setResponder(v -> draftTransFallback = v);
 				this.addRenderableWidget(fbBox);
 
-				EditBox argBox = new EditBox(this.font, popX + 10, popY + 62, popW - 20, 16, Component.literal("Args"));
-				argBox.setMaxLength(1024);
-				FormBuilder.hint(argBox, "Arguments %s, separated by |  (MiniMessage, e.g. <gold>Steve|3)");
-				argBox.setValue(draftTransArgs);
-				argBox.setResponder(v -> draftTransArgs = v);
-				this.addRenderableWidget(argBox);
+				for (int i = 0; i < argRows; i++) {
+					int arg = i;
+					EditBox argBox = new EditBox(this.font, popX + 30, popY + 62 + i * 18, popW - 40, 16, Component.literal("Argument " + (i + 1)));
+					argBox.setMaxLength(1024);
+					FormBuilder.hint(argBox, "Text for gap " + (i + 1) + ", e.g. <gold>Steve");
+					argBox.setValue(i < draftTransArgs.size() ? draftTransArgs.get(i) : "");
+					argBox.setResponder(v -> {
+						while (draftTransArgs.size() <= arg) draftTransArgs.add("");
+						draftTransArgs.set(arg, v);
+					});
+					argBox.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+						"Argument " + (i + 1) + " (MiniMessage): goes into the text in place of %s or %" + (i + 1) + "$s")));
+					this.addRenderableWidget(argBox);
+				}
 
 				boolean update = editTokenIdx >= 0;
 				this.addRenderableWidget(
@@ -1891,40 +2038,55 @@ public class TextStudioScreen extends Screen {
 				addPopoverCloseBtn();
 			}
 			case HEAD -> {
-				popW = 280;
-				popH = 66;
+				popW = Math.min(336, panelW - 24);
+				popH = 86;
 				popX = clampPopoverX(centerX - popW / 2, popW);
 				popY = topY;
 
-				EditBox nameBox = new EditBox(this.font, popX + 10, popY + 22, 118, 16, Component.literal("Player"));
+				int hatX = popX + popW - 62 - 4 - 46, playersW = this.font.width("Online players") + 24, playersX = hatX - 4 - playersW;
+				EditBox nameBox = new EditBox(this.font, popX + 10, popY + 22, playersX - 4 - popX - 10, 16, Component.literal("Player"));
 				nameBox.setMaxLength(36);
 				FormBuilder.hint(nameBox, "Name or UUID");
 				nameBox.setValue(draftHeadPlayer);
 				nameBox.setResponder(v -> draftHeadPlayer = v.trim());
 				this.addRenderableWidget(nameBox);
 				this.setFocused(nameBox);
-				this.addRenderableWidget(new StyledButton(popX + 132, popY + 22, 26, 16, Component.literal("\u25be"), () ->
+				this.addRenderableWidget(new StyledButton(playersX, popY + 22, playersW, 16, Component.literal("Online players"), () ->
 					PickerScreen.open("Select player", "Name or UUID\u2026", onlinePlayerEntries(), null, true, e -> {
 						String id = e.id();
 						draftHeadPlayer = id.contains("|") ? id.substring(0, id.indexOf('|')) : id;
-					})).withTooltipText("You or anyone online \u2014 or just type any name or UUID into the field"));
-				this.addRenderableWidget(new StyledButton(popX + 162, popY + 22, 50, 16, Component.literal(draftHeadHat ? "Hat: on" : "Hat: off"), () -> {
+					}), 0xFF38BDF8).withDropdownArrow().withTooltipText("Pick yourself or an online player"));
+				this.addRenderableWidget(new StyledButton(hatX, popY + 22, 46, 16, Component.literal(draftHeadHat ? "Hat: on" : "Hat: off"), () -> {
 					draftHeadHat = !draftHeadHat;
 					this.init();
 				}).setHighlighted(draftHeadHat).withTooltipText("Show the outer skin layer (hat)"));
+				EditBox skinBox = new EditBox(this.font, popX + 10, popY + 42, popW - 20, 16, Component.literal("Skin"));
+				skinBox.setMaxLength(4096);
+				FormBuilder.hint(skinBox, "Own skin (optional): value or URL");
+				skinBox.setValue(draftHeadSkin);
+				skinBox.setResponder(v -> draftHeadSkin = v.trim());
+				skinBox.setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal(
+					"Another skin than the player's, for decorative heads as little symbols in the text: the \"Value\" of a head database, a http://textures.minecraft.net/texture/\u2026 URL, "
+						+ "or a skin texture of a resource pack such as entity/player/wide/steve. The name can then be empty.")));
+				this.addRenderableWidget(skinBox);
 				boolean update = editTokenIdx >= 0;
 				this.addRenderableWidget(
 					new StyledButton(popX + popW - 62, popY + 22, 52, 16, Component.literal(update ? "Update" : "Insert"), () -> {
-						if (draftHeadPlayer.isBlank()) {
-							showToast("Enter a player name or UUID.");
+						String skin = ProfileForm.textureOf(draftHeadSkin);
+						if (draftHeadPlayer.isBlank() && skin.isEmpty()) {
+							showToast("\u26a0 Enter a player name or UUID, or a skin.");
+							return;
+						}
+						if (!skin.isEmpty() && !RichTextDocument.isSkinPath(skin) && !ProfileForm.isTexture(skin)) {
+							showToast("\u26a0 Not a skin: needs a value or URL of textures.minecraft.net, or a texture path.");
 							return;
 						}
 						if (editTokenIdx >= 0) {
-							doc.replaceToken(editTokenIdx, DocToken.ofHead(draftHeadPlayer, draftHeadHat, null));
+							doc.replaceToken(editTokenIdx, DocToken.ofHead(draftHeadPlayer, draftHeadHat, skin, null));
 						} else {
-							doc.insertHead(draftHeadPlayer, draftHeadHat);
+							doc.insertHead(draftHeadPlayer, draftHeadHat, skin, pictureColor());
 						}
-						showToast((update ? "Updated head of " : "Inserted head of ") + draftHeadPlayer);
+						showToast((update ? "Updated head" : "Inserted head") + (draftHeadPlayer.isBlank() ? "" : " of " + draftHeadPlayer));
 						closePopover();
 					}, COL_OK).withTooltipText(update ? "Update this head" : "Insert the head at the cursor")
 				);
@@ -2014,7 +2176,43 @@ public class TextStudioScreen extends Screen {
 		}
 	}
 
+	private void applyHover() {
+		String value = draftHoverValue();
+		if (!value.isBlank() && RichTextDocument.buildHoverEvent(draftHoverMode, value) == null) {
+			showToast("\u26a0 " + ("entity".equals(draftHoverMode) ? "Unknown entity type or invalid UUID." : "Unknown item or invalid components."));
+			return;
+		}
+		applyTargetStyle(st -> st.withHover(draftHoverMode, value));
+		closePopover();
+	}
+
+	private void applyClick() {
+		if (!"none".equals(draftClickAction) && !draftClickValue.isBlank()
+			&& RichTextDocument.buildClickEvent(draftClickAction, draftClickValue) == null) {
+			showToast("\u26a0 " + clickProblem(draftClickAction));
+			// a dialog of another server can be right all the same, anything else is a mistake to fix here
+			if (!"show_dialog".equals(draftClickAction)) return;
+		}
+		applyTargetStyle(st -> st.withClick(draftClickAction, draftClickValue).withInsertion(draftInsertion));
+		closePopover();
+	}
+
+	/** Top right as in every screen, for the popovers in which something can be typed that would be lost. */
+	private void addApplyAndCancel(Runnable apply, int color, String tip) {
+		this.addRenderableWidget(new StyledButton(popX + popW - 114, popY + 4, 50, 16, Component.literal("Apply"), apply, color).withTooltipText(tip));
+		this.addRenderableWidget(new Unsaved.CancelButton(popX + popW - 60, popY + 4, 54, 16, Component.literal("Cancel"),
+			"Close without applying (Esc)", this::cancelPopover, popoverUnsaved));
+	}
+
 	private void addPopoverCloseBtn() {
+		switch (activePopover) {
+			case KEYBIND, SCORE, SELECTOR, TRANSLATABLE, HEAD -> {
+				this.addRenderableWidget(new Unsaved.CancelButton(popX + popW - 64, popY + 3, 54, 16, Component.literal("Cancel"),
+					editTokenIdx >= 0 ? "Close without changing it (Esc)" : "Close without inserting (Esc)", this::cancelPopover, popoverUnsaved));
+				return;
+			}
+			default -> { }
+		}
 		this.addRenderableWidget(
 			new StyledButton(popX + popW - 19, popY + 3, 15, 14, Component.literal("×"), this::closePopover)
 				.withTooltipText("Close popover (Esc)")
@@ -2070,13 +2268,88 @@ public class TextStudioScreen extends Screen {
 	}
 
 	private List<String> translationArgs() {
-		List<String> out = new ArrayList<>();
-		if (draftTransArgs != null && !draftTransArgs.isBlank()) {
-			for (String a : draftTransArgs.split("\\|")) {
-				out.add(a.trim());
+		List<String> out = new ArrayList<>(draftTransArgs);
+		while (!out.isEmpty() && out.getLast().isBlank()) out.removeLast();
+		return out;
+	}
+
+	private static final java.util.regex.Pattern GAP = java.util.regex.Pattern.compile("%(?:(\\d+)\\$)?([A-Za-z%])");
+
+	/** A field for each gap in the text of the key. What a key of the server's resource pack or data needs isn't known. */
+	private int translationRows() {
+		var language = net.minecraft.locale.Language.getInstance();
+		int filled = translationArgs().size();
+		if (!language.has(draftTransKey)) return Math.max(3, filled);
+		int gaps = 0, next = 0;
+		var m = GAP.matcher(language.getOrDefault(draftTransKey));
+		while (m.find()) {
+			if (m.group(2).equals("%")) continue;
+			gaps = Math.max(gaps, m.group(1) != null ? Integer.parseInt(m.group(1)) : ++next);
+		}
+		return Math.max(gaps, filled);
+	}
+
+	/** Opens the popover that inserts something, or the one that changes the token at the place. */
+	private void openInsertPopover(PopoverKind kind, int tokIdx) {
+		if (tokIdx >= 0) activePopover = PopoverKind.NONE;
+		editTokenIdx = -1;
+		togglePopover(kind, -1);
+		if (tokIdx < 0) return;
+		editTokenIdx = tokIdx;
+		this.init();
+	}
+
+	/** Opens what an inserted thing was made with. @return false for normal text */
+	private boolean editInsert(int tokIdx) {
+		DocToken tok = doc.tokens().get(tokIdx);
+		switch (tok.kind) {
+			case CHAR -> {
+				return false;
+			}
+			case SPRITE -> this.minecraft.gui.setScreen(new SpritePickerScreen(this, tag -> {
+				doc.replaceToken(tokIdx, DocToken.ofSprite(tag, null));
+				showToast("Updated sprite to " + tag);
+			}));
+			case HEAD -> openHeadPopover(tokIdx);
+			case TRANSLATABLE -> openTranslationPopover(tokIdx);
+			case SCORE -> openScorePopover(tokIdx);
+			case SELECTOR -> openSelectorPopover(tokIdx);
+			case KEYBIND -> {
+				draftKeybind = tok.keybind;
+				openInsertPopover(PopoverKind.KEYBIND, tokIdx);
 			}
 		}
-		return out;
+		return true;
+	}
+
+	private void openScorePopover(int tokIdx) {
+		if (tokIdx >= 0) {
+			DocToken t = doc.tokens().get(tokIdx);
+			draftScoreTarget = t.keybind;
+			draftScoreObj = t.extraParam;
+		}
+		openInsertPopover(PopoverKind.SCORE, tokIdx);
+	}
+
+	private void openSelectorPopover(int tokIdx) {
+		if (tokIdx >= 0) {
+			DocToken t = doc.tokens().get(tokIdx);
+			draftSelector = t.keybind;
+			draftSeparator = t.extraParam == null ? "" : t.extraParam;
+		}
+		openInsertPopover(PopoverKind.SELECTOR, tokIdx);
+	}
+
+	private void pickObjective() {
+		ScoreChoices.objectives(entries -> {
+			// the answer of the server can come after the window was closed
+			if (this.minecraft.gui.screen() != this || activePopover != PopoverKind.SCORE) return;
+			if (entries.isEmpty()) {
+				showToast(ScoreChoices.knowsAll() ? "This server has no objectives yet" : "No objective is displayed; the server only tells others to players who may use /scoreboard");
+				return;
+			}
+			PickerScreen.open("Select objective", "Search\u2026", entries, draftScoreObj, true, e -> draftScoreObj = e.id());
+		});
 	}
 
 	private void openTranslationPopover(int tokIdx) {
@@ -2084,7 +2357,7 @@ public class TextStudioScreen extends Screen {
 			DocToken t = doc.tokens().get(tokIdx);
 			draftTransKey = t.keybind == null ? "" : t.keybind;
 			draftTransFallback = t.extraParam == null ? "" : t.extraParam;
-			draftTransArgs = String.join("|", t.args);
+			draftTransArgs = new ArrayList<>(t.args);
 			activePopover = PopoverKind.NONE;
 			togglePopover(PopoverKind.TRANSLATABLE, -1);
 			editTokenIdx = tokIdx;
@@ -2100,13 +2373,14 @@ public class TextStudioScreen extends Screen {
 			DocToken t = doc.tokens().get(tokIdx);
 			draftHeadPlayer = t.keybind == null ? "" : t.keybind;
 			draftHeadHat = t.headHat();
+			draftHeadSkin = t.skin;
 			activePopover = PopoverKind.NONE;
 			togglePopover(PopoverKind.HEAD, -1);
 			editTokenIdx = tokIdx;
 			this.init();
 		} else {
 			editTokenIdx = -1;
-			if (draftHeadPlayer.isBlank() && this.minecraft != null && this.minecraft.player != null) {
+			if (draftHeadPlayer.isBlank() && draftHeadSkin.isEmpty() && this.minecraft != null && this.minecraft.player != null) {
 				draftHeadPlayer = this.minecraft.player.getName().getString();
 			}
 			togglePopover(PopoverKind.HEAD, -1);
@@ -2151,6 +2425,17 @@ public class TextStudioScreen extends Screen {
 		};
 	}
 
+	/** Why the game doesn't take the value of a click action. */
+	private static String clickProblem(String action) {
+		return switch (action) {
+			case "change_page" -> "Enter a page number, the first page is 1";
+			case "open_url" -> "The link must start with http:// or https:// and have no spaces";
+			case "show_dialog" -> "Dialog not found in this world: it is kept in MiniMessage but dropped from JSON/SNBT.";
+			case "custom" -> "Enter an id such as my_plugin:menu, with data as my_plugin:menu|{key:1}";
+			default -> "The game doesn't allow \u00a7 or line breaks here";
+		};
+	}
+
 	private static String clickValueHint(String action) {
 		return switch (action) {
 			case "open_url" -> "https://example.com";
@@ -2166,11 +2451,62 @@ public class TextStudioScreen extends Screen {
 	// ------------------------------------------------------------------ color picker
 
 	private void pickerChanged(boolean updateBox) {
-		draftHex = ColorListEditor.hex(picker.rgb());
+		if (!pickingShadow()) draftHex = ColorListEditor.hex(picker.rgb());
 		if (updateBox && pickerHexBox != null) {
 			suppressPickerHex = true;
-			pickerHexBox.setValue(draftHex);
+			pickerHexBox.setValue(pickedHex());
 			suppressPickerHex = false;
+		}
+	}
+
+	private String pickedHex() {
+		return pickingShadow() ? String.format("#%08X", pickerAlpha << 24 | picker.rgb()) : ColorListEditor.hex(picker.rgb());
+	}
+
+	/** Slider for the opacity of a shadow, from clear to the picked color. */
+	private final class OpacityBar extends net.minecraft.client.gui.components.AbstractWidget {
+		OpacityBar(int x, int y, int w, int h) {
+			super(x, y, w, h, Component.literal("Opacity"));
+			setTooltip(net.minecraft.client.gui.components.Tooltip.create(Component.literal("Opacity of the shadow")));
+		}
+
+		private void set(double mx) {
+			pickerAlpha = Math.round(ColorMath.clamp01((float) (mx - getX() - 1) / (getWidth() - 3)) * 255);
+			pickerChanged(true);
+		}
+
+		@Override
+		public void onClick(MouseButtonEvent event, boolean doubleClick) {
+			set(event.x());
+		}
+
+		@Override
+		protected void onDrag(MouseButtonEvent event, double dx, double dy) {
+			set(event.x());
+		}
+
+		@Override
+		protected void extractWidgetRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
+			int x = getX() + 1, y = getY() + 1, w = getWidth() - 2, h = getHeight() - 2;
+			for (int i = 0; i < w; i++) {
+				g.fill(x + i, y, x + i + 1, y + h, 0xFF8A8A8A);
+				// checkerboard behind the clear part
+				for (int j = i / 4 % 2 * 4; j < h; j += 8) g.fill(x + i, y + j, x + i + 1, Math.min(y + h, y + j + 4), 0xFF5A5A5A);
+				g.fill(x + i, y, x + i + 1, y + h, Math.round(i * 255f / (w - 1)) << 24 | picker.rgb());
+			}
+			g.outline(getX(), getY(), getWidth(), getHeight(), isHovered() ? COL_ACCENT : COL_BORDER);
+			int mark = x + Math.round(pickerAlpha / 255f * (w - 1));
+			g.fill(mark - 1, getY(), mark + 2, getY() + getHeight(), 0xFF000000);
+			g.fill(mark, getY(), mark + 1, getY() + getHeight(), 0xFFFFFFFF);
+			String text = Math.round(pickerAlpha / 2.55f) + "%";
+			int tw = TextStudioScreen.this.font.width(text), tx = getX() + (getWidth() - tw) / 2;
+			g.fill(tx - 2, y + 2, tx + tw + 1, y + h - 2, 0xA0000000);
+			g.text(TextStudioScreen.this.font, text, tx, y + 3, 0xFFFFFFFF);
+		}
+
+		@Override
+		protected void updateWidgetNarration(net.minecraft.client.gui.narration.NarrationElementOutput output) {
+			defaultButtonNarrationText(output);
 		}
 	}
 
@@ -2184,7 +2520,10 @@ public class TextStudioScreen extends Screen {
 			togglePopover(PopoverKind.GRADIENT, -1);
 			return;
 		}
-		applyTargetStyle(st -> st.withColorRgb(rgb));
+		String shadow = pickedHex();
+		if (pickingShadow()) applyTargetStyle(st -> st.withShadow("custom", shadow));
+		else if (popTargetTokenIdx >= 0) applyTargetStyle(st -> st.withColorRgb(rgb));
+		else doc.applyColor(rgb);
 		closePopover();
 	}
 
@@ -2197,7 +2536,8 @@ public class TextStudioScreen extends Screen {
 		graphics.fill(px, ay, px + 64, ay + 30, 0xFF000000 | pickRgb);
 		graphics.text(this.font, "new", px + 3, ay + 3, ColorMath.contrastText(pickRgb));
 		TokenStyle cur = doc.getToolbarStyle();
-		int old = cur.colorRgb() != null ? cur.colorRgb() : 0xFFFFFF;
+		int textRgb = cur.colorRgb() != null ? cur.colorRgb() : 0xFFFFFF;
+		int old = pickingShadow() ? shadowArgb(cur) & 0xFFFFFF : textRgb;
 		if (pickerTargetStop >= 0 && pickerTargetStop < gradStops.size()) {
 			Integer stop = RichTextDocument.parseHexRgb(gradStops.get(pickerTargetStop));
 			if (stop != null) old = stop;
@@ -2205,7 +2545,10 @@ public class TextStudioScreen extends Screen {
 		graphics.fill(px, ay + 30, px + 64, ay + 46, 0xFF000000 | old);
 		graphics.text(this.font, "old", px + 3, ay + 34, ColorMath.contrastText(old));
 		graphics.outline(px - 1, ay - 1, 66, 48, COL_BORDER);
-		graphics.text(this.font, MiniMessageParser.parse("<#" + String.format("%06X", pickRgb) + ">Aa</#" + String.format("%06X", pickRgb) + ">"), px + 2, ay + 50, 0xFFFFFFFF);
+		Component sample = pickingShadow()
+			? Component.literal("Aa Bb").withStyle(s -> s.withColor(textRgb).withShadowColor(pickerAlpha << 24 | pickRgb))
+			: Component.literal("Aa").withColor(pickRgb);
+		graphics.text(this.font, sample, px + 2, ay + 50, 0xFFFFFFFF);
 
 		// numeric values
 		graphics.text(this.font, picker.values(), popX + 10, popY + 102, COL_MUTED);
@@ -2314,6 +2657,8 @@ public class TextStudioScreen extends Screen {
 
 	/** InputConstants has no constant for I (key codes are the lowercase ASCII letters). */
 	private static final int KEYCODE_I = 'i';
+	private static final int KEYCODE_D = 'd';
+	private static final int KEYCODE_W = 'w';
 
 	private static final String IMPORT_TOOLTIP = "Import from clipboard: MiniMessage, JSON text, /tellraw, /title,\n& or section-sign color codes (incl. &#RRGGBB) or plain text";
 
@@ -2421,7 +2766,7 @@ public class TextStudioScreen extends Screen {
 	}
 
 	private void clearFormatting() {
-		doc.applyStyle(TokenStyle::clearedFormatting);
+		doc.clearFormatting(pictureColor());
 		showToast(doc.hasSelection() ? "Cleared formatting of the selection" : "Typing without formatting");
 		this.init();
 	}
@@ -2450,10 +2795,7 @@ public class TextStudioScreen extends Screen {
 	private void copyExport(String prefix, boolean asJson) {
 		if (this.minecraft == null || this.minecraft.level == null) return;
 		HolderLookup.Provider registries = this.minecraft.level.registryAccess();
-		Component comp = doc.toComponent();
-		String encoded = asJson
-			? ComponentCodecHelper.encodeToCompactJson(DataComponents.CUSTOM_NAME, comp, registries)
-			: ComponentCodecHelper.encodeToSnbt(DataComponents.CUSTOM_NAME, comp, registries);
+		String encoded = asJson ? TextExport.json(doc.tokens(), registries) : TextExport.snbt(doc.tokens(), registries, false);
 		this.minecraft.keyboardHandler.setClipboard(prefix + encoded);
 		savedText = doc.toMiniMessage();
 		showToast(prefix.isEmpty() ? "Copied to clipboard!" : "Copied " + prefix.trim() + " to clipboard!");
@@ -2465,70 +2807,80 @@ public class TextStudioScreen extends Screen {
 		DocToken tok = doc.tokens().get(tokenIdx);
 		List<ContextAction> actions = new ArrayList<>();
 
-		if (tok.kind == DocToken.Kind.SPRITE) {
-			actions.add(new ContextAction("Change Sprite…", COL_ACCENT, () -> {
-				this.minecraft.gui.setScreen(new SpritePickerScreen(this, tag -> {
-					tok.spriteTag = tag;
-					showToast("Updated sprite to " + tag);
-				}));
-			}));
-			actions.add(new ContextAction("Edit Hover…", COL_LEGEND_HOVER, () -> togglePopover(PopoverKind.HOVER, tokenIdx)));
-			actions.add(new ContextAction("Edit Click…", COL_LEGEND_CLICK, () -> togglePopover(PopoverKind.CLICK, tokenIdx)));
-			actions.add(new ContextAction("Delete", COL_ERROR, () -> {
-				doc.deleteTokenAt(tokenIdx);
+		// text with an event is selected as far as the event goes, everything else as a word
+		int[] event = doc.eventRange(tokenIdx, false);
+		if (event == null) event = doc.eventRange(tokenIdx, true);
+		boolean ownSelection = doc.hasSelection() && tokenIdx >= doc.getSelectionStart() && tokenIdx < doc.getSelectionEnd()
+			&& !(event != null && doc.getSelectionStart() == event[0] && doc.getSelectionEnd() == event[1]);
+		if (!ownSelection) {
+			if (event != null) doc.selectRange(event[0], event[1]);
+			// a picture is selected as well, so that the colors then are for it
+			else if (tok.kind == DocToken.Kind.CHAR || tok.picture()) doc.selectWordAt(tokenIdx);
+		}
+		if (tok.picture() && !originalColors(tok.style)) {
+			actions.add(new ContextAction("Original colors", COL_TEXT_PRIMARY, () -> {
+				doc.applyStyleToToken(tokenIdx, s -> s.withColorRgb(pictureColor()));
 				this.init();
 			}));
-		} else if (tok.kind == DocToken.Kind.HEAD || tok.kind == DocToken.Kind.TRANSLATABLE) {
-			boolean head = tok.kind == DocToken.Kind.HEAD;
-			actions.add(new ContextAction(head ? "Edit Head\u2026" : "Edit Translation\u2026", COL_ACCENT, () -> {
-				if (head) {
-					openHeadPopover(tokenIdx);
-				} else {
-					openTranslationPopover(tokenIdx);
-				}
-			}));
-			actions.add(new ContextAction("Edit Hover\u2026", COL_LEGEND_HOVER, () -> togglePopover(PopoverKind.HOVER, tokenIdx)));
-			actions.add(new ContextAction("Edit Click\u2026", COL_LEGEND_CLICK, () -> togglePopover(PopoverKind.CLICK, tokenIdx)));
-			actions.add(new ContextAction("Delete", COL_ERROR, () -> {
-				doc.deleteTokenAt(tokenIdx);
-				this.init();
-			}));
-		} else if (tok.kind == DocToken.Kind.KEYBIND) {
-			actions.add(new ContextAction("Edit Hover…", COL_LEGEND_HOVER, () -> togglePopover(PopoverKind.HOVER, tokenIdx)));
-			actions.add(new ContextAction("Edit Click…", COL_LEGEND_CLICK, () -> togglePopover(PopoverKind.CLICK, tokenIdx)));
+		}
+		Runnable editHover = () -> editEvent(PopoverKind.HOVER, tokenIdx, ownSelection);
+		Runnable editClick = () -> editEvent(PopoverKind.CLICK, tokenIdx, ownSelection);
+
+		if (tok.kind != DocToken.Kind.CHAR) {
+			String edit = switch (tok.kind) {
+				case SPRITE -> "Change Sprite…";
+				case HEAD -> "Edit Head…";
+				case KEYBIND -> "Edit Keybind…";
+				case SCORE -> "Edit Scoreboard…";
+				case SELECTOR -> "Edit Selector…";
+				default -> "Edit Translation…";
+			};
+			actions.add(new ContextAction(edit, COL_ACCENT, () -> editInsert(tokenIdx), "Double-click"));
+			actions.add(new ContextAction("Edit Hover…", COL_LEGEND_HOVER, editHover));
+			actions.add(new ContextAction("Edit Click…", COL_LEGEND_CLICK, editClick));
 			actions.add(new ContextAction("Delete", COL_ERROR, () -> {
 				doc.deleteTokenAt(tokenIdx);
 				this.init();
 			}));
 		} else {
-			if (!doc.hasSelection() || tokenIdx < doc.getSelectionStart() || tokenIdx >= doc.getSelectionEnd()) {
-				doc.selectWordAt(tokenIdx);
-			}
-			actions.add(new ContextAction("Edit Hover…", COL_LEGEND_HOVER, () -> togglePopover(PopoverKind.HOVER, -1)));
-			actions.add(new ContextAction("Edit Click…", COL_LEGEND_CLICK, () -> togglePopover(PopoverKind.CLICK, -1)));
+			actions.add(new ContextAction("Edit Hover…", COL_LEGEND_HOVER, editHover));
+			actions.add(new ContextAction("Edit Click…", COL_LEGEND_CLICK, editClick));
 			actions.add(new ContextAction("Copy", COL_TEXT_PRIMARY, this::copySelectionToClipboard));
 			actions.add(new ContextAction("Paste", COL_TEXT_PRIMARY, this::pasteFromClipboard));
 			actions.add(new ContextAction("Select All", COL_TEXT_PRIMARY, () -> {
 				doc.selectAll();
 				this.init();
 			}));
+			if (doc.canMoveLines(-1)) actions.add(new ContextAction("Move line up", COL_TEXT_PRIMARY, () -> moveLines(-1), "Alt + ↑"));
+			if (doc.canMoveLines(1)) actions.add(new ContextAction("Move line down", COL_TEXT_PRIMARY, () -> moveLines(1), "Alt + ↓"));
 		}
 
 		ctxMenuActions = actions;
 		ctxMenuW = 112;
+		for (ContextAction a : actions) ctxMenuW = Math.max(ctxMenuW, a.width(this.font) + 16);
 		int menuH = actions.size() * 17 + 6;
 		ctxMenuX = Math.min(mx, this.width - ctxMenuW - 6);
 		ctxMenuY = Math.min(my, this.height - menuH - 6);
 		contextMenuOpen = true;
 	}
 
+	private void moveLines(int dir) {
+		if (doc.moveLines(dir)) this.init();
+	}
+
 	private void copySelectionToClipboard() {
 		if (this.minecraft == null) return;
 		if (!doc.hasSelection()) {
-			showToast("Nothing selected to copy.");
+			String line = doc.copyLine();
+			if (line.isEmpty()) {
+				showToast("Nothing to copy: the line is empty");
+				return;
+			}
+			this.minecraft.keyboardHandler.setClipboard(line);
+			showToast("Copied the line");
 			return;
 		}
-		this.minecraft.keyboardHandler.setClipboard(doc.getSelectedMiniMessage());
+		this.minecraft.keyboardHandler.setClipboard(doc.copySelection());
 		showToast("Copied selection!");
 	}
 
@@ -2554,23 +2906,25 @@ public class TextStudioScreen extends Screen {
 			graphics.fill(dx, toolbarY + 5, dx + 1, toolbarY + 20, COL_DIVIDER);
 		}
 
-		// Draw Row 4 ("Ins:") label only when Row 4 is separate
+		// Draw Row 4 ("Insert") label only when Row 4 is separate
 		if (insertRowY >= 0) {
-			graphics.text(this.font, "Ins:", panelX + 10, insertRowY + 4, COL_MUTED);
+			graphics.text(this.font, "Insert", panelX + 8, insertRowY + 4, COL_MUTED);
 		}
+		if (extrasRowY >= 0) graphics.text(this.font, "Extras", panelX + 8, extrasRowY + 4, COL_MUTED);
+		else graphics.fill(row2DividerX, toolbarY + 25, row2DividerX + 1, toolbarY + 40, COL_DIVIDER);
 
-		// Draw Row 2 ("Text:") & Shadow ("Shdw:") 16 Vanilla Color Swatches
+		// Vanilla colors
 		hoveredSwatchIdx = -1;
-		hoveredShadowSwatchIdx = -1;
 		TokenStyle tbStyle = doc.getToolbarStyle();
+		boolean pictures = doc.onlyPicturesSelected();
 		if (swatchStartX >= 0) {
-			graphics.text(this.font, "Text:", swatchStartX - 36, swatchStartY + 2, COL_MUTED);
+			if (swatchStartX > panelX + 30) graphics.text(this.font, "Color", swatchStartX - swatchStep - 38, swatchStartY + 2, COL_MUTED);
 			for (int i = 0; i < RichTextDocument.VANILLA_COLORS.length; i++) {
 				int sx = swatchStartX + i * swatchStep;
 				int sy = swatchStartY;
 				int rgb = RichTextDocument.VANILLA_COLORS[i];
 				graphics.fill(sx, sy, sx + swatchSize, sy + swatchSize, 0xFF000000 | rgb);
-				boolean selected = tbStyle.colorRgb() != null && tbStyle.colorRgb() == rgb;
+				boolean selected = pictures && rgb == 0xFFFFFF ? originalColors(tbStyle) : tbStyle.colorRgb() != null && tbStyle.colorRgb() == rgb;
 				boolean hovered = activePopover == PopoverKind.NONE && !contextMenuOpen
 					&& mouseX >= sx && mouseX < sx + swatchSize && mouseY >= sy && mouseY < sy + swatchSize;
 				if (hovered) hoveredSwatchIdx = i;
@@ -2578,23 +2932,6 @@ public class TextStudioScreen extends Screen {
 				graphics.outline(sx, sy, swatchSize, swatchSize, border);
 			}
 		}
-		if (shadowSwatchStartX >= 0) {
-			graphics.text(this.font, "Shdw:", shadowSwatchStartX - 36, shadowSwatchStartY + 2, COL_MUTED);
-			for (int i = 0; i < RichTextDocument.VANILLA_COLORS.length; i++) {
-				int sx = shadowSwatchStartX + i * swatchStep;
-				int sy = shadowSwatchStartY;
-				int rgb = RichTextDocument.VANILLA_COLORS[i];
-				graphics.fill(sx, sy, sx + swatchSize, sy + swatchSize, 0xFF000000 | rgb);
-				String hexMatch = String.format("#FF%06X", rgb);
-				boolean selected = "custom".equals(tbStyle.shadowMode()) && hexMatch.equalsIgnoreCase(tbStyle.shadowHex());
-				boolean hovered = activePopover == PopoverKind.NONE && !contextMenuOpen
-					&& mouseX >= sx && mouseX < sx + swatchSize && mouseY >= sy && mouseY < sy + swatchSize;
-				if (hovered) hoveredShadowSwatchIdx = i;
-				int border = selected ? 0xFFFFFFFF : (hovered ? COL_ACCENT : 0xFF334155);
-				graphics.outline(sx, sy, swatchSize, swatchSize, border);
-			}
-		}
-
 		// --- WYSIWYG Document Canvas ---
 		StudioScreen.drawPanel(graphics, canvasX, canvasY, canvasW, canvasH, COL_BG_CANVAS);
 		String docHeader = doc.hasSelection()
@@ -2608,6 +2945,7 @@ public class TextStudioScreen extends Screen {
 				graphics.text(this.font, selected, selX, canvasY + 6, COL_MUTED);
 			}
 		} else {
+			docHeader = FormBuilder.cut(this.font, docHeader, docHeaderButtonsX - canvasX - 16);
 			graphics.text(this.font, docHeader, canvasX + 10, canvasY + 6, COL_ACCENT);
 		}
 
@@ -2617,7 +2955,7 @@ public class TextStudioScreen extends Screen {
 		int hoverLblW = this.font.width("Hover");
 		int clickX = docHeaderButtonsX - 10 - clickLblW;
 		int hoverX = clickX - 20 - hoverLblW;
-		if (hoverX > canvasX + 150) {
+		if (hoverX > canvasX + Math.max(150, pages != null ? 0 : 26 + this.font.width(docHeader))) {
 			graphics.fill(hoverX - 11, legY, hoverX - 2, legY + 2, COL_LEGEND_HOVER);
 			graphics.fill(hoverX - 11, legY + 2, hoverX - 2, legY + 8, COL_HIGHLIGHT_HOVER);
 			graphics.text(this.font, "Hover", hoverX, legY, COL_MUTED);
@@ -2735,12 +3073,9 @@ public class TextStudioScreen extends Screen {
 
 		// Live Swatch Tooltips (Text & Shadow)
 		if (hoveredSwatchIdx >= 0 && hoveredSwatchIdx < RichTextDocument.VANILLA_COLORS.length) {
-			String tip = "Text: " + RichTextDocument.VANILLA_COLOR_NAMES[hoveredSwatchIdx]
-				+ String.format(" (#%06X)", RichTextDocument.VANILLA_COLORS[hoveredSwatchIdx]);
-			drawSimpleTooltip(graphics, Component.literal(tip), mouseX, mouseY);
-		} else if (hoveredShadowSwatchIdx >= 0 && hoveredShadowSwatchIdx < RichTextDocument.VANILLA_COLORS.length) {
-			String tip = "Shadow: " + RichTextDocument.VANILLA_COLOR_NAMES[hoveredShadowSwatchIdx]
-				+ String.format(" (#FF%06X)", RichTextDocument.VANILLA_COLORS[hoveredShadowSwatchIdx]);
+			int rgb = RichTextDocument.VANILLA_COLORS[hoveredSwatchIdx];
+			String tip = pictures && rgb == 0xFFFFFF ? "Original colors: shows the picture as it is"
+				: (pictures ? "Tint: " : "Text: ") + RichTextDocument.VANILLA_COLOR_NAMES[hoveredSwatchIdx] + String.format(" (#%06X)", rgb);
 			drawSimpleTooltip(graphics, Component.literal(tip), mouseX, mouseY);
 		}
 
@@ -2766,16 +3101,14 @@ public class TextStudioScreen extends Screen {
 				}
 				ContextAction act = ctxMenuActions.get(i);
 				graphics.text(this.font, act.label(), ctxMenuX + 8, ry + 4, act.color());
+				if (act.keys() != null) HelpText.drawKeys(graphics, this.font, act.keys(), ctxMenuX + ctxMenuW - 6 - HelpText.keysWidth(this.font, act.keys()), ry + 2);
 			}
 		}
 
 		// Toast banner
 		if (toastMessage != null && System.currentTimeMillis() < toastUntilMs) {
-			int tw = Math.min(panelW - 32, this.font.width(toastMessage) + 20);
-			int tx = panelX + (panelW - tw) / 2;
-			int ty = footerY - 24;
-			StudioScreen.drawPanel(graphics, tx, ty, tw, 18, 0xEE14532D, COL_OK);
-			graphics.centeredText(this.font, toastMessage, tx + tw / 2, ty + 5, COL_TEXT_PRIMARY);
+			// not over the popover it is about
+			StudioScreen.drawToast(graphics, this.font, toastMessage, panelX + panelW / 2, activePopover != PopoverKind.NONE && popY + popH > footerY - 24 ? popY - 3 : footerY - 6, panelW - 32, toastMessage.startsWith("\u26a0"));
 		}
 	}
 
@@ -2818,7 +3151,12 @@ public class TextStudioScreen extends Screen {
 				lineStartTok = i + 1;
 				continue;
 			}
-			Component comp = tok.toPreviewComponent();
+			if (RichTextDocument.secondHalf(tokens, i)) {
+				renderedComponents.add(Component.empty());
+				tokenLayouts.add(new TokenLayout(i, cx, cy, 0, LINE_HEIGHT - 2, lineIdx));
+				continue;
+			}
+			Component comp = RichTextDocument.secondHalf(tokens, i + 1) ? Component.literal("" + tok.ch + tokens.get(i + 1).ch).withStyle(tok.style.toVanillaStyle()) : tok.toPreviewComponent();
 			renderedComponents.add(comp);
 			int w = this.font.width(comp);
 			// real width, as in game; only empty tokens get some space so they stay clickable
@@ -2860,6 +3198,9 @@ public class TextStudioScreen extends Screen {
 				hoveredTokenIdx = i;
 			}
 
+			// 0. Black and very dark text gets a light strip behind it, otherwise it could not be read here
+			if (tooDark(tok.style)) graphics.fill(tl.x(), tl.y() - 2, tl.x() + tl.w(), tl.y() + 11, COL_DARK_TEXT_BG);
+
 			// 1. Colorblind-safe Hover (top Cyan bar) & Click (bottom Gold bar) indicators with generous vertical padding
 			boolean hasHov = tok.style.hasHover();
 			boolean hasClk = tok.style.hasClick() || tok.style.hasInsertion();
@@ -2887,14 +3228,17 @@ public class TextStudioScreen extends Screen {
 
 			// 3. Rendered token (char, sprite, or keybind)
 			if (!(tok.kind == DocToken.Kind.CHAR && tok.ch == '\n')) {
-				graphics.text(this.font, renderedComponents.get(i), tl.x(), tl.y(), COL_TEXT_PRIMARY);
+				// the automatic shadow of dark text is as dark as the text and would only smear it on the strip
+				boolean shadow = !tooDark(tok.style) || !"default".equals(tok.style.shadowMode());
+				graphics.text(this.font, renderedComponents.get(i), tl.x(), tl.y(), COL_TEXT_PRIMARY, shadow);
 			}
 		}
 
 		// 4. Blinking Word-style Cursor (|)
 		if (activePopover == PopoverKind.NONE && ((System.currentTimeMillis() / 500L) % 2 == 0)) {
 			int[] caretPos = computeCaretPixelPos(doc.getCursor(), startX, viewY - (int) canvasScrollY);
-			graphics.fill(caretPos[0], caretPos[1] - 2, caretPos[0] + 1, caretPos[1] + 11, COL_TEXT_PRIMARY);
+			graphics.fill(caretPos[0], caretPos[1] - 2, caretPos[0] + 1, caretPos[1] + 11,
+				doc.getCursor() > 0 && doc.getCursor() <= tokens.size() && tooDark(tokens.get(doc.getCursor() - 1).style) ? 0xFF3B82F6 : COL_TEXT_PRIMARY);
 		}
 
 		graphics.disableScissor();
@@ -2909,6 +3253,14 @@ public class TextStudioScreen extends Screen {
 			int thumbY = sbY + (int) ((canvasScrollY / maxScroll) * (sbH - thumbH));
 			graphics.fill(sbX, thumbY, sbX + 3, thumbY + thumbH, 0xAA60A5FA);
 		}
+	}
+
+	private static final int COL_DARK_TEXT_BG = 0xFFB4BECC;
+
+	/** Colors that can't be read on the dark document, such as black and dark blue. */
+	private static boolean tooDark(TokenStyle st) {
+		Integer c = st.colorRgb();
+		return c != null && (c >> 16 & 0xFF) * 299 + (c >> 8 & 0xFF) * 587 + (c & 0xFF) * 114 < 40_000;
 	}
 
 	/** Scrolls so that the line at this y is visible, from the next frame on. */
@@ -3017,15 +3369,15 @@ public class TextStudioScreen extends Screen {
 		StudioScreen.drawPanel(graphics, popX, popY, popW, popH, COL_BG_POPOVER, COL_ACCENT);
 
 		String title = switch (activePopover) {
-			case HEX -> pickerTargetStop >= 0 ? "Color for Gradient Stop " + (pickerTargetStop + 1) : "Color Picker";
+			case HEX -> pickerTargetStop >= 0 ? "Color for Gradient Stop " + (pickerTargetStop + 1) : popoverForShadow ? "Shadow Color" : "Color Picker";
 			case GRADIENT -> (popoverForShadow ? "Shadow Gradient" : "Gradient") + " \u00b7 " + gradStops.size() + " stops (selection)";
 			case HEAD -> "Player Head";
 			case TEMPLATES -> "Templates & Favorites";
-			case PRIDE -> "Pride Flag Gradient (Selection)";
-			case SHADOW -> "Text Shadow Color";
-			case KEYBIND -> "Insert Keybind";
-			case SCORE -> "Insert Scoreboard Value (Target / Objective)";
-			case SELECTOR -> "Insert Entity Selector";
+			case PRIDE -> popoverForShadow ? "Pride Flag Shadow (Selection)" : "Pride Flag Gradient (Selection)";
+			case SHADOW -> "Shadow of the Text";
+			case KEYBIND -> editTokenIdx >= 0 ? "Edit Keybind" : "Insert Keybind";
+			case SCORE -> editTokenIdx >= 0 ? "Edit Scoreboard Value" : "Insert Scoreboard Value";
+			case SELECTOR -> editTokenIdx >= 0 ? "Edit Entity Selector" : "Insert Entity Selector";
 			case TRANSLATABLE -> editTokenIdx >= 0 ? "Edit Translatable Text" : "Insert Translatable Text";
 			case HOVER -> "Hover Event";
 			case CLICK -> "Click Event & Shift-Click Insertion";
@@ -3101,13 +3453,28 @@ public class TextStudioScreen extends Screen {
 			}
 			case TRANSLATABLE -> {
 				Component prev = DocToken.ofTranslatable(draftTransKey.isBlank() ? "?" : draftTransKey, draftTransFallback, translationArgs(), null).toSingleComponent();
-				graphics.text(this.font, Component.literal("Preview: ").withColor(0x64748B).append(prev), popX + 10, popY + 92, COL_TEXT_PRIMARY);
+				graphics.text(this.font, Component.literal("Preview: ").withColor(0x64748B).append(Component.empty().withColor(0xFFFFFF).append(prev)), popX + 10, popY + popH - 13, COL_TEXT_PRIMARY);
+				for (int i = 0; i * 18 < popH - 78; i++) graphics.text(this.font, "%" + (i + 1), popX + 12, popY + 66 + i * 18, COL_MUTED);
+			}
+			case SCORE -> {
+				graphics.text(this.font, "Target", popX + 10, popY + 26, COL_MUTED);
+				graphics.text(this.font, "Objective", popX + 10, popY + 46, COL_MUTED);
+				var selector = draftScoreTarget.startsWith("@") ? RichTextDocument.selector(draftScoreTarget) : null;
+				Component line;
+				if (draftScoreTarget.startsWith("@") && selector == null) line = Component.literal("\u26a0 Not a valid selector").withColor(0xFBBF24);
+				else if (selector != null && selector.compiled().getMaxResults() > 1) line = Component.literal("\u26a0 Needs a single target: add limit=1").withColor(0xFBBF24);
+				else line = Component.literal("Preview: ").withColor(0x64748B).append(Component.empty().withColor(0xFFFFFF)
+					.append(RichTextDocument.withPlaceholders(DocToken.ofScore(draftScoreTarget, draftScoreObj, null).toSingleComponent())));
+				graphics.text(this.font, line, popX + 10, popY + 66, COL_TEXT_PRIMARY);
 			}
 			case HEAD -> {
-				if (!draftHeadPlayer.isBlank()) {
-					Component head = DocToken.ofHead(draftHeadPlayer, draftHeadHat, null).toSingleComponent();
-					graphics.text(this.font, Component.literal("Preview: ").withColor(0x64748B).append(head)
-						.append(Component.literal("  " + draftHeadPlayer).withColor(0x94A3B8)), popX + 10, popY + 46, COL_TEXT_PRIMARY);
+				String skin = ProfileForm.textureOf(draftHeadSkin);
+				if (!draftHeadPlayer.isBlank() || !skin.isEmpty()) {
+					Component head = DocToken.ofHead(draftHeadPlayer, draftHeadHat, skin, null).toSingleComponent();
+					graphics.text(this.font, Component.literal("Preview: ").withColor(0x64748B)
+						// a head is tinted with the color of the text, white shows it as it is
+						.append(Component.empty().withColor(0xFFFFFF).append(head))
+						.append(Component.literal("  " + draftHeadPlayer).withColor(0x94A3B8)), popX + 10, popY + 66, COL_TEXT_PRIMARY);
 				}
 			}
 			default -> {
@@ -3131,6 +3498,7 @@ public class TextStudioScreen extends Screen {
 			lines.add(Component.literal("\u21e7 Shift-click inserts: " + hs.insertion()).withColor(0xFBBF24));
 		}
 		if (lines.isEmpty()) return;
+		lines.add(Component.literal("Ctrl + click: Edit").withColor(0x94A3B8));
 
 		int maxW = 0;
 		for (Component line : lines) {
@@ -3198,10 +3566,11 @@ public class TextStudioScreen extends Screen {
 			}
 			// Allow toolbar clicks to switch popovers cleanly, otherwise close popover
 			if (my >= toolbarY && my <= toolbarY + toolbarH || my >= canvasY && my < canvasY + 18 && mx >= docHeaderButtonsX) {
+				if (!mayClosePopover()) return true;
 				boolean handled = super.mouseClicked(event, doubleClick);
 				if (handled) return true;
 			}
-			closePopover();
+			cancelPopover();
 			return true;
 		}
 
@@ -3241,24 +3610,13 @@ public class TextStudioScreen extends Screen {
 			return true;
 		}
 
-		// 3. Vanilla color swatches in Row 2 (Text) & Row 3 (Shadow)
+		// 3. Vanilla color swatches
 		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && swatchStartX >= 0 && my >= swatchStartY && my <= swatchStartY + swatchSize) {
 			for (int i = 0; i < RichTextDocument.VANILLA_COLORS.length; i++) {
 				int sx = swatchStartX + i * swatchStep;
 				if (mx >= sx && mx < sx + swatchSize) {
 					int rgb = RichTextDocument.VANILLA_COLORS[i];
-					doc.applyStyle(s -> s.withColorRgb(rgb));
-					this.init();
-					return true;
-				}
-			}
-		}
-		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && shadowSwatchStartX >= 0 && my >= shadowSwatchStartY && my <= shadowSwatchStartY + swatchSize) {
-			for (int i = 0; i < RichTextDocument.VANILLA_COLORS.length; i++) {
-				int sx = shadowSwatchStartX + i * swatchStep;
-				if (mx >= sx && mx < sx + swatchSize) {
-					String argbHex = String.format("#FF%06X", RichTextDocument.VANILLA_COLORS[i]);
-					doc.applyStyle(s -> s.withShadow("custom", argbHex));
+					doc.applyColor(rgb == 0xFFFFFF && doc.onlyPicturesSelected() ? pictureColor() : Integer.valueOf(rgb));
 					this.init();
 					return true;
 				}
@@ -3284,19 +3642,24 @@ public class TextStudioScreen extends Screen {
 				if (doubleClick) {
 					for (TokenLayout tl : tokenLayouts) {
 						if (tl.contains(mx, my)) {
-							DocToken tok = doc.tokens().get(tl.idx());
-							if (tok.kind == DocToken.Kind.SPRITE) {
-								this.minecraft.gui.setScreen(new SpritePickerScreen(this, tag -> {
-									tok.spriteTag = tag;
-									showToast("Updated sprite to " + tag);
-								}));
-							} else {
+							if (!editInsert(tl.idx())) {
 								doc.selectWordAt(tl.idx());
 								this.init();
 							}
 							draggingSelection = false;
 							return true;
 						}
+					}
+				}
+				if (event.hasControlDownWithQuirk()) {
+					for (TokenLayout tl : tokenLayouts) {
+						if (!tl.contains(mx, my)) continue;
+						boolean click = doc.eventRange(tl.idx(), false) != null;
+						if (click || doc.eventRange(tl.idx(), true) != null) {
+							editEvent(click ? PopoverKind.CLICK : PopoverKind.HOVER, tl.idx(), false);
+							return true;
+						}
+						if (editInsert(tl.idx())) return true;
 					}
 				}
 				int pos = hitTestCursorPos(mx, my, 0);
@@ -3420,7 +3783,7 @@ public class TextStudioScreen extends Screen {
 				return true;
 			}
 			if (activePopover != PopoverKind.NONE) {
-				closePopover();
+				cancelPopover();
 				return true;
 			}
 			return super.keyPressed(event);
@@ -3428,9 +3791,16 @@ public class TextStudioScreen extends Screen {
 
 		// When a popover is open, delegate keyboard input to popover EditBoxes
 		if (activePopover != PopoverKind.NONE) {
-			if (activePopover == PopoverKind.HEX && (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER)) {
-				applyPickedColor();
-				return true;
+			if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) {
+				if (activePopover == PopoverKind.HEX) {
+					applyPickedColor();
+					return true;
+				}
+				if (getFocused() instanceof EditBox && (activePopover == PopoverKind.HOVER || activePopover == PopoverKind.CLICK)) {
+					if (activePopover == PopoverKind.HOVER) applyHover();
+					else applyClick();
+					return true;
+				}
 			}
 			return super.keyPressed(event);
 		}
@@ -3499,6 +3869,21 @@ public class TextStudioScreen extends Screen {
 				this.init();
 				return true;
 			}
+			if (key == KEYCODE_D) {
+				doc.duplicate();
+				this.init();
+				return true;
+			}
+			if (key == KEYCODE_W) {
+				doc.extendSelection();
+				this.init();
+				return true;
+			}
+			if (key == InputConstants.KEYCODE_BACKSPACE || key == InputConstants.KEYCODE_DELETE) {
+				doc.deleteWord(key == InputConstants.KEYCODE_BACKSPACE ? -1 : 1);
+				this.init();
+				return true;
+			}
 			if (key == InputConstants.KEYCODE_SPACE) {
 				clearFormatting();
 				return true;
@@ -3515,7 +3900,7 @@ public class TextStudioScreen extends Screen {
 		}
 		if (event.isCut()) {
 			copySelectionToClipboard();
-			doc.deleteSelection();
+			if (!doc.deleteSelection()) doc.deleteLine();
 			this.init();
 			return true;
 		}
@@ -3546,6 +3931,11 @@ public class TextStudioScreen extends Screen {
 				return true;
 			}
 			case InputConstants.KEYCODE_UP, InputConstants.KEYCODE_DOWN -> {
+				// also as in JetBrains editors: Alt + Shift and Ctrl + Shift
+				if (event.hasAltDown() || event.hasControlDownWithQuirk() && event.hasShiftDown()) {
+					moveLines(event.shortcutKey() == InputConstants.KEYCODE_UP ? -1 : 1);
+					return true;
+				}
 				moveCaretVertically(event.shortcutKey() == InputConstants.KEYCODE_UP ? -1 : 1, event.hasShiftDown());
 				this.init();
 				return true;

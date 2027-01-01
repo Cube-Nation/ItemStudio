@@ -277,7 +277,7 @@ public class CommandsTest implements FabricClientGameTest {
 	private void texts() {
 		String[] samples = {
 			"Plain \"quotes\" 'and' \\ backslash ✎ {braces} & §acode",
-			"<b><gradient:#7DD3FC:#C084FC>Gradient</gradient></b> <shadow:#00000080>shadow</shadow> <font:minecraft:alt>font</font>\nsecond line",
+			"<b><gradient:#7DD3FC:#C084FC>Gradient</gradient></b> <shadow:#0000007F>shadow</shadow> <font:minecraft:alt>font</font>\nsecond line",
 			"<hover:show_text:'<green>Hover'>text</hover> <hover:show_item:'minecraft:diamond 5'>item</hover>",
 			"<click:run_command:'/help'>run</click> <click:suggest_command:'/say hi'>suggest</click> <click:copy_to_clipboard:'x'>copy</click>"
 				+ " <click:open_url:'https://example.com'>url</click> <insert:'x'>insert</insert>",

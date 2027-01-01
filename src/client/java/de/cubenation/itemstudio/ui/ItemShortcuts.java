@@ -11,7 +11,6 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.RandomizableContainer;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.SignBlock;
 import net.minecraft.world.level.block.entity.BaseContainerBlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.CampfireBlockEntity;
@@ -207,10 +206,6 @@ public final class ItemShortcuts {
 			s -> sampleBlockEntity(s) instanceof RandomizableContainer),
 		new Shortcut("Lock", "Needs a key item", "minecraft:tripwire_hook", DataComponents.LOCK,
 			s -> sampleBlockEntity(s) instanceof BaseContainerBlockEntity),
-		new Shortcut("Sign Front", "Text on the front", "minecraft:oak_sign", DataComponents.SIGN_TEXT_FRONT,
-			s -> block(s) instanceof SignBlock),
-		new Shortcut("Sign Back", "Text on the back", "minecraft:oak_sign", DataComponents.SIGN_TEXT_BACK,
-			s -> block(s) instanceof SignBlock),
 		new Shortcut("Bees", "Who lives inside", "minecraft:bee_nest", DataComponents.BEES,
 			s -> block(s) instanceof net.minecraft.world.level.block.BeehiveBlock),
 		new Shortcut("Bundle Items", "What's inside", "minecraft:bundle", DataComponents.BUNDLE_CONTENTS,

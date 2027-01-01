@@ -73,7 +73,7 @@ public final class DataComponentModules {
 			else ctx.onValueChanged().accept(parsed.result().get());
 			return true;
 		}
-		ctx.setStatusMessage().accept("Not accepted by the game: " + parsed.error().map(e -> e.message()).orElse("?"));
+		ctx.setStatusMessage().accept("Not accepted by the game: " + ComponentCodecHelper.shortError(parsed.error().map(e -> e.message()).orElse(null)));
 		return false;
 	}
 
@@ -95,11 +95,16 @@ public final class DataComponentModules {
 		}
 
 		private final de.cubenation.itemstudio.ui.ProfileForm profileForm = new de.cubenation.itemstudio.ui.ProfileForm();
+		private final de.cubenation.itemstudio.ui.EntityPreview view = new de.cubenation.itemstudio.ui.EntityPreview();
 
 		@Override
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
-			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width);
-			profileForm.build(form, ctx.font(), ctx.addWidget(), ctx.registries(), currentCompound(ctx), (tag, rebuild) -> commitTag(ctx, tag, rebuild));
+			CompoundTag profile = currentCompound(ctx);
+			int previewW = Math.max(72, Math.min(130, width / 4));
+			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width - previewW - 6);
+			ctx.addWidget().accept(new de.cubenation.itemstudio.ui.ModelWidget(x + width - previewW, y, previewW, Math.max(70, Math.min(220, height)),
+				new de.cubenation.itemstudio.ui.SkinFigure(profile), view));
+			profileForm.build(form, ctx.font(), ctx.addWidget(), ctx.registries(), profile, (tag, rebuild) -> commitTag(ctx, tag, rebuild));
 		}
 	}
 

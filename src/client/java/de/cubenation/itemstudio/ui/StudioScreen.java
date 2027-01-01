@@ -34,6 +34,8 @@ public abstract class StudioScreen extends Screen {
 
 	private final List<Column> columns = new ArrayList<>();
 	private final List<RowList> lists = new ArrayList<>();
+	/** The lists above and those the screen draws and clicks itself. */
+	private final List<RowList> draggable = new ArrayList<>();
 
 	protected StudioScreen(Screen parent, Component title) {
 		super(title);
@@ -93,9 +95,9 @@ public abstract class StudioScreen extends Screen {
 								  String upTooltip, String downTooltip, String duplicateTooltip) {
 		boolean has = selected >= 0 && selected < size;
 		int third = (w - 8) / 3;
-		StyledButton up = new StyledButton(x, y, third, 18, Component.literal("▲ Up"), () -> move.accept(-1)).withTooltipText(upTooltip);
+		StyledButton up = new StyledButton(x, y, third, 18, Component.literal("▲ Up"), () -> move.accept(-1)).withTooltipText(upTooltip + RowDrag.HINT);
 		StyledButton down = new StyledButton(x + third + 4, y, third, 18, Component.literal("▼ Down"), () -> move.accept(1))
-			.withTooltipText(downTooltip);
+			.withTooltipText(downTooltip + RowDrag.HINT);
 		StyledButton dup = new StyledButton(x + (third + 4) * 2, y, w - (third + 4) * 2, 18, Component.literal("Duplicate"), duplicate)
 			.withTooltipText(duplicateTooltip);
 		up.active = has && selected > 0;
@@ -106,7 +108,7 @@ public abstract class StudioScreen extends Screen {
 		add.accept(dup);
 	}
 
-	/** Moves an entry up (-1) or down (1). @return its new index, or the old one if it can't move */
+	/** Moves an entry by that many places: up (-1), down (1) or further. @return its new index, or the old one if it can't move */
 	protected static <T> int moveEntry(List<T> entries, int index, int delta) {
 		int target = index + delta;
 		if (index < 0 || index >= entries.size() || target < 0 || target >= entries.size()) return index;
@@ -117,6 +119,12 @@ public abstract class StudioScreen extends Screen {
 	/** Lets this class draw, scroll and click the list; call once, e.g. from a field initializer. */
 	protected <L extends RowList> L addList(L list) {
 		lists.add(list);
+		return addDragging(list);
+	}
+
+	/** Only lets the rows be dragged; the screen draws, scrolls and clicks the list itself. */
+	protected <L extends RowList> L addDragging(L list) {
+		draggable.add(list);
 		return list;
 	}
 
@@ -205,6 +213,25 @@ public abstract class StudioScreen extends Screen {
 		g.outline(x, y, w, h, border);
 	}
 
+	/**
+	 * A short message at the bottom of a screen. What doesn't fit into a line is wrapped, the box grows upwards
+	 * from {@code bottom}; the message of an error has a red box.
+	 */
+	public static void drawToast(GuiGraphicsExtractor g, net.minecraft.client.gui.Font font, String msg, int centerX, int bottom, int maxW, boolean error) {
+		int maxLines = 5;
+		var lines = font.split(Component.literal(msg), maxW - 20);
+		int w = 0;
+		for (int i = 0; i < Math.min(maxLines, lines.size()); i++) w = Math.max(w, font.width(lines.get(i)));
+		int shown = Math.min(maxLines, lines.size());
+		boolean cut = lines.size() > maxLines;
+		w += 20;
+		int h = 8 + shown * 10 + (cut ? 6 : 0);
+		int top = bottom - h;
+		drawPanel(g, centerX - w / 2, top, w, h, error ? 0xF47F1D1D : 0xF414532D, error ? COL_ERROR : COL_OK);
+		for (int i = 0; i < shown; i++) g.centeredText(font, lines.get(i), centerX, top + 5 + i * 10, COL_TEXT);
+		if (cut) g.centeredText(font, "\u2026", centerX, top + 1 + shown * 10, COL_TEXT);
+	}
+
 	/** The title in the title bar; override to place it differently or to add something. */
 	protected void drawTitle(GuiGraphicsExtractor g) {
 		g.text(this.font, this.title, panelX + 10, panelY + 13, COL_TEXT);
@@ -254,6 +281,20 @@ public abstract class StudioScreen extends Screen {
 	}
 
 	@Override
+	public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+		for (RowList list : draggable) if (list.mouseDragged(event.y())) return true;
+		return super.mouseDragged(event, dx, dy);
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent event) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+			for (RowList list : draggable) list.mouseReleased(event.y());
+		}
+		return super.mouseReleased(event);
+	}
+
+	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
 		for (RowList list : lists) if (list.mouseScrolled(mouseX, mouseY, scrollY)) return true;
 		for (Column c : columns) if (c.mouseScrolled(mouseX, mouseY, scrollY)) return true;
@@ -270,6 +311,7 @@ public abstract class StudioScreen extends Screen {
 	@Override
 	public void added() {
 		super.added();
+		draggable.forEach(RowList::stopDrag);
 		unsaved.opened();
 	}
 

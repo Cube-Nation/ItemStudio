@@ -14,9 +14,7 @@ import net.minecraft.network.chat.contents.objects.PlayerSprite;
 import net.minecraft.resources.Identifier;
 
 import java.net.URI;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -27,20 +25,127 @@ import java.util.Map;
  * keybind, hover, click) directly into native Vanilla Minecraft Components.
  */
 public final class MiniMessageParser {
-	private static final Map<String, int[]> PRIDE_FLAGS = Map.ofEntries(
-		Map.entry("pride", new int[]{0xE40303, 0xFF8C00, 0xFFED00, 0x008026, 0x24408E, 0x732982}),
-		Map.entry("rainbow", new int[]{0xE40303, 0xFF8C00, 0xFFED00, 0x008026, 0x24408E, 0x732982}),
-		Map.entry("trans", new int[]{0x5BCEFA, 0xF5A9B8, 0xFFFFFF, 0xF5A9B8, 0x5BCEFA}),
-		Map.entry("bi", new int[]{0xD60270, 0x9B4F96, 0x0038A8}),
-		Map.entry("pan", new int[]{0xFF218C, 0xFFD800, 0x21B1FF}),
-		Map.entry("lesbian", new int[]{0xD52D00, 0xEF7627, 0xFF9A56, 0xFFFFFF, 0xD162A4, 0xB55690, 0xA30262}),
-		Map.entry("nonbinary", new int[]{0xFCF434, 0xFFFFFF, 0x9C59D1, 0x2C2C2C}),
-		Map.entry("nb", new int[]{0xFCF434, 0xFFFFFF, 0x9C59D1, 0x2C2C2C}),
-		Map.entry("ace", new int[]{0x000000, 0xA3A3A3, 0xFFFFFF, 0x800080}),
-		Map.entry("gay", new int[]{0x078D70, 0x26CEAA, 0x98E8C1, 0xFFFFFF, 0x7BADE2, 0x5049CC, 0x3D1A78})
-	);
+	/** The flags of MiniMessage with its colors. */
+	public static final Map<String, int[]> PRIDE_FLAGS = new java.util.LinkedHashMap<>();
 
-	private record ActiveEffect(String tagName, int[] gradientColors, boolean rainbow) {
+	static {
+		flag("pride", 0xE50000, 0xFF8D00, 0xFFEE00, 0x028121, 0x004CFF, 0x770088);
+		flag("progress", 0xFFFFFF, 0xFFAFC7, 0x73D7EE, 0x613915, 0x000000, 0xE50000, 0xFF8D00, 0xFFEE00, 0x028121, 0x004CFF, 0x770088);
+		flag("trans", 0x5BCFFB, 0xF5ABB9, 0xFFFFFF, 0xF5ABB9, 0x5BCFFB);
+		flag("bi", 0xD60270, 0x9B4F96, 0x0038A8);
+		flag("pan", 0xFF1C8D, 0xFFD700, 0x1AB3FF);
+		flag("nb", 0xFCF431, 0xFCFCFC, 0x9D59D2, 0x282828);
+		flag("lesbian", 0xD62800, 0xFF9B56, 0xFFFFFF, 0xD462A6, 0xA40062);
+		flag("ace", 0x000000, 0xA4A4A4, 0xFFFFFF, 0x810081);
+		flag("agender", 0x000000, 0xBABABA, 0xFFFFFF, 0xBAF484, 0xFFFFFF, 0xBABABA, 0x000000);
+		flag("demisexual", 0x000000, 0xFFFFFF, 0x6E0071, 0xD3D3D3);
+		flag("genderqueer", 0xB57FDD, 0xFFFFFF, 0x49821E);
+		flag("genderfluid", 0xFE76A2, 0xFFFFFF, 0xBF12D7, 0x000000, 0x303CBE);
+		flag("intersex", 0xFFD800, 0x7902AA, 0xFFD800);
+		flag("aro", 0x3BA740, 0xA8D47A, 0xFFFFFF, 0xABABAB, 0x000000);
+		flag("baker", 0xCD66FF, 0xFF6599, 0xFE0000, 0xFE9900, 0xFFFF01, 0x009900, 0x0099CB, 0x350099, 0x990099);
+		flag("philly", 0x000000, 0x784F17, 0xFE0000, 0xFD8C00, 0xFFE500, 0x119F0B, 0x0644B3, 0xC22EDC);
+		flag("queer", 0x000000, 0x9AD9EA, 0x00A3E8, 0xB5E51D, 0xFFFFFF, 0xFFC90D, 0xFC6667, 0xFEAEC9, 0x000000);
+		flag("gay", 0x078E70, 0x26CEAA, 0x98E8C1, 0xFFFFFF, 0x7BADE2, 0x5049CB, 0x3D1A78);
+		flag("bigender", 0xC479A0, 0xECA6CB, 0xD5C7E8, 0xFFFFFF, 0xD5C7E8, 0x9AC7E8, 0x6C83CF);
+		flag("demigender", 0x7F7F7F, 0xC3C3C3, 0xFBFF74, 0xFFFFFF, 0xFBFF74, 0xC3C3C3, 0x7F7F7F);
+	}
+
+	private static void flag(String name, int... colors) {
+		PRIDE_FLAGS.put(name, colors);
+	}
+
+	/** Atlases that are written without their namespace; the sprites of "gui" and "blocks" are in no namespace of that name. */
+	private static final java.util.Set<String> ATLASES = java.util.Set.of("blocks", "items", "gui", "particles", "paintings", "map_decorations",
+		"banner_patterns", "shield_patterns", "chests", "shulker_boxes", "decorated_pot", "celestials");
+
+	/** Color of the character at a place, of all that are in the tag. */
+	private interface Effect {
+		int color(int index, int count);
+	}
+
+	/** An open tag: what text in it looks like, and for a gradient where its text starts. */
+	private record Scope(String name, Style style, Effect effect, int start) {
+	}
+
+	/** The open tags. Closing one also closes those opened in it; one that isn't open is shown as text, as servers do it. */
+	private static final class Scopes {
+		private final MutableComponent root;
+		private final List<Scope> open = new ArrayList<>();
+
+		Scopes(MutableComponent root) {
+			this.root = root;
+		}
+
+		Style style() {
+			return open.isEmpty() ? Style.EMPTY : open.getLast().style;
+		}
+
+		void push(String tag, Style style) {
+			open.add(new Scope(name(tag), style, null, 0));
+		}
+
+		void push(String tag, Effect effect) {
+			open.add(new Scope(name(tag), style(), effect, root.getSiblings().size()));
+		}
+
+		private static String name(String tag) {
+			int end = tag.indexOf(':');
+			String name = (end < 0 ? tag : tag.substring(0, end)).trim().toLowerCase(Locale.ROOT);
+			// servers want the same name that was opened; here the other ones of the same tag do as well
+			return switch (name) {
+				case "bold" -> "b";
+				case "italic", "em" -> "i";
+				case "underlined" -> "u";
+				case "strikethrough" -> "st";
+				case "obfuscated" -> "obf";
+				case "!bold", "!italic", "!em", "!underlined", "!strikethrough", "!obfuscated" -> "!" + name(name.substring(1));
+				default -> name;
+			};
+		}
+
+		boolean close(String tag) {
+			String name = name(tag);
+			for (int i = open.size() - 1; i >= 0; i--) {
+				String other = open.get(i).name;
+				if (other.equals(name) || (name.equals("color") || name.equals("colour") || name.equals("c")) && (other.startsWith("#") || parseTextColor(other) != null)) {
+					closeTo(i);
+					return true;
+				}
+			}
+			return false;
+		}
+
+		void closeTo(int size) {
+			while (open.size() > size) {
+				Scope s = open.removeLast();
+				if (s.effect != null) color(s);
+			}
+		}
+
+		/** Colors the text in a gradient, by whole characters. Text with a color of its own keeps it but takes its place. */
+		private void color(Scope s) {
+			List<Component> all = root.getSiblings(), inside = new ArrayList<>(all.subList(s.start, all.size()));
+			int count = 0, index = 0;
+			for (Component c : inside) count += length(c);
+			all.subList(s.start, all.size()).clear();
+			for (Component c : inside) {
+				if (!java.util.Objects.equals(c.getStyle().getColor(), s.style.getColor())) {
+					index += length(c);
+					all.add(c);
+				} else if (c.getContents() instanceof net.minecraft.network.chat.contents.PlainTextContents plain) {
+					for (int ch : plain.text().codePoints().toArray()) {
+						all.add(Component.literal(Character.toString(ch)).withStyle(c.getStyle().withColor(TextColor.fromRgb(s.effect.color(index++, count)))));
+					}
+				} else {
+					all.add(c.copy().setStyle(c.getStyle().withColor(TextColor.fromRgb(s.effect.color(index++, count)))));
+				}
+			}
+		}
+
+		private static int length(Component c) {
+			return c.getContents() instanceof net.minecraft.network.chat.contents.PlainTextContents plain ? plain.text().codePointCount(0, plain.text().length()) : 1;
+		}
 	}
 
 	private MiniMessageParser() {
@@ -52,9 +157,7 @@ public final class MiniMessageParser {
 		}
 
 		MutableComponent root = Component.empty();
-		Deque<Style> styleStack = new ArrayDeque<>();
-		styleStack.push(Style.EMPTY);
-		Deque<ActiveEffect> effectStack = new ArrayDeque<>();
+		Scopes scopes = new Scopes(root);
 
 		StringBuilder textBuf = new StringBuilder();
 		int i = 0;
@@ -72,8 +175,8 @@ public final class MiniMessageParser {
 				if (close != -1) {
 					String tag = input.substring(i + 1, close).trim();
 					if (!tag.isEmpty()) {
-						flushText(root, textBuf, styleStack.peek(), effectStack.peek());
-						if (handleTag(tag, root, styleStack, effectStack)) {
+						flushText(root, textBuf, scopes.style());
+						if (handleTag(tag, root, scopes)) {
 							i = close + 1;
 							continue;
 						}
@@ -84,7 +187,8 @@ public final class MiniMessageParser {
 			i++;
 		}
 
-		flushText(root, textBuf, styleStack.peek(), effectStack.peek());
+		flushText(root, textBuf, scopes.style());
+		scopes.closeTo(0);
 		return unwrap(root);
 	}
 
@@ -105,7 +209,9 @@ public final class MiniMessageParser {
 		boolean inDouble = false;
 		for (int i = start; i < s.length(); i++) {
 			char c = s.charAt(i);
-			if (c == '\'' && !inDouble) {
+			if (c == '\\' && (inSingle || inDouble)) {
+				i++; // an escaped quote doesn't end the argument
+			} else if (c == '\'' && !inDouble) {
 				inSingle = !inSingle;
 			} else if (c == '"' && !inSingle) {
 				inDouble = !inDouble;
@@ -116,60 +222,46 @@ public final class MiniMessageParser {
 		return -1;
 	}
 
-	private static void flushText(MutableComponent root, StringBuilder buf, Style style, ActiveEffect effect) {
-		if (buf.isEmpty()) {
-			return;
-		}
-		String text = buf.toString();
+	private static void flushText(MutableComponent root, StringBuilder buf, Style style) {
+		if (buf.isEmpty()) return;
+		root.append(Component.literal(buf.toString()).withStyle(style));
 		buf.setLength(0);
-
-		if (effect == null) {
-			root.append(Component.literal(text).withStyle(style));
-			return;
-		}
-
-		int n = text.length();
-		for (int idx = 0; idx < n; idx++) {
-			float t = n <= 1 ? 0.0f : (float) idx / (float) (n - 1);
-			int rgb = effect.rainbow()
-				? RichTextDocument.hsvToRgb(t, 0.85f, 1.0f)
-				: RichTextDocument.sampleGradient(effect.gradientColors(), t);
-			Style charStyle = style.withColor(TextColor.fromRgb(rgb));
-			root.append(Component.literal(String.valueOf(text.charAt(idx))).withStyle(charStyle));
-		}
 	}
 
-	private static boolean handleTag(String rawTag, MutableComponent root, Deque<Style> styleStack, Deque<ActiveEffect> effectStack) {
+	private static boolean handleTag(String rawTag, MutableComponent root, Scopes scopes) {
 		String lower = rawTag.toLowerCase(Locale.ROOT);
+
+		// Tags without content may also be closed in themselves: <key:key.jump/>
+		String single = rawTag.endsWith("/") ? rawTag.substring(0, rawTag.length() - 1).trim() : rawTag;
 
 		// Closing tag
 		if (lower.startsWith("/")) {
-			String name = lower.substring(1);
-			if (!effectStack.isEmpty() && (effectStack.peek().tagName().equals(name) || name.equals("gradient") || name.equals("pride") || name.equals("rainbow"))) {
-				effectStack.pop();
-				return true;
-			}
-			if (styleStack.size() > 1) {
-				styleStack.pop();
-			}
+			// <reset> has no end, servers ignore it
+			return lower.equals("/reset") || scopes.close(rawTag.substring(1));
+		}
+
+		if (single.equalsIgnoreCase("newline") || single.equalsIgnoreCase("br")) {
+			root.append(Component.literal("\n").withStyle(scopes.style()));
 			return true;
 		}
 
 		if (lower.equals("reset") || lower.equals("r")) {
-			styleStack.clear();
-			styleStack.push(Style.EMPTY);
-			effectStack.clear();
+			scopes.closeTo(0);
 			return true;
 		}
 
-		Style current = styleStack.peek();
+		Style current = scopes.style();
 
 		// Negated styles (e.g. <!italic> / <!i>)
 		if (lower.startsWith("!")) {
 			String name = lower.substring(1);
+			if (name.equals("shadow")) {
+				scopes.push(rawTag, current.withShadowColor(0));
+				return true;
+			}
 			Style updated = applyDecoration(current, name, false);
 			if (updated != null) {
-				styleStack.push(updated);
+				scopes.push(rawTag, updated);
 				return true;
 			}
 		}
@@ -177,7 +269,7 @@ public final class MiniMessageParser {
 		// Positive styles
 		Style decorated = applyDecoration(current, lower, true);
 		if (decorated != null) {
-			styleStack.push(decorated);
+			scopes.push(rawTag, decorated);
 			return true;
 		}
 
@@ -185,15 +277,15 @@ public final class MiniMessageParser {
 		if (lower.startsWith("#") && lower.length() == 7) {
 			Integer rgb = parseHexRgb(lower);
 			if (rgb != null) {
-				styleStack.push(current.withColor(TextColor.fromRgb(rgb)));
+				scopes.push(rawTag, current.withColor(TextColor.fromRgb(rgb)));
 				return true;
 			}
 		}
-		if (lower.startsWith("color:") || lower.startsWith("c:")) {
+		if (lower.startsWith("color:") || lower.startsWith("colour:") || lower.startsWith("c:")) {
 			String val = rawTag.substring(rawTag.indexOf(':') + 1).trim();
 			TextColor tc = parseTextColor(val);
 			if (tc != null) {
-				styleStack.push(current.withColor(tc));
+				scopes.push(rawTag, current.withColor(tc));
 				return true;
 			}
 		}
@@ -201,47 +293,29 @@ public final class MiniMessageParser {
 		// Named vanilla color
 		TextColor namedColor = parseTextColor(lower);
 		if (namedColor != null) {
-			styleStack.push(current.withColor(namedColor));
+			scopes.push(rawTag, current.withColor(namedColor));
 			return true;
 		}
 
-		// Gradient <gradient:#ff0000:#00ff00:...>
-		if (lower.startsWith("gradient:")) {
-			String[] parts = rawTag.substring("gradient:".length()).split(":");
-			List<Integer> colors = new ArrayList<>();
-			for (String p : parts) {
-				TextColor tc = parseTextColor(p.trim());
-				if (tc != null) {
-					colors.add(tc.getValue());
-				}
-			}
-			if (colors.size() >= 2) {
-				int[] arr = colors.stream().mapToInt(Integer::intValue).toArray();
-				effectStack.push(new ActiveEffect("gradient", arr, false));
+		// <gradient:red:#00ff00:…>, <rainbow>, <pride:trans>, all with a phase at the end if wanted
+		Effect effect = effect(lower);
+		if (effect != null) {
+			scopes.push(rawTag, effect);
+			return true;
+		}
+		if (lower.startsWith("transition:")) {
+			Integer color = transition(lower.substring("transition:".length()).split(":"));
+			if (color != null) {
+				scopes.push(rawTag, current.withColor(TextColor.fromRgb(color)));
 				return true;
 			}
 		}
 
-		// Rainbow <rainbow>
-		if (lower.equals("rainbow") || lower.startsWith("rainbow:")) {
-			effectStack.push(new ActiveEffect("rainbow", null, true));
-			return true;
-		}
-
-		// Pride <pride> or <pride:trans>
-		if (lower.equals("pride") || lower.startsWith("pride:")) {
-			String flag = lower.equals("pride") ? "pride" : lower.substring("pride:".length());
-			int[] colors = PRIDE_FLAGS.getOrDefault(flag, PRIDE_FLAGS.get("pride"));
-			effectStack.push(new ActiveEffect("pride", colors, false));
-			return true;
-		}
-
-		// Shadow color <shadow:#RRGGBB> or <shadow:#AARRGGBB>
+		// Shadow color <shadow:#RRGGBBAA>, or a color and how opaque it is: <shadow:#RRGGBB:0.5>, <shadow:red>
 		if (lower.startsWith("shadow:")) {
-			String hex = rawTag.substring("shadow:".length()).trim();
-			Integer argb = parseHexArgb(hex);
+			Integer argb = parseShadow(lower.substring("shadow:".length()).trim());
 			if (argb != null) {
-				styleStack.push(current.withShadowColor(argb));
+				scopes.push(rawTag, current.withShadowColor(argb));
 				return true;
 			}
 		}
@@ -251,14 +325,14 @@ public final class MiniMessageParser {
 			String fontId = rawTag.substring("font:".length()).trim();
 			Identifier id = Identifier.tryParse(fontId);
 			if (id != null) {
-				styleStack.push(current.withFont(new FontDescription.Resource(id)));
+				scopes.push(rawTag, current.withFont(new FontDescription.Resource(id)));
 				return true;
 			}
 		}
 
 		// Keybind <key:key.jump>
 		if (lower.startsWith("key:")) {
-			String keyName = rawTag.substring("key:".length()).trim();
+			String keyName = String.join(":", splitArgs(single.substring("key:".length()))).trim();
 			if (!keyName.isEmpty()) {
 				root.append(Component.keybind(keyName).withStyle(current));
 				return true;
@@ -267,24 +341,15 @@ public final class MiniMessageParser {
 
 		// Atlas Sprite <sprite:item/diamond> or <sprite:block/stone> or <sprite:minecraft:gui:icon/checkmark>
 		if (lower.startsWith("sprite:")) {
-			String spec = rawTag.substring("sprite:".length()).trim();
+			String spec = String.join(":", splitArgs(single.substring("sprite:".length()))).trim();
 			if (!spec.isEmpty()) {
-				Identifier atlas = AtlasSprite.DEFAULT_ATLAS;
-				Identifier sprite;
-				int firstColon = spec.indexOf(':');
-				int secondColon = firstColon >= 0 ? spec.indexOf(':', firstColon + 1) : -1;
-				if (secondColon > 0) {
-					Identifier parsedAtlas = Identifier.tryParse(spec.substring(0, secondColon));
-					if (parsedAtlas != null) {
-						atlas = parsedAtlas;
-					}
-					sprite = Identifier.tryParse(spec.substring(secondColon + 1));
-				} else {
-					sprite = Identifier.tryParse(spec);
-					if (sprite != null && sprite.getPath().startsWith("item/")) {
-						atlas = Identifier.withDefaultNamespace("items");
-					}
-				}
+				List<String> args = splitArgs(single.substring("sprite:".length()));
+				// atlas and sprite, each with or without its namespace: blocks:block/stone, minecraft:gui:icon/checkmark
+				int atlasParts = args.size() > 1 && (args.get(0).contains(":") || ATLASES.contains(args.get(0))) ? 1 : args.size() > 2 ? 2 : 0;
+				Identifier sprite = Identifier.tryParse(String.join(":", args.subList(atlasParts, args.size())));
+				Identifier atlas = atlasParts > 0 ? Identifier.tryParse(String.join(":", args.subList(0, atlasParts)))
+					: sprite != null && sprite.getPath().startsWith("item/") ? Identifier.withDefaultNamespace("items") : AtlasSprite.DEFAULT_ATLAS;
+				if (atlas == null) atlas = AtlasSprite.DEFAULT_ATLAS;
 				if (sprite != null) {
 					root.append(Component.object(new AtlasSprite(atlas, sprite)).withStyle(current));
 					return true;
@@ -295,7 +360,7 @@ public final class MiniMessageParser {
 		// Insertion <insert:'text'> (shift-click inserts the text into the chat box)
 		if (lower.startsWith("insert:")) {
 			List<String> args = splitArgs(rawTag.substring("insert:".length()));
-			styleStack.push(current.withInsertion(String.join(":", args)));
+			scopes.push(rawTag, current.withInsertion(String.join(":", args)));
 			return true;
 		}
 
@@ -307,11 +372,7 @@ public final class MiniMessageParser {
 				HoverEvent ev = switch (action) {
 					case "show_text" -> new HoverEvent.ShowText(parse(String.join(":", args.subList(1, args.size()))));
 					case "show_item" -> {
-						// unquoted ids are split at ':' -> re-join; a trailing number is the count
-						List<String> rest = new ArrayList<>(args.subList(1, args.size()));
-						String count = rest.size() > 1 && rest.get(rest.size() - 1).matches("[0-9]+") ? rest.remove(rest.size() - 1) : null;
-						String item = String.join(":", rest);
-						yield RichTextDocument.buildHoverEvent("item", count != null ? item + " " + count : item);
+						yield RichTextDocument.buildHoverEvent("item", itemString(new ArrayList<>(args.subList(1, args.size()))));
 					}
 					case "show_entity" -> {
 						List<String> rest = new ArrayList<>(args.subList(1, args.size()));
@@ -323,7 +384,7 @@ public final class MiniMessageParser {
 					default -> null;
 				};
 				if (ev != null) {
-					styleStack.push(current.withHoverEvent(ev));
+					scopes.push(rawTag, current.withHoverEvent(ev));
 					return true;
 				}
 			}
@@ -349,18 +410,41 @@ public final class MiniMessageParser {
 				}
 				ClickEvent ev = RichTextDocument.buildClickEvent(action, value);
 				if (ev != null) {
-					styleStack.push(current.withClickEvent(ev));
+					scopes.push(rawTag, current.withClickEvent(ev));
 					return true;
 				}
 			}
 		}
 
-		// Player head <head:Name> / <head:uuid> / <head:Name:false> (without hat layer)
+		// Player head <head:Name> / <head:uuid> / <head:Name:false> (without hat layer) / <head:texture/path>, and of this mod <head:Name:true:skin value>
 		if (lower.startsWith("head:")) {
-			List<String> args = splitArgs(rawTag.substring("head:".length()));
-			if (!args.isEmpty() && !args.get(0).isBlank()) {
+			List<String> args = splitArgs(single.substring("head:".length()));
+			if (!args.isEmpty() && (!args.get(0).isBlank() || args.size() > 2)) {
 				boolean hat = args.size() < 2 || !"false".equalsIgnoreCase(args.get(1));
-				root.append(Component.object(new PlayerSprite(RichTextDocument.headProfile(args.get(0)), hat)).withStyle(current));
+				boolean path = args.size() < 3 && args.get(0).contains("/");
+				String skin = args.size() > 2 ? args.get(2) : path ? args.get(0) : "";
+				root.append(Component.object(new PlayerSprite(RichTextDocument.headProfile(path ? "" : args.get(0), skin), hat)).withStyle(current));
+				return true;
+			}
+		}
+
+		// Score <score:name:objective> and entity selector <selector:@e[type=pig]>
+		if (lower.startsWith("score:")) {
+			List<String> args = splitArgs(single.substring("score:".length()));
+			if (args.size() >= 2 && !args.get(0).isBlank()) {
+				root.append(RichTextDocument.DocToken.ofScore(args.get(0), args.get(1), null).toSingleComponent(current));
+				return true;
+			}
+		}
+		if (lower.startsWith("selector:") || lower.startsWith("sel:")) {
+			List<String> args = splitArgs(single.substring(single.indexOf(':') + 1));
+			String selector = args.get(0);
+			// unquoted, ids in the brackets are split as well; what comes after them is the separator
+			int next = 1;
+			while (next < args.size() && selector.contains("[") && !selector.endsWith("]")) selector += ":" + args.get(next++);
+			String separator = String.join(":", args.subList(next, args.size()));
+			if (!selector.isBlank()) {
+				root.append(RichTextDocument.DocToken.ofSelector(selector, separator, null).toSingleComponent(current));
 				return true;
 			}
 		}
@@ -369,7 +453,7 @@ public final class MiniMessageParser {
 		if (lower.startsWith("lang:") || lower.startsWith("tr:") || lower.startsWith("translate:")
 			|| lower.startsWith("lang_or:") || lower.startsWith("tr_or:") || lower.startsWith("translate_or:")) {
 			boolean withFallback = lower.substring(0, lower.indexOf(':')).endsWith("_or");
-			List<String> args = splitArgs(rawTag.substring(rawTag.indexOf(':') + 1));
+			List<String> args = splitArgs(single.substring(single.indexOf(':') + 1));
 			if (!args.isEmpty() && !args.get(0).isBlank()) {
 				String key = args.get(0);
 				int argStart = withFallback ? 2 : 1;
@@ -387,6 +471,25 @@ public final class MiniMessageParser {
 		return false;
 	}
 
+	/**
+	 * The item of a show_item tag as in /give, {@code id[component=value] count}, from the arguments of MiniMessage:
+	 * id, count, then a component and its value in turn. The /give form in one argument is accepted as well.
+	 */
+	private static String itemString(List<String> args) {
+		if (args.size() > 1 && !args.get(0).contains(":") && !args.get(0).contains("[") && !args.get(1).matches("[0-9]+")) {
+			args.set(0, args.get(0) + ":" + args.remove(1)); // unquoted minecraft:diamond
+		}
+		if (args.size() < 2 || !args.get(1).matches("[0-9]+")) return String.join(":", args);
+		String count = args.get(1);
+		List<String> components = new ArrayList<>();
+		for (int i = 2; i + 1 < args.size(); i += 2) {
+			String key = args.get(i);
+			if (i + 2 < args.size() && key.equals("minecraft")) key += ":" + args.get(++i);
+			components.add(key + "=" + args.get(i + 1));
+		}
+		return args.get(0) + (components.isEmpty() ? "" : "[" + String.join(",", components) + "]") + " " + count;
+	}
+
 	private static Style applyDecoration(Style base, String name, boolean value) {
 		return switch (name) {
 			case "bold", "b" -> base.withBold(value);
@@ -399,6 +502,7 @@ public final class MiniMessageParser {
 	}
 
 	private static TextColor parseTextColor(String val) {
+		if (val.equalsIgnoreCase("grey") || val.equalsIgnoreCase("dark_grey")) val = val.replaceAll("(?i)grey", "gray");
 		return TextColor.parseColor(val.toLowerCase(Locale.ROOT)).result().orElse(null);
 	}
 
@@ -410,21 +514,93 @@ public final class MiniMessageParser {
 		}
 	}
 
-	private static Integer parseHexArgb(String hex) {
-		if (!hex.startsWith("#")) {
+	private static Effect effect(String tag) {
+		String[] parts = tag.split(":");
+		try {
+			switch (parts[0]) {
+				case "rainbow" -> {
+					String arg = parts.length > 1 ? parts[1] : "";
+					boolean reversed = arg.startsWith("!");
+					if (reversed) arg = arg.substring(1);
+					float phase = arg.isEmpty() ? 0 : Integer.parseInt(arg) / 10f;
+					return (i, n) -> RichTextDocument.rainbow(reversed ? n - 1 - i : i, n, phase);
+				}
+				case "pride" -> {
+					String arg = parts.length > 1 ? parts[1] : "pride";
+					int[] flag = PRIDE_FLAGS.get(arg.equals("nonbinary") ? "nb" : arg);
+					return flag != null ? gradient(flag, 0) : gradient(PRIDE_FLAGS.get("pride"), Float.parseFloat(arg));
+				}
+				case "gradient" -> {
+					List<Integer> colors = new ArrayList<>();
+					float phase = 0;
+					for (int i = 1; i < parts.length; i++) {
+						TextColor c = parseTextColor(parts[i].trim());
+						if (c != null) colors.add(c.getValue());
+						else if (i == parts.length - 1) phase = Float.parseFloat(parts[i]);
+						else return null;
+					}
+					if (colors.isEmpty()) colors = List.of(0xFFFFFF, 0x000000);
+					return colors.size() < 2 ? null : gradient(colors.stream().mapToInt(Integer::intValue).toArray(), phase);
+				}
+				default -> {
+					return null;
+				}
+			}
+		} catch (NumberFormatException e) {
 			return null;
 		}
-		String digits = hex.substring(1);
+	}
+
+	private static int[] reversed(int[] colors) {
+		int[] out = new int[colors.length];
+		for (int i = 0; i < colors.length; i++) out[i] = colors[colors.length - 1 - i];
+		return out;
+	}
+
+	private static Effect gradient(int[] flag, float shift) {
+		if (shift == 0) return (i, n) -> RichTextDocument.sampleGradient(flag, n <= 1 ? 0 : (float) i / (n - 1));
+		int[] colors = shift < 0 ? reversed(flag) : flag;
+		float phase = (shift < 0 ? 1 + shift : shift) * (colors.length - 1);
+		return (i, n) -> {
+			float at = (n <= 1 ? 0 : (float) i * (colors.length - 1) / (n - 1)) + phase;
+			int low = (int) Math.floor(at), high = (int) Math.ceil(at);
+			return RichTextDocument.sampleGradient(new int[] {colors[low % colors.length], colors[high % colors.length]}, at - low);
+		};
+	}
+
+	/** One color out of a gradient: {@code color:color…:phase}. */
+	private static Integer transition(String[] parts) {
 		try {
-			if (digits.length() == 6) {
-				return 0xFF000000 | (int) Long.parseLong(digits, 16);
+			List<Integer> colors = new ArrayList<>();
+			float phase = 0;
+			for (int i = 0; i < parts.length; i++) {
+				TextColor c = parseTextColor(parts[i].trim());
+				if (c != null) colors.add(c.getValue());
+				else if (i == parts.length - 1) phase = Float.parseFloat(parts[i]);
+				else return null;
 			}
-			if (digits.length() == 8) {
-				return (int) Long.parseLong(digits, 16);
-			}
-		} catch (NumberFormatException ignored) {
+			if (colors.isEmpty()) return null;
+			int[] all = colors.stream().mapToInt(Integer::intValue).toArray();
+			return RichTextDocument.sampleGradient(phase < 0 ? reversed(all) : all, phase < 0 ? 1 + phase : phase);
+		} catch (NumberFormatException e) {
+			return null;
 		}
-		return null;
+	}
+
+	/** ARGB of {@code #RRGGBBAA} or {@code color[:opacity]}; a quarter opaque if nothing is said, as MiniMessage does it. */
+	private static Integer parseShadow(String value) {
+		try {
+			if (value.startsWith("#") && value.length() == 9) {
+				return Integer.rotateRight((int) Long.parseLong(value.substring(1), 16), 8);
+			}
+			String[] parts = value.split(":", 2);
+			TextColor color = parseTextColor(parts[0]);
+			if (color == null) return null;
+			float opacity = parts.length > 1 ? Float.parseFloat(parts[1]) : 0.25f;
+			return Math.round(Math.clamp(opacity, 0f, 1f) * 255) << 24 | color.getValue() & 0xFFFFFF;
+		} catch (NumberFormatException e) {
+			return null;
+		}
 	}
 
 	/**
@@ -439,7 +615,7 @@ public final class MiniMessageParser {
 		for (int i = 0; i < raw.length(); i++) {
 			char c = raw.charAt(i);
 			if (quote != 0) {
-				if (c == '\\' && i + 1 < raw.length()) {
+				if (c == '\\' && i + 1 < raw.length() && (raw.charAt(i + 1) == quote || raw.charAt(i + 1) == '\\')) {
 					cur.append(raw.charAt(++i));
 				} else if (c == quote) {
 					quote = 0;

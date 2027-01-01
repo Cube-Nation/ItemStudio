@@ -33,10 +33,14 @@ public class ModConfig {
 	public int colorPickerMode = 0;
 	/** Gradients interpolate in OKLab (perceptually even) instead of RGB. */
 	public boolean gradientOklab = true;
+	/** MiniMessage output: gradients with just their colors, even if the ones in between then differ a little. */
+	public boolean shortGradients = false;
 	/** Most recently applied colors (#RRGGBB), newest first. */
 	public java.util.List<String> recentColors = new java.util.ArrayList<>();
 	/** Saved Text Studio snippets (MiniMessage). */
 	public java.util.List<TextTemplate> textTemplates = new java.util.ArrayList<>();
+	/** Whether the shadow tags of the saved snippets are in the order of MiniMessage (#RRGGBBAA, before it was #AARRGGBB). */
+	public boolean standardShadowTags = false;
 	/** Version of the example templates already added (examples become normal, deletable templates). */
 	public int templateSeedVersion = 0;
 	/** Old flag (version 1 of the examples); migrated to templateSeedVersion. */
@@ -49,8 +53,12 @@ public class ModConfig {
 		java.util.List.of("tellraw", "title", "json", "snbt", "minimessage", "ampersand"));
 	/** Small Text Studio button in the open chat. */
 	public boolean chatTextStudioButton = true;
+	/** Small button in the open chat for emojis, symbols and emoticons. */
+	public boolean chatSymbolButton = true;
+	/** Symbols and emoticons inserted last, newest first. */
+	public java.util.List<String> recentSymbols = new java.util.ArrayList<>();
 	/**
-	 * Chat button look: 0 = prominent "✎ Text Studio" with purple frame (default, so people notice it),
+	 * Look of both chat buttons: 0 = prominent "✎ Text Studio" with purple frame (default, so people notice it),
 	 * 1 = "✎ Text Studio" with grey frame, 2 = small "✎" only.
 	 */
 	public int chatTextStudioButtonStyle = 0;
@@ -142,6 +150,12 @@ public class ModConfig {
 					if (loaded.templatesSeeded && loaded.templateSeedVersion < 1) {
 						loaded.templateSeedVersion = 1;
 					}
+					if (!loaded.standardShadowTags) {
+						loaded.standardShadowTags = true;
+						if (loaded.textTemplates != null) {
+							for (TextTemplate t : loaded.textTemplates) if (t != null) t.miniMessage = standardShadows(t.miniMessage);
+						}
+					}
 					instance = loaded;
 					return;
 				}
@@ -150,6 +164,11 @@ public class ModConfig {
 			}
 		}
 		save();
+	}
+
+	private static String standardShadows(String mini) {
+		return mini == null ? null : mini.replaceAll("(?i)<shadow:#([0-9a-f]{2})([0-9a-f]{6})>", "<shadow:#$2$1>")
+			.replaceAll("(?i)<shadow:#([0-9a-f]{6})>", "<shadow:#$1FF>");
 	}
 
 	public static void save() {

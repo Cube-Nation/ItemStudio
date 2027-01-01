@@ -28,7 +28,7 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
   buttons first and give the rest to flexible elements; shorten labels or switch to icons (with the full text in the
   tooltip) instead of letting widgets overlap. `StyledButton` already cuts labels that don't fit with "…".
 - **Studios extend `StudioScreen`** (panel, title, columns, Save & Close/Cancel, scrolling `Column`s) and use `RowList` for
-  lists with selection and "×"; popups over another screen extend `PopupScreen`. Colors come from `StudioColors` (static
+  lists with selection, "×" and dragging (`firstMovable`, only where the order matters); popups over another screen extend `PopupScreen`. Colors come from `StudioColors` (static
   import); only define a color in a screen if nothing else uses it.
 - **Consistent buttons:** primary action and Cancel/Close top right in every screen.
 - **Cancel and Escape ask before changes are lost** (`Unsaved`: the button turns into "Discard?", a second press closes): a studio returns in `result()` what Save writes and calls `close()` after saving, not `onClose()`.
@@ -68,6 +68,10 @@ Display name Item Studio (by Cube-Nation); mod id `itemstudio`, package `de.cube
 ./gradlew.bat runClientGameTest -Pshots=refused -Pmods=C:/some/folder   # any test together with other mods: all jars in the folder are loaded (e.g. Item Scroller + MaLiLib)
 ./gradlew.bat runClientGameTest -Pshots=library   # item library (LibraryTest): live vanilla hotbars, rows, search, versions, undo, sharing, old file format, popup in creative and a chest; library screenshots
 ./gradlew.bat runClientGameTest -Pshots=commands  # every command the mod writes, run on the test server (Survival with OP; see below)
+./gradlew.bat runClientGameTest -Pshots=rocket_flight # real rockets fly as high and as long as the rocket studio says (RocketFlightTest)
+./gradlew.bat runClientGameTest -Pshots=row_drag  # rows of numbered lists are dragged to another place (RowDragTest)
+./gradlew.bat runClientGameTest -Pshots=text_formats # Text Studio: every output format is written and imported again, single cases, exotic and random texts (TextFormatsTest); lengths in the log as [text-lengths], MiniMessage with the JSON it must stand for in minimessage-exports.txt; click popover; objectives from the server, a book is filled in; pictures text_insert_*
+./gradlew.bat runClientGameTest -Pshots=symbols   # emojis, symbols and emoticons (SymbolsTest): found in the font, inserted into the chat and Text Studio; all of them by group in the log as [symbols]
 ./gradlew.bat runClientGameTest -Pshots=search    # creative search also finds item ids without a colon
 ./gradlew.bat runClientGameTest -Pshots=studio_   # the studios that are not in the README (see studios() in ScreenshotTest)
 ./gradlew.bat updateScreenshots     # copy the README images to docs/screenshots

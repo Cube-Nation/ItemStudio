@@ -254,81 +254,8 @@ final class SimpleValueModules {
 		@Override
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
 			SignText cur = ctx.currentValue() instanceof SignText t ? t : SignText.EMPTY;
-			Component[] lines = cur.getMessages(false).toArray(new Component[0]);
-			Component[] filtered = cur.getMessages(true).toArray(new Component[0]);
-			SignText[] state = {cur};
-			// short labels beside the fields, also in a narrow window
-			FormBuilder form = new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width, ctx.font().width("Line 4") + 8);
-			net.minecraft.world.item.ItemStack stack = ctx.stack().get();
-			// the sign as it will look, updated while typing
-			de.cubenation.itemstudio.ui.SignPreview.Look look0 = de.cubenation.itemstudio.ui.SignPreview.Look.of(stack, cur.getColor(), cur.hasGlowingText());
-			// beside the color and glow, so that the four lines below fit without scrolling; larger in a high window
-			int signMaxH = Math.clamp(height - 105, 58, 100);
-			float scale = Math.min(Math.min(width / 2, 188) / (float) de.cubenation.itemstudio.ui.SignPreview.width(look0),
-				(float) signMaxH / de.cubenation.itemstudio.ui.SignPreview.height(look0));
-			int signW = Math.round(de.cubenation.itemstudio.ui.SignPreview.width(look0) * scale);
-			int signH = de.cubenation.itemstudio.ui.SignPreview.totalHeight(look0, scale);
-			ctx.addWidget().accept(new SignWidget(x, y, signW, signH, scale, () -> state[0], stack));
-			int cx = x + signW + 8, cw = Math.min(width - signW - 8, 190);
-			ctx.addWidget().accept(FormBuilder.dropdownButton(ctx.font(), cx, y, cw, "color", de.cubenation.itemstudio.ui.BannerStudioScreen.colorOptions(), cur.getColor().getSerializedName(), Choices.name(cur.getColor()), false,
-				e -> ctx.commitAndRebuild(state[0].withColor(DyeColor.byName(e.id(), DyeColor.BLACK)))).withTooltipText("Color of the text, like from a dye (black = normal). Signs only store these 16; for other colors format the text itself in Text Studio."));
-			ctx.addWidget().accept(new StyledButton(cx, y + 21, cw, 18, Component.literal("Glowing text: ").append(FormBuilder.onOff(cur.hasGlowingText())),
-				() -> ctx.commitAndRebuild(state[0].withGlowingText(!state[0].hasGlowingText())), 0xFF4ADE80).setHighlighted(cur.hasGlowingText())
-				.withTooltipText("Bright text with an outline, like from a glow ink sac"));
-			Runnable textStudio = () -> {
-				net.minecraft.client.Minecraft mc = net.minecraft.client.Minecraft.getInstance();
-				SignText st = state[0];
-				List<Component> current = st.getMessages(false);
-				String mm = de.cubenation.itemstudio.ui.RichTextDocument.itemComponentToMiniMessage(de.cubenation.itemstudio.ui.LoreText.join(current));
-				mc.gui.setScreen(new de.cubenation.itemstudio.ui.TextStudioScreen(mc.gui.screen(), mm, de.cubenation.itemstudio.ui.TextCapabilities.SIGN, text -> {
-					List<Component> split = de.cubenation.itemstudio.ui.LoreText.split(text);
-					Component[] out = new Component[SignText.LINES];
-					for (int i = 0; i < out.length; i++) out[i] = i < split.size() ? split.get(i) : Component.empty();
-					List<Component> msgs = List.of(out);
-					ctx.commitAndRebuild(new SignText(msgs, msgs, st.getColor(), st.hasGlowingText()));
-				}).withPreview(de.cubenation.itemstudio.ui.TextPreview.sign(de.cubenation.itemstudio.ui.SignPreview.Look.of(stack, st.getColor(), st.hasGlowingText()))));
-			};
-			ctx.addWidget().accept(new StyledButton(cx, y + 42, cw, 18, Component.literal("✎ Text Studio…"), textStudio, 0xFF38BDF8)
-				.withTooltipText("All four lines in one text with full formatting and click events; Enter starts the next line"));
-			form.gap(Math.max(signH, 62) + 2);
-			for (int i = 0; i < lines.length; i++) {
-				int idx = i;
-				// formatting shows as tags, so that typing keeps it
-				form.text("Line " + (i + 1), "Formatting and click events are shown as tags such as <red>. Text Studio above edits all four lines at once.",
-					de.cubenation.itemstudio.ui.RichTextDocument.componentToMiniMessage(lines[i], true), null, 8192, v -> {
-						lines[idx] = de.cubenation.itemstudio.MiniMessageParser.parse(v);
-						// the filtered copy is what players with the profanity filter see: keep it in step
-						filtered[idx] = lines[idx];
-						state[0] = new SignText(List.of(lines), List.of(filtered), state[0].getColor(), state[0].hasGlowingText());
-						ctx.onValueChanged().accept(state[0]);
-					});
-			}
-		}
-
-		/** Live sign preview of the module's current value. */
-		private static final class SignWidget extends net.minecraft.client.gui.components.AbstractWidget {
-			private final float scale;
-			private final java.util.function.Supplier<SignText> value;
-			private final net.minecraft.world.item.ItemStack stack;
-
-			SignWidget(int x, int y, int w, int h, float scale, java.util.function.Supplier<SignText> value, net.minecraft.world.item.ItemStack stack) {
-				super(x, y, w, h, Component.empty());
-				this.scale = scale;
-				this.value = value;
-				this.stack = stack;
-				this.active = false;
-			}
-
-			@Override
-			protected void extractWidgetRenderState(net.minecraft.client.gui.GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
-				SignText t = value.get();
-				de.cubenation.itemstudio.ui.SignPreview.render(g, net.minecraft.client.Minecraft.getInstance().font, getX(), getY(), scale,
-					de.cubenation.itemstudio.ui.SignPreview.Look.of(stack, t.getColor(), t.hasGlowingText()), t.getMessages(false), mouseX, mouseY);
-			}
-
-			@Override
-			protected void updateWidgetNarration(net.minecraft.client.gui.narration.NarrationElementOutput output) {
-			}
+			de.cubenation.itemstudio.ui.SignTextEditor.build(new FormBuilder(ctx.font(), ctx.addWidget(), x, y, width), ctx.font(), ctx.addWidget(), height, ctx.stack().get(), cur,
+				t -> ctx.onValueChanged().accept(t), ctx::commitAndRebuild);
 		}
 	}
 }

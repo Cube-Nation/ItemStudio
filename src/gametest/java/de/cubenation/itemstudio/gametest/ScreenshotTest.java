@@ -332,7 +332,7 @@ public class ScreenshotTest implements FabricClientGameTest {
 				+ "<gray>Be friendly and have fun. Please read the "
 				+ "<hover:show_text:'<green>Opens the rules'><click:run_command:'/rules'><u><aqua>rules</aqua></u></click></hover>"
 				+ " first; press <key:key.inventory> for your inventory.</gray>\n"
-				+ "<shadow:#00000080><gold>★ Happy building ★</gold></shadow>",
+				+ "<shadow:#80000000><gold>★ Happy building ★</gold></shadow>",
 			TextCapabilities.FULL, null).withPreview(TextPreview.chat()));
 
 		// Lore of the sword in one Text Studio, tooltip preview at the side
@@ -487,6 +487,25 @@ public class ScreenshotTest implements FabricClientGameTest {
 		void take(String name, Supplier<Screen> screen);
 	}
 
+	/** The preview stopped at a tick, so that the picture is the same every time. */
+	private static FireworksStudioScreen fireworkAt(float ticks, FireworksStudioScreen screen) {
+		try {
+			Field preview = FireworksStudioScreen.class.getDeclaredField("preview");
+			preview.setAccessible(true);
+			Object p = preview.get(screen);
+			Field time = p.getClass().getDeclaredField("ticks"), playing = p.getClass().getDeclaredField("playing"), length = p.getClass().getDeclaredField("length");
+			time.setAccessible(true);
+			playing.setAccessible(true);
+			length.setAccessible(true);
+			length.set(p, 100);
+			time.set(p, ticks);
+			playing.set(p, false);
+		} catch (ReflectiveOperationException e) {
+			throw new IllegalStateException(e);
+		}
+		return screen;
+	}
+
 	/** The studios that aren't in the README, with the values of vanilla items ("-Pshots=studio_"). */
 	private static void studios(Shooter show, ItemStack sword) {
 		show.take("studio_enchantment", () -> new EnchantmentStudioScreen(null, registries(), sword.get(DataComponents.ENCHANTMENTS), v -> { }));
@@ -516,9 +535,42 @@ public class ScreenshotTest implements FabricClientGameTest {
 			}
 			return screen;
 		});
-		show.take("studio_fireworks", () -> new FireworksStudioScreen(null, new Fireworks(2, java.util.List.of(
+		show.take("studio_color_picker_shadow", () -> {
+			de.cubenation.itemstudio.ModConfig.get().colorPickerMode = 0;
+			TextStudioScreen screen = new TextStudioScreen(null, "Text", de.cubenation.itemstudio.ui.TextCapabilities.FULL, null);
+			try {
+				Field popover = TextStudioScreen.class.getDeclaredField("activePopover");
+				popover.setAccessible(true);
+				for (Object kind : popover.getType().getEnumConstants()) if (kind.toString().equals("HEX")) popover.set(screen, kind);
+				Field shadow = TextStudioScreen.class.getDeclaredField("popoverForShadow");
+				shadow.setAccessible(true);
+				shadow.set(screen, true);
+				Field alpha = TextStudioScreen.class.getDeclaredField("pickerAlpha");
+				alpha.setAccessible(true);
+				alpha.set(screen, 0xA0);
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+			return screen;
+		});
+		show.take("studio_text_shadow", () -> {
+			TextStudioScreen screen = new TextStudioScreen(null, "<black>Black</black> <dark_blue>dark blue</dark_blue> <white>white</white> <gold><shadow:#0000FFFF>shadow</shadow></gold>", de.cubenation.itemstudio.ui.TextCapabilities.FULL, null);
+			try {
+				Field popover = TextStudioScreen.class.getDeclaredField("activePopover");
+				popover.setAccessible(true);
+				for (Object kind : popover.getType().getEnumConstants()) if (kind.toString().equals("SHADOW")) popover.set(screen, kind);
+			} catch (ReflectiveOperationException e) {
+				throw new IllegalStateException(e);
+			}
+			return screen;
+		});
+		show.take("studio_fireworks", () -> fireworkAt(18, new FireworksStudioScreen(null, new Fireworks(2, java.util.List.of(
 			new FireworkExplosion(FireworkExplosion.Shape.STAR, IntList.of(0xFF0000, 0xFFAA00), IntList.of(0x0000FF), true, false),
-			new FireworkExplosion(FireworkExplosion.Shape.CREEPER, IntList.of(0x00FF00), IntList.of(), false, true))), v -> { }));
+			new FireworkExplosion(FireworkExplosion.Shape.CREEPER, IntList.of(0x00FF00), IntList.of(), false, true))), v -> { })));
+		show.take("studio_firework_many", () -> fireworkAt(60, new FireworksStudioScreen(null, new Fireworks(1, java.util.Collections.nCopies(93,
+			new FireworkExplosion(FireworkExplosion.Shape.BURST, IntList.of(0x7B2FBE, 0xABABAB, 0xDECF2A, 0xD88198, 0xB3312C, 0x253192, 0xF0F0F0), IntList.of(0x3366FF), true, true))), v -> { })));
+		show.take("studio_firework_star", () -> fireworkAt(22, FireworksStudioScreen.forExplosion(null,
+			new FireworkExplosion(FireworkExplosion.Shape.LARGE_BALL, IntList.of(0xFFAA00, 0xFF3333), IntList.of(0x3366FF), true, false), v -> { })));
 		show.take("studio_model_data", () -> new CustomModelDataStudioScreen(null, new CustomModelData(java.util.List.of(1f, 2.5f), java.util.List.of(true),
 			java.util.List.of("sword"), java.util.List.of(0xFF8800)), v -> { }));
 		net.minecraft.nbt.CompoundTag nbt = new net.minecraft.nbt.CompoundTag();
@@ -615,6 +667,19 @@ public class ScreenshotTest implements FabricClientGameTest {
 			show.take("studio_hand_" + tile.toLowerCase(java.util.Locale.ROOT), () -> new ItemSetupScreen(null, null, ItemSetups.all().stream().filter(st -> st.name.equals(tile)).findFirst().orElseThrow(),
 				new ItemStack(tile.equals("Tool") ? Items.IRON_SPEAR : Items.STICK), registries(), st -> { }));
 		}
+		show.take("studio_sign_setup", () -> {
+			ItemStack stack = new ItemStack(Items.OAK_SIGN);
+			java.util.List<Component> text = java.util.List.of(Component.literal("Welcome"), Component.literal("to our shop"), Component.empty(), Component.literal("Click me"));
+			stack.set(DataComponents.SIGN_TEXT_FRONT, new net.minecraft.world.level.block.entity.SignText(text, text, net.minecraft.world.item.DyeColor.BLACK, false));
+			stack.set(DataComponents.WAXED, net.minecraft.util.Unit.INSTANCE);
+			return new ItemSetupScreen(null, null, ItemSetups.all().stream().filter(st -> st.name.equals("Sign")).findFirst().orElseThrow(), stack, registries(), st -> { });
+		});
+		show.take("studio_profile", () -> {
+			ItemStack head = new ItemStack(Items.PLAYER_HEAD);
+			head.set(DataComponents.PROFILE, net.minecraft.world.item.component.ResolvableProfile.createUnresolved("Notch"));
+			return inspector(head, DataComponents.PROFILE);
+		});
+		show.take("studio_sign_start", () -> inspector(new ItemStack(Items.OAK_SIGN), null));
 		show.take("studio_glider_setup", () -> new ItemSetupScreen(null, null, ItemSetups.all().stream().filter(st -> st.name.equals("Glider")).findFirst().orElseThrow(),
 			new ItemStack(Items.GOLD_BLOCK), registries(), st -> { }));
 		show.take("studio_link_consumable", () -> {

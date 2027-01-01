@@ -45,11 +45,18 @@ public class StyledButton extends AbstractButton {
 	}
 
 	private String help;
+	private int helpWidth = 240;
 
 	/** Tooltip in the format of {@link HelpText}, with drawn keys and mice. */
 	public StyledButton withHelp(String help) {
 		this.help = help;
 		return this;
+	}
+
+	/** @param width the help is wrapped at */
+	public StyledButton withHelp(String help, int width) {
+		this.helpWidth = width;
+		return withHelp(help);
 	}
 
 	/** Under the mouse, or reached with the keyboard: a click with the mouse alone doesn't leave a widget lit. */
@@ -190,7 +197,7 @@ public class StyledButton extends AbstractButton {
 			graphics.setTooltipForNextFrame(f, TooltipFit.split(f, tooltipAbove, 220), (screenW, screenH, mx, my, tw, th) ->
 				new org.joml.Vector2i(Math.max(4, Math.min(bx, screenW - tw - 4)), Math.max(4, by - th - 6)), mouseX, mouseY, false);
 		}
-		if (help != null && this.isHovered()) HelpText.show(graphics, Minecraft.getInstance().font, java.util.List.of(), help, mouseX, mouseY);
+		if (help != null && this.isHovered()) HelpText.show(graphics, Minecraft.getInstance().font, java.util.List.of(), help, helpWidth, mouseX, mouseY);
 		int x = this.getX();
 		int y = this.getY();
 		int w = this.getWidth();

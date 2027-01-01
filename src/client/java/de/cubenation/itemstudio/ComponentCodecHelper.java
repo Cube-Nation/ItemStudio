@@ -85,6 +85,8 @@ public final class ComponentCodecHelper {
 	private static final java.util.regex.Pattern REGISTRY_ID = java.util.regex.Pattern.compile("([a-z0-9_.\\-]+:)?([a-z0-9_.\\-/]+)\\W*$");
 	private static final java.util.regex.Pattern UNKNOWN_HOLDER = java.util.regex.Pattern.compile(
 		"Can't find id for '.*?ResourceKey\\[[a-z0-9_.\\-]+:([a-z0-9_.\\-/]+) / ([a-z0-9_.\\-]+:[a-z0-9_./\\-]+)\\].*", java.util.regex.Pattern.DOTALL);
+	private static final java.util.regex.Pattern TEXT_DUMP = java.util.regex.Pattern.compile(
+		"\\s(?:literal|translation|keybind|score|pattern|nbt|object|empty)(?:\\{|\\[(?:style|siblings)=).*", java.util.regex.Pattern.DOTALL);
 	private static final java.util.regex.Pattern BAD_ID = java.util.regex.Pattern.compile("Not a valid resource location: (\\S+).*", java.util.regex.Pattern.DOTALL);
 
 	/**
@@ -114,7 +116,9 @@ public final class ComponentCodecHelper {
 		if (at > 0) {
 			m = m.substring(0, at);
 		}
-		return m.replaceAll("\\s+", " ");
+		// some messages end with the whole text they are about, in Java notation: "Value must be positive: 0 literal{…}[style=…"
+		m = TEXT_DUMP.matcher(m).replaceFirst("").replaceAll("\\s+", " ").strip();
+		return m.length() > 200 ? m.substring(0, 200) + "\u2026" : m;
 	}
 
 	public static <T> DataResult<T> decodeFromSnbt(DataComponentType<T> type, String snbt, HolderLookup.Provider registries) {

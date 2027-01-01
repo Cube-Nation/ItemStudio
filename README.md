@@ -18,7 +18,7 @@ A client-side Fabric mod for Minecraft 26.3 that lets you inspect and edit items
 
 | Studio | What it does |
 | --- | --- |
-| **Text** | Rich text with gradients, shadows, sprites, hover and click events; exports to `/tellraw`, `/title`, JSON, SNBT, MiniMessage, `&` and `§` codes. Also opens from the chat |
+| **Text** | Rich text with gradients, shadows, sprites, hover and click events; exports to `/tellraw`, `/title`, JSON, SNBT, MiniMessage, `&` and `§` codes. Also opens from the chat, next to a picker for the emojis, symbols and emoticons the game can draw |
 | **Lore, Book, Sign** | Text Studio with a live preview of the real thing |
 | **Entity** | Spawn eggs (also for displays, minecarts, TNT and everything else without one), armor stands and more: equipment, and poses set by dragging the 3D model |
 | **Sound** | Search and listen to every sound, including those from resource packs |

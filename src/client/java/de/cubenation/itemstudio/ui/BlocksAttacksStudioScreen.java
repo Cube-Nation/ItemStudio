@@ -55,7 +55,7 @@ public class BlocksAttacksStudioScreen extends StudioScreen {
 	private final Column general = new Column();
 	private final Column reduction = new Column();
 	/** It is inside the scrolling right column, so this class draws, scrolls and clicks it itself. */
-	private final RowList list = new ReductionList();
+	private final RowList list = addDragging(new ReductionList());
 
 	public BlocksAttacksStudioScreen(Screen parent, HolderLookup.Provider registries, BlocksAttacks initial, Consumer<BlocksAttacks> onSave) {
 		super(parent, Component.literal("Blocks Attacks Studio"));
@@ -213,9 +213,9 @@ public class BlocksAttacksStudioScreen extends StudioScreen {
 			}
 		}).withTooltipText("Duplicate the selected reduction");
 		StyledButton up = new StyledButton(x + (bw + 4) * 2, by, bw, 18, Component.literal("▲"), () -> move(-1))
-			.withTooltipText("Move up. Reductions are applied in order, each to the damage left over by the previous ones.");
+			.withTooltipText("Move up. Reductions are applied in order, each to the damage left over by the previous ones." + RowDrag.HINT);
 		StyledButton down = new StyledButton(x + (bw + 4) * 3, by, bw, 18, Component.literal("▼"), () -> move(1))
-			.withTooltipText("Move down");
+			.withTooltipText("Move down" + RowDrag.HINT);
 		StyledButton rm = new StyledButton(x + (bw + 4) * 4, by, w - (bw + 4) * 4, 18, Component.literal("×"), () -> {
 			if (selected >= 0 && selected < reductions.size()) {
 				reductions.remove(selected);
@@ -340,6 +340,16 @@ public class BlocksAttacksStudioScreen extends StudioScreen {
 		@Override
 		protected int selected() {
 			return selected;
+		}
+
+		@Override
+		protected int firstMovable() {
+			return 0;
+		}
+
+		@Override
+		protected void moveSelected(int by) {
+			move(by);
 		}
 
 		@Override

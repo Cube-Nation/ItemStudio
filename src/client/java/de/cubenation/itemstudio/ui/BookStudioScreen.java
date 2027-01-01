@@ -7,6 +7,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.serialization.DataResult;
 import com.mojang.serialization.JsonOps;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.screens.Screen;
@@ -55,9 +56,8 @@ public class BookStudioScreen extends StudioScreen {
 	private final List<Filterable<String>> writablePages;
 
 	private int selected;
-	private double listScroll = 0;
+	private final RowList list = addList(new PageList());
 
-	private int listX, listY, listW, listH;
 	/** Where the real book page of the selected page is drawn (pageScale 0 = not shown). */
 	private int pageX, pageY;
 	private float pageScale;
@@ -180,10 +180,9 @@ public class BookStudioScreen extends StudioScreen {
 	private void buildLeftPane() {
 		int x = leftX + 8;
 		int w = leftW - 16;
-		listX = x;
-		listY = leftY + 22;
-		listW = w;
-		listH = Math.max(ROW_H * 2, leftY + leftH - listY - 52);
+		int listY = leftY + 22;
+		int listH = Math.max(ROW_H * 2, leftY + leftH - listY - 52);
+		list.place(x, listY, w, listH);
 
 		boolean has = hasSelection();
 		boolean full = !written && pageCount() >= WritableBookContent.MAX_PAGES;
@@ -205,8 +204,8 @@ public class BookStudioScreen extends StudioScreen {
 		this.addRenderableWidget(dup);
 
 		int by2 = by + 22;
-		StyledButton up = new StyledButton(x, by2, third, 18, Component.literal("▲ Up"), () -> move(-1)).withTooltipText("Move the selected page one position forward");
-		StyledButton down = new StyledButton(x + third + 4, by2, third, 18, Component.literal("▼ Down"), () -> move(1)).withTooltipText("Move the selected page one position back");
+		StyledButton up = new StyledButton(x, by2, third, 18, Component.literal("▲ Up"), () -> move(-1)).withTooltipText("Move the selected page one position forward" + RowDrag.HINT);
+		StyledButton down = new StyledButton(x + third + 4, by2, third, 18, Component.literal("▼ Down"), () -> move(1)).withTooltipText("Move the selected page one position back" + RowDrag.HINT);
 		StyledButton remove = new StyledButton(x + (third + 4) * 2, by2, lastW, 18, Component.literal("Remove"), () -> {
 			if (!hasSelection()) return;
 			if (written) writtenPages.remove(selected);
@@ -244,9 +243,7 @@ public class BookStudioScreen extends StudioScreen {
 	}
 
 	private void ensureVisible() {
-		int top = selected * ROW_H;
-		if (top < listScroll) listScroll = top;
-		if (listH > 0 && top + ROW_H > listScroll + listH - 2) listScroll = top + ROW_H - (listH - 2);
+		list.showRow(selected);
 	}
 
 	// ---------------------------------------------------------------- right pane: properties + page editor
@@ -406,6 +403,8 @@ public class BookStudioScreen extends StudioScreen {
 	private void storePage(int i, RichTextDocument doc) {
 		if (written) {
 			setOrAdd(writtenPages, i, Filterable.passThrough(doc.toComponent()));
+			// a book that was opened before is marked as resolved, then the game would leave new scores and selectors as they are
+			if (doc.needsResolving()) resolved = false;
 		} else {
 			String text = doc.toLegacyString();
 			setOrAdd(writablePages, i, Filterable.passThrough(text.substring(0, Math.min(text.length(), WritableBookContent.PAGE_EDIT_LENGTH))));
@@ -419,7 +418,7 @@ public class BookStudioScreen extends StudioScreen {
 
 	private Component currentPage() {
 		if (!hasSelection()) return Component.empty();
-		return written ? writtenPages.get(selected).raw() : BookPageView.plain(writablePages.get(selected).raw());
+		return written ? RichTextDocument.withPlaceholders(writtenPages.get(selected).raw()) : BookPageView.plain(writablePages.get(selected).raw());
 	}
 
 	// ---------------------------------------------------------------- format bar (book & quill: section-sign codes)
@@ -524,7 +523,6 @@ public class BookStudioScreen extends StudioScreen {
 		} else if (!written) {
 			graphics.text(this.font, "max " + WritableBookContent.MAX_PAGES, leftX + 12 + this.font.width(header), leftY + 9, COL_MUTED);
 		}
-		renderPageList(graphics, mouseX, mouseY);
 		if (hasSelection() && pageScale > 0) {
 			pageEditor.pane().enableScissor(graphics);
 			BookPageView.render(graphics, this.font, pageX, pageY, pageScale, currentPage(), selected, pageCount(), mouseX, mouseY);
@@ -532,32 +530,50 @@ public class BookStudioScreen extends StudioScreen {
 		}
 	}
 
-	private void renderPageList(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
-		graphics.fill(listX, listY, listX + listW, listY + listH, 0x66000000);
-		graphics.outline(listX, listY, listW, listH, COL_BORDER);
-		int n = pageCount();
-		if (n == 0) {
-			graphics.text(this.font, "No pages.", listX + 6, listY + 6, COL_MUTED);
-			return;
+	private final class PageList extends RowList {
+		PageList() {
+			super(ROW_H);
 		}
-		int maxScroll = Math.max(0, n * ROW_H - (listH - 2));
-		listScroll = Math.max(0, Math.min(listScroll, maxScroll));
-		graphics.enableScissor(listX + 1, listY + 1, listX + listW - 1, listY + listH - 1);
-		int numW = this.font.width(n + ".") + 6;
-		for (int i = 0; i < n; i++) {
-			int ry = listY + 1 + i * ROW_H - (int) listScroll;
-			if (ry + ROW_H < listY || ry > listY + listH) continue;
-			boolean hov = mouseX >= listX && mouseX < listX + listW && mouseY >= ry && mouseY < ry + ROW_H && mouseY >= listY && mouseY < listY + listH;
-			int bg = i == selected ? 0x772563EB : hov ? 0x44334155 : 0;
-			if (bg != 0) graphics.fill(listX + 1, ry, listX + listW - 1, ry + ROW_H, bg);
+
+		@Override
+		protected int size() {
+			return pageCount();
+		}
+
+		@Override
+		protected int selected() {
+			return selected;
+		}
+
+		@Override
+		protected int firstMovable() {
+			return 0;
+		}
+
+		@Override
+		protected void moveSelected(int by) {
+			move(by);
+		}
+
+		@Override
+		protected void select(int index) {
+			selected = index;
+		}
+
+		@Override
+		protected String emptyText() {
+			return "No pages.";
+		}
+
+		@Override
+		protected void drawRow(GuiGraphicsExtractor g, Font font, int i, int x, int y, int w, boolean hovered) {
+			int numW = font.width(pageCount() + ".") + 6;
 			boolean over = written && i >= VANILLA_MAX_PAGES
-				|| BookPageView.cutLines(this.font, written ? writtenPages.get(i).raw() : BookPageView.plain(writablePages.get(i).raw())) > 0;
-			graphics.text(this.font, (i + 1) + ".", listX + 5, ry + 5, over ? COL_WARN : COL_MUTED);
+				|| BookPageView.cutLines(font, written ? writtenPages.get(i).raw() : BookPageView.plain(writablePages.get(i).raw())) > 0;
+			g.text(font, (i + 1) + ".", x + 5, y + 5, over ? COL_WARN : COL_MUTED);
 			String text = firstLine(written ? writtenPages.get(i).raw().getString() : writablePages.get(i).raw());
-			graphics.text(this.font, this.font.plainSubstrByWidth(text, listW - numW - 10), listX + 5 + numW, ry + 5,
-				"(empty)".equals(text) ? 0xFF64748B : COL_TEXT);
+			g.text(font, font.plainSubstrByWidth(text, w - numW - 10), x + 5 + numW, y + 5, "(empty)".equals(text) ? 0xFF64748B : COL_TEXT);
 		}
-		graphics.disableScissor();
 	}
 
 	@Override
@@ -583,25 +599,12 @@ public class BookStudioScreen extends StudioScreen {
 					return true;
 				}
 			}
-			if (mx >= listX && mx < listX + listW && my >= listY && my < listY + listH) {
-				int idx = (int) ((my - listY - 1 + listScroll) / ROW_H);
-				if (idx >= 0 && idx < pageCount()) {
-					selected = idx;
-					this.init();
-					return true;
-				}
-			}
 		}
 		return super.mouseClicked(event, doubleClick);
 	}
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		if (mouseX >= listX && mouseX <= listX + listW && mouseY >= listY && mouseY <= listY + listH) {
-			int maxScroll = Math.max(0, pageCount() * ROW_H - (listH - 2));
-			listScroll = Math.max(0, Math.min(maxScroll, listScroll - scrollY * ROW_H));
-			return true;
-		}
 		// the text box scrolls before the pane it is in
 		if (pageBox != null && pageBox.visible && pageBox.isMouseOver(mouseX, mouseY)
 			&& pageBox.mouseScrolled(mouseX, mouseY, scrollX, scrollY)) {

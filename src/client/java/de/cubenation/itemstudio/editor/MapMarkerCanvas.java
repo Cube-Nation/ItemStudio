@@ -72,7 +72,14 @@ public final class MapMarkerCanvas extends AbstractWidget {
 		}
 	}
 
-	private record MenuItem(String label, int color, Runnable action) {
+	private record MenuItem(String label, int color, Runnable action, String keys) {
+		MenuItem(String label, int color, Runnable action) {
+			this(label, color, action, null);
+		}
+
+		int width(Font font) {
+			return font.width(label) + (keys == null ? 0 : 10 + de.cubenation.itemstudio.ui.HelpText.keysWidth(font, keys));
+		}
 	}
 
 	private final Map<String, MapDecorations.Entry> markers;
@@ -93,13 +100,12 @@ public final class MapMarkerCanvas extends AbstractWidget {
 	private String hoverKey;
 	private int hoverGhost = -1;
 	private static final String GHOST_PREFIX = "\u0000ghost:";
-	/** Hover info shows only after resting on a marker for a moment, never while a button is held. */
+	/** Hover info shows after a moment on a marker, so it doesn't flash while passing over, never while a button is held. */
 	private String tipKey;
 	private long tipSince;
-	private double tipX, tipY;
 	private List<MenuItem> menu;
 	private int menuX, menuY;
-	private static final int MENU_ROW = 12;
+	private static final int MENU_ROW = 13;
 
 	public MapMarkerCanvas(int x, int y, int size, Map<String, MapDecorations.Entry> markers, ItemStack stack, Host host) {
 		super(x, y, size, size, Component.literal("Map"));
@@ -375,7 +381,13 @@ public final class MapMarkerCanvas extends AbstractWidget {
 	/** Mouse wheel over a marker turns it (or the whole selection, if it is part of it) by one game step. */
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
-		if (!visible || menu != null || scrollY == 0 || !isMouseOver(mouseX, mouseY)) return false;
+		if (!visible || scrollY == 0 || !isMouseOver(mouseX, mouseY)) return false;
+		if (menu != null) {
+			// the menu of a marker shows the wheel, so it works right there
+			if (menu.stream().noneMatch(m -> m.keys() != null)) return false;
+			rotateSelected(scrollY > 0 ? -22.5f : 22.5f);
+			return true;
+		}
 		String key = markerAt(view(), mouseX, mouseY);
 		if (key == null) return false;
 		if (!selection.contains(key)) setSelection(Set.of(key));
@@ -473,8 +485,8 @@ public final class MapMarkerCanvas extends AbstractWidget {
 		if (key != null) {
 			int n = selection.size();
 			String what = n > 1 ? " " + n + " markers" : "";
-			items.add(new MenuItem("↻ Rotate right" + (n > 1 ? " (all)" : ""), 0xFFE2E8F0, () -> rotateSelected(45)));
-			items.add(new MenuItem("↺ Rotate left" + (n > 1 ? " (all)" : ""), 0xFFE2E8F0, () -> rotateSelected(-45)));
+			items.add(new MenuItem("↻ Rotate right" + (n > 1 ? " (all)" : ""), 0xFFE2E8F0, () -> rotateSelected(45), "Wheel down"));
+			items.add(new MenuItem("↺ Rotate left" + (n > 1 ? " (all)" : ""), 0xFFE2E8F0, () -> rotateSelected(-45), "Wheel up"));
 			items.add(new MenuItem(n > 1 ? "Change icon of all…" : "Change icon…", 0xFF60A5FA,
 				() -> host.pickIcon(typeId(markers.get(key)), this::setTypeOfSelected)));
 			items.add(new MenuItem("Duplicate" + what, 0xFFE2E8F0, this::duplicateSelected));
@@ -517,7 +529,7 @@ public final class MapMarkerCanvas extends AbstractWidget {
 
 	private static int menuWidth(Font font, List<MenuItem> items) {
 		int w = 0;
-		for (MenuItem m : items) w = Math.max(w, font.width(m.label()));
+		for (MenuItem m : items) w = Math.max(w, m.width(font));
 		return w + 12;
 	}
 
@@ -773,6 +785,8 @@ public final class MapMarkerCanvas extends AbstractWidget {
 				}
 				if (i == hi) g.fill(menuX + 1, ry, menuX + w - 1, ry + MENU_ROW, 0xFF334155);
 				g.text(font, menu.get(i).label(), menuX + 6, ry + 2, menu.get(i).color());
+				String hint = menu.get(i).keys();
+				if (hint != null) de.cubenation.itemstudio.ui.HelpText.drawKeys(g, font, hint, menuX + w - 5 - de.cubenation.itemstudio.ui.HelpText.keysWidth(font, hint), ry);
 			}
 		}
 		renderHoverInfo(g, font, v, mouseX, mouseY, gs);
@@ -782,13 +796,11 @@ public final class MapMarkerCanvas extends AbstractWidget {
 		var mouse = Minecraft.getInstance().mouseHandler;
 		boolean held = mouse.isLeftPressed() || mouse.isRightPressed();
 		String hoverId = hoverKey != null ? hoverKey : hoverGhost >= 0 ? GHOST_PREFIX + hoverGhost : null;
-		if (hoverId == null || held || !Objects.equals(hoverId, tipKey) || Math.abs(mouseX - tipX) > 2 || Math.abs(mouseY - tipY) > 2) {
+		if (hoverId == null || held || !Objects.equals(hoverId, tipKey)) {
 			tipKey = held ? null : hoverId;
 			tipSince = System.currentTimeMillis();
-			tipX = mouseX;
-			tipY = mouseY;
 		}
-		if (menu != null || tipKey == null || held || System.currentTimeMillis() - tipSince <= 700) return;
+		if (menu != null || tipKey == null || held || System.currentTimeMillis() - tipSince <= 200) return;
 		if (tipKey.startsWith(GHOST_PREFIX) && hoverGhost >= 0 && hoverGhost < gs.size()) {
 			Ghost gh = gs.get(hoverGhost);
 			List<Component> tip = new ArrayList<>();
@@ -797,11 +809,9 @@ public final class MapMarkerCanvas extends AbstractWidget {
 				.append(gh.d().name().map(n -> Component.literal(" \u201c").append(n).append("\u201d")).orElse(Component.empty()))
 				.withStyle(ChatFormatting.GRAY));
 			tip.add(Component.literal("about X " + fmt(gh.wx()) + "  Z " + fmt(gh.wz())).withStyle(ChatFormatting.GRAY));
-			tip.add(Component.literal(isLive(gh.d().type())
-				? "Live from the world (player, item frame or banner), or left over from an older version of this item."
-				: "Left over from an older version of this item: the server only adds item markers and keeps them "
-					+ "(even moved or deleted ones) until it restarts.").withStyle(ChatFormatting.DARK_GRAY));
-			de.cubenation.itemstudio.ui.HelpText.show(g, font, tip, "Right-click: Copy it onto the item", mouseX, mouseY);
+			String why = isLive(gh.d().type()) ? "A player, item frame or banner in the world, or left over from an older version of this item."
+				: "Left over from an older version of this item. The server keeps such markers until it restarts.";
+			de.cubenation.itemstudio.ui.HelpText.show(g, font, tip, "> " + why + "\nRight-click: Copy it onto the item", 190, mouseX, mouseY);
 			return;
 		}
 		if (!markers.containsKey(tipKey)) return;

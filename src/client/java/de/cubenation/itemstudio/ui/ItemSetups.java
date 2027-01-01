@@ -24,7 +24,8 @@ public final class ItemSetups {
 			new SpecialSetups.DurabilityStacking(),
 			new SpecialSetups.Glider(),
 			new SpecialSetups.UsableAs(),
-			new SpecialSetups.MusicDisc());
+			new SpecialSetups.MusicDisc(),
+			new SignSetup());
 	}
 
 	/** Setups to link from the editor of a component: what the item is about, else what it became, else what it could be. */

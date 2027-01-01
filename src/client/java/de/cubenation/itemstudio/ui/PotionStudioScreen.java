@@ -140,9 +140,9 @@ public class PotionStudioScreen extends StudioScreen {
 		int by2 = by + 22;
 		int bw = (w - 9) / 4;
 		StyledButton up = new StyledButton(x, by2, bw, 18, Component.literal("▲"), () -> move(-1))
-			.withTooltipText("Move the selected effect up");
+			.withTooltipText("Move the selected effect up" + RowDrag.HINT);
 		StyledButton down = new StyledButton(x + bw + 3, by2, bw, 18, Component.literal("▼"), () -> move(1))
-			.withTooltipText("Move the selected effect down");
+			.withTooltipText("Move the selected effect down" + RowDrag.HINT);
 		StyledButton dup = new StyledButton(x + (bw + 3) * 2, by2, bw, 18, Component.literal("Copy"), () -> {
 			int i = selectedEffect();
 			if (i >= 0) {
@@ -374,6 +374,16 @@ public class PotionStudioScreen extends StudioScreen {
 		@Override
 		protected int selected() {
 			return selectedRow;
+		}
+
+		@Override
+		protected int firstMovable() {
+			return SETTINGS_ROW + 1;
+		}
+
+		@Override
+		protected void moveSelected(int by) {
+			move(by);
 		}
 
 		@Override

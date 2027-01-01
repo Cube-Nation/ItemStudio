@@ -58,7 +58,7 @@ public final class SetupKit {
 		var res = ComponentCodecHelper.decodeFromSnbt(type, tag.toString(), r);
 		if (res.result().isEmpty()) {
 			throw new IllegalArgumentException(ComponentCodecHelper.getShortComponentId(type) + ": "
-				+ res.error().map(e -> e.message()).orElse("not accepted"));
+				+ ComponentCodecHelper.shortError(res.error().map(e -> e.message()).orElse(null)));
 		}
 		s.set(type, res.result().get());
 	}

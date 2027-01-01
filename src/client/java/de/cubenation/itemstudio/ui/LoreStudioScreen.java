@@ -33,6 +33,7 @@ public class LoreStudioScreen extends StudioScreen {
 	private int selectedIdx;
 	/** First visible row (scrolling is row-based so the per-row buttons stay aligned). */
 	private int scrollRow = 0;
+	private final RowDrag drag = new RowDrag();
 
 	private int listX, listY, listW, listH;
 
@@ -99,7 +100,7 @@ public class LoreStudioScreen extends StudioScreen {
 				selectedIdx = lines.isEmpty() ? -1 : Math.min(Math.max(0, selectedIdx), lines.size() - 1);
 				scrollRow = 0;
 			}), COL_BLUE)
-			.withTooltipText("Edit all lines in one Text Studio: Enter starts a new lore line");
+			.withTooltipText("Edit all lines in one Text Studio: Enter starts a new lore line, Alt+↑/↓ moves it");
 		bar.add(all);
 
 		StyledButton add = new StyledButton(0, 0, 0, 18, Component.literal("+ Add line…"), () -> openEditor(lines.size(), null), COL_GREEN)
@@ -135,13 +136,13 @@ public class LoreStudioScreen extends StudioScreen {
 		dup.active = hasSel && !full();
 		bar.add(dup);
 
-		StyledButton up = new StyledButton(0, 0, 0, 18, Component.literal("▲"), () -> swap(selectedIdx, selectedIdx - 1))
-			.withTooltipText("Move the selected line up");
+		StyledButton up = new StyledButton(0, 0, 0, 18, Component.literal("▲"), () -> moveLine(selectedIdx, selectedIdx - 1))
+			.withTooltipText("Move the selected line up" + RowDrag.HINT);
 		up.active = hasSel && selectedIdx > 0;
 		bar.add(up);
 
-		StyledButton down = new StyledButton(0, 0, 0, 18, Component.literal("▼"), () -> swap(selectedIdx, selectedIdx + 1))
-			.withTooltipText("Move the selected line down");
+		StyledButton down = new StyledButton(0, 0, 0, 18, Component.literal("▼"), () -> moveLine(selectedIdx, selectedIdx + 1))
+			.withTooltipText("Move the selected line down" + RowDrag.HINT);
 		down.active = hasSel && selectedIdx < lines.size() - 1;
 		bar.add(down);
 
@@ -205,12 +206,8 @@ public class LoreStudioScreen extends StudioScreen {
 		this.init();
 	}
 
-	private void swap(int a, int b) {
-		if (a < 0 || b < 0 || a >= lines.size() || b >= lines.size()) return;
-		Component tmp = lines.get(a);
-		lines.set(a, lines.get(b));
-		lines.set(b, tmp);
-		select(b);
+	private void moveLine(int from, int to) {
+		select(moveEntry(lines, from, to - from));
 	}
 
 	private void remove(int idx) {
@@ -272,6 +269,11 @@ public class LoreStudioScreen extends StudioScreen {
 			graphics.centeredText(this.font, "No lore lines yet. Use \"+ Add line…\" above.", listX + listW / 2, listY + 18, COL_MUTED);
 		} else {
 			int rows = visibleRows();
+			int step = drag.scrollStep(mouseY, listY, listY + listH);
+			if (step != 0 && scrollRow + step >= 0 && scrollRow + step + rows <= lines.size()) {
+				scrollRow += step;
+				this.init();
+			}
 			int numW = this.font.width(lines.size() + ".") + 4;
 			int textX = listX + 8 + numW;
 			int textMaxW = listW - 8 - numW - 60;
@@ -284,6 +286,7 @@ public class LoreStudioScreen extends StudioScreen {
 				boolean hov = mouseX >= listX + 2 && mouseX < listX + listW - 48 && mouseY >= ry && mouseY < ry + ROW_H;
 				graphics.fill(listX + 3, ry, listX + listW - 3, ry + ROW_H - 1, sel ? 0x662563EB : (hov ? 0x443B82F6 : 0x441E293B));
 				graphics.text(this.font, (i + 1) + ".", listX + 8, ry + 6, COL_MUTED);
+				if (hov && lines.size() > 1) RowDrag.dots(graphics, listX + 5, ry, ROW_H - 1, 0xFFCBD5E1);
 				Component line = lines.get(i);
 				if (line.getString().isEmpty()) {
 					graphics.text(this.font, "(empty line)", textX, ry + 6, 0xFF64748B);
@@ -298,6 +301,7 @@ public class LoreStudioScreen extends StudioScreen {
 					}
 				}
 			}
+			drag.render(graphics, listX + 3, listW - 6, mouseY, listY + 2 - scrollRow * ROW_H, ROW_H, 0, lines.size());
 			graphics.disableScissor();
 			if (lines.size() > rows) {
 				String more = "Lines " + (scrollRow + 1) + "–" + Math.min(lines.size(), scrollRow + rows) + " of " + lines.size() + " (scroll)";
@@ -324,11 +328,32 @@ public class LoreStudioScreen extends StudioScreen {
 						return true;
 					}
 					select(idx);
+					drag.start(idx, event.y());
 					return true;
 				}
 			}
 		}
 		return false;
+	}
+
+	@Override
+	public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+		return drag.drag(event.y()) || super.mouseDragged(event, dx, dy);
+	}
+
+	@Override
+	public boolean mouseReleased(MouseButtonEvent event) {
+		if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+			int by = drag.release(event.y(), listY + 2 - scrollRow * ROW_H, ROW_H, 0, lines.size());
+			if (by != 0) moveLine(selectedIdx, selectedIdx + by);
+		}
+		return super.mouseReleased(event);
+	}
+
+	@Override
+	public void added() {
+		super.added();
+		drag.stop();
 	}
 
 	@Override

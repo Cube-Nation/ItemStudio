@@ -16,7 +16,7 @@ import java.util.List;
  * <ul>
  *   <li>{@code ## Heading}: a section title (with a gap above, except at the start)</li>
  *   <li>{@code Ctrl + Middle-click: what it does}: the keys to press together, or {@code Q / Delete} for either one.
- *       Click, Right-click, Middle-click, Wheel, Drag and Drop are drawn as pictures, everything else as a key</li>
+ *       Click, Right-click, Middle-click, Wheel (up, down), Drag and Drop are drawn as pictures, everything else as a key</li>
  *   <li>{@code *Label: what it is}: a highlighted word instead of a key</li>
  *   <li>{@code > Text}: a grey line that may contain a colon, with a gap before the keys below it</li>
  *   <li>{@code * Text}: the same, highlighted</li>
@@ -65,13 +65,18 @@ public final class HelpText {
 
 	/** Shows a tooltip of some lines (may be empty) and help in this format below them, like a widget's tooltip. */
 	public static void show(GuiGraphicsExtractor g, Font font, List<Component> lines, String help, int mx, int my) {
+		show(g, font, lines, help, 240, mx, my);
+	}
+
+	/** @param width the help is wrapped at */
+	public static void show(GuiGraphicsExtractor g, Font font, List<Component> lines, String help, int width, int mx, int my) {
 		List<ClientTooltipComponent> all = new ArrayList<>();
 		int max = Math.max(100, g.guiWidth() - 24);
 		for (Component line : lines) {
 			if (line.getString().isEmpty()) all.add(ClientTooltipComponent.create(line.getVisualOrderText()));
 			else for (FormattedCharSequence part : font.split(line, max)) all.add(ClientTooltipComponent.create(part));
 		}
-		all.addAll(parts(font, help, 240));
+		all.addAll(parts(font, help, width));
 		((de.cubenation.itemstudio.mixin.GuiGraphicsExtractorAccessor) g).itemstudio$setTooltip(font, all, mx, my,
 			net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPositioner.INSTANCE, null, false);
 	}
@@ -151,17 +156,25 @@ public final class HelpText {
 		return keys.replace(" / ", " + / + ").split(" \\+ ");
 	}
 
-	private static int keysWidth(Font font, String keys) {
+	public static int keysWidth(Font font, String keys) {
 		int w = -KEY_GAP;
 		for (String key : split(keys)) w += keyWidth(font, key) + KEY_GAP;
 		return w;
+	}
+
+	/** Draws keys written as in a help line, for example at the right edge of a menu entry. 12 pixels high. */
+	public static void drawKeys(GuiGraphicsExtractor g, Font font, String keys, int x, int y) {
+		for (String key : split(keys)) {
+			key(g, font, key, x, y);
+			x += keyWidth(font, key) + KEY_GAP;
+		}
 	}
 
 	private static int keyWidth(Font font, String key) {
 		if (key.startsWith("*")) return font.width(key.substring(1));
 		return switch (key) {
 			case "Click", "Right-click", "Middle-click" -> MOUSE_W;
-			case "Wheel" -> MOUSE_W + 7;
+			case "Wheel", "Wheel up", "Wheel down" -> MOUSE_W + 7;
 			case "Drag" -> MOUSE_W + 10;
 			case "Drop" -> 11;
 			case "/" -> font.width("/");
@@ -178,11 +191,11 @@ public final class HelpText {
 			case "Click" -> mouse(g, x, y, 1, 4);
 			case "Right-click" -> mouse(g, x, y, 5, 8);
 			case "Middle-click" -> mouse(g, x, y, 3, 6);
-			case "Wheel" -> {
+			case "Wheel", "Wheel up", "Wheel down" -> {
 				mouse(g, x, y, 3, 6);
 				for (int i = 0; i < 3; i++) {
-					g.fill(x + MOUSE_W + 4 - i, y + 2 + i, x + MOUSE_W + 5 + i, y + 3 + i, BLUE);
-					g.fill(x + MOUSE_W + 4 - i, y + 9 - i, x + MOUSE_W + 5 + i, y + 10 - i, BLUE);
+					if (!key.endsWith("down")) g.fill(x + MOUSE_W + 4 - i, y + 2 + i, x + MOUSE_W + 5 + i, y + 3 + i, BLUE);
+					if (!key.endsWith("up")) g.fill(x + MOUSE_W + 4 - i, y + 9 - i, x + MOUSE_W + 5 + i, y + 10 - i, BLUE);
 				}
 			}
 			case "Drag" -> {

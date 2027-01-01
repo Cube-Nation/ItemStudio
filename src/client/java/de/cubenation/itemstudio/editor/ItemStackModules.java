@@ -4,6 +4,8 @@ import de.cubenation.itemstudio.ui.Choices;
 import de.cubenation.itemstudio.ui.FormBuilder;
 import de.cubenation.itemstudio.ui.ItemComponentInspectorScreen;
 import de.cubenation.itemstudio.ui.ItemListStudioScreen;
+import de.cubenation.itemstudio.ui.PlacedBlocks;
+import de.cubenation.itemstudio.ui.SlotBoard;
 import de.cubenation.itemstudio.ui.StyledButton;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -149,11 +151,13 @@ public final class ItemStackModules {
 		@Override
 		public void build(EditorContext ctx, int x, int y, int width, int height) {
 			shown = read(ctx.currentValue());
+			int slots = mode == ItemListStudioScreen.Mode.CONTAINER ? PlacedBlocks.slotCount(ctx.stack().get()) : 0;
+			// the component ends at the last filled slot: show the empty ones behind it too
+			while (shown.size() < slots) shown.add(ItemStack.EMPTY);
 			ctx.addWidget().accept(new StyledButton(x, y, width, 20, Component.literal("✦ Open " + mode.name().charAt(0)
 				+ mode.name().substring(1).toLowerCase() + " editor"), () -> Minecraft.getInstance().gui.setScreen(
 				new ItemListStudioScreen(Minecraft.getInstance().gui.screen(), mode, read(ctx.currentValue()),
-					mode == ItemListStudioScreen.Mode.CONTAINER ? de.cubenation.itemstudio.ui.PlacedBlocks.slotCount(ctx.stack().get()) : 0,
-					stacks -> ctx.commitAndRebuild(write(stacks)))), 0xFF38BDF8)
+					slots, stacks -> ctx.commitAndRebuild(write(stacks)))), 0xFF38BDF8)
 				.withTooltipText("Add, remove and reorder items, change counts and edit each item's components"));
 		}
 
@@ -164,20 +168,21 @@ public final class ItemStackModules {
 			String title = "Read-only overview — " + filled + " stack(s), edit in the studio:";
 			graphics.text(ctx.font(), ctx.font().width(title) <= width ? title : filled + " stack(s), edit in the editor:", x, py, 0xFF64748B);
 			py += 14;
-			int cols = Math.max(1, Math.min(9, width / 20));
-			int maxRows = Math.max(1, (y + height - py) / 20);
+			int cols = Math.max(1, Math.min(9, width / 18));
+			int maxRows = Math.max(1, (y + height - py) / 18);
 			int i = 0;
 			ItemStack hovered = null;
 			for (ItemStack s : shown) {
 				int r = i / cols;
 				if (r >= maxRows) break;
-				int cx = x + (i % cols) * 20;
-				int cy = py + r * 20;
-				graphics.fill(cx, cy, cx + 18, cy + 18, 0xFF1E293B);
+				int cx = x + (i % cols) * 18;
+				int cy = py + r * 18;
+				boolean over = mouseX >= cx && mouseX < cx + 18 && mouseY >= cy && mouseY < cy + 18;
+				SlotBoard.drawSlot(graphics, cx, cy, 18, over && !s.isEmpty());
 				if (!s.isEmpty()) {
 					graphics.item(s, cx + 1, cy + 1);
 					graphics.itemDecorations(ctx.font(), s, cx + 1, cy + 1);
-					if (mouseX >= cx && mouseX < cx + 18 && mouseY >= cy && mouseY < cy + 18) hovered = s;
+					if (over) hovered = s;
 				}
 				i++;
 			}

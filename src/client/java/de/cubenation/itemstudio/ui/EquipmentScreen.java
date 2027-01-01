@@ -61,7 +61,13 @@ public class EquipmentScreen extends SlotScreen {
 		}
 		// a helmet goes on the head first, …
 		board.quickKey(s -> s.get(DataComponents.EQUIPPABLE) instanceof Equippable e ? ORDER.indexOf(e.slot().getName()) : -1);
+		board.selectFirst();
 		board.select(usable.isEmpty() ? -1 : ORDER.indexOf(usable.getFirst()));
+	}
+
+	@Override
+	protected String help() {
+		return SlotBoard.controls().replace("Click: Pick up, put down or swap\n", "Click: Select the slot, or put down or swap\nClick: Pick up from the selected slot\n");
 	}
 
 	@Override

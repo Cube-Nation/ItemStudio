@@ -78,18 +78,34 @@ final class Unsaved {
 		return System.currentTimeMillis() < askUntil;
 	}
 
-	/** Cancel or Close of a screen with an {@link Unsaved}. */
+	/** Cancel or Close of a screen with an {@link Unsaved}, or another button that asks in red before something is lost. */
 	static final class CancelButton extends StyledButton {
+		private final String question, hint;
+		private int accent;
 		private final Unsaved unsaved;
 		private final Component label;
 		private final String tip;
 
 		CancelButton(int x, int y, int w, int h, Component label, String tip, Runnable onClose, Unsaved unsaved) {
-			super(x, y, w, h, label, onClose);
+			this(x, y, w, h, label, tip, onClose, unsaved, "Discard?", "Press Esc or click again to discard.");
+		}
+
+		/** @param question label while it asks  @param hint second line of the text below it */
+		CancelButton(int x, int y, int w, int h, Component label, String tip, Runnable onPress, Unsaved unsaved, String question, String hint) {
+			super(x, y, w, h, label, onPress);
+			this.question = question;
+			this.hint = hint;
 			this.unsaved = unsaved;
 			this.label = label;
 			this.tip = tip;
 			withTooltipText(tip);
+		}
+
+		/** Its color while it doesn't ask. */
+		@Override
+		public StyledButton withAccent(int accentColor) {
+			accent = accentColor;
+			return super.withAccent(accentColor);
 		}
 
 		@Override
@@ -97,8 +113,8 @@ final class Unsaved {
 			boolean asking = unsaved.asking();
 			var font = Minecraft.getInstance().font;
 			if (asking != (getMessage() != label)) {
-				setMessage(!asking ? label : Component.literal(font.width("Discard?") <= getWidth() - 6 ? "Discard?" : "Sure?"));
-				withAccent(asking ? COL_RED : 0);
+				setMessage(!asking ? label : Component.literal(font.width(question) <= getWidth() - 6 ? question : "Sure?"));
+				super.withAccent(asking ? COL_RED : accent);
 				if (asking) setTooltip(null);
 				else withTooltipText(tip);
 			}
@@ -106,7 +122,7 @@ final class Unsaved {
 			if (!asking) return;
 			graphics.fill(getX() + 1, getY() + 1, getX() + getWidth() - 1, getY() + getHeight() - 1, 0x44EF4444);
 			int right = getX() + getWidth(), below = getY() + getHeight() + 6;
-			graphics.setTooltipForNextFrame(font, font.split(Component.literal(unsaved.text + "\nPress Esc or click again to discard."), 220),
+			graphics.setTooltipForNextFrame(font, font.split(Component.literal(unsaved.text + "\n" + hint), 220),
 				(screenW, screenH, mx, my, tw, th) -> new org.joml.Vector2i(Math.max(4, right - tw), below), mouseX, mouseY, true);
 		}
 	}

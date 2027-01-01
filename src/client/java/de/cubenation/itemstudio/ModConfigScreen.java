@@ -137,14 +137,13 @@ public class ModConfigScreen extends Screen {
 			row.action("Item library", "Opens all your saved items in full screen.", null, "Open…",
 				() -> de.cubenation.itemstudio.library.LibraryScreen.open(this));
 		} else {
-			row.choice("Chat button", "Opens Text Studio from the chat.",
-				"The finished text goes into the chat's input line.",
-				new String[]{"Prominent", "Grey frame", "Icon only", "Off"},
-				() -> !cfg.chatTextStudioButton ? 3 : Math.max(0, Math.min(2, cfg.chatTextStudioButtonStyle)),
-				v -> {
-					cfg.chatTextStudioButton = v != 3;
-					if (v != 3) cfg.chatTextStudioButtonStyle = v;
-				});
+			row.toggle("Text Studio in chat", "A button above the chat line opens Text Studio.", "The finished text goes into the chat's input line.",
+				() -> cfg.chatTextStudioButton, v -> cfg.chatTextStudioButton = v);
+			row.toggle("Symbols in chat", "A button for emojis, symbols and emoticons.",
+				"Only shows those the game can draw, as they look in the chat. Text Studio has them, too.",
+				() -> cfg.chatSymbolButton, v -> cfg.chatSymbolButton = v);
+			row.choice("Chat buttons look", "How much the buttons in the chat stand out.", null,
+				new String[]{"Prominent", "Grey frame", "Icon only"}, () -> Math.max(0, Math.min(2, cfg.chatTextStudioButtonStyle)), v -> cfg.chatTextStudioButtonStyle = v);
 			row.action("Export formats", "Which outputs Text Studio offers.",
 				"/tellraw, /title, JSON, SNBT, MiniMessage, & codes and § codes.", "Choose…",
 				() -> this.minecraft.gui.setScreen(new de.cubenation.itemstudio.ui.TextStudioOutputsScreen(this)));

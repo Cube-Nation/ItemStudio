@@ -43,6 +43,19 @@ public record TextCapabilities(String targetName, Set<Feature> supported, Map<Fe
 		return supported.contains(f);
 	}
 
+	/** What text without a color looks like there. */
+	public String defaultColor() {
+		if (this == SIGN || this == BOOK_PAGE) return "black";
+		if (this == LORE || this == LORE_LINE) return "purple";
+		if (this == ITEM_NAME) return "the color of the item's rarity";
+		return whiteText() ? "white" : "depends on the place";
+	}
+
+	/** Whether text without a color is white. Only then the game shows pictures in it as they are: it multiplies them with the color. */
+	public boolean whiteText() {
+		return this == FULL || this == TEXT_DISPLAY;
+	}
+
 	public String reason(Feature f) {
 		String note = notes.get(f);
 		return note != null ? note : "Not confirmed to work in " + targetName + ".";
